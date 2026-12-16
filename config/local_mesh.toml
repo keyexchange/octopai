@@ -1,0 +1,37 @@
+# OctopAI v1.0.0 — Local Development Mesh Configuration
+# Author: Prof Ash (ash@keyexchange.com)
+
+[node]
+id = "node-alpha"
+fabric_name = "keyexchange-local"
+environment = "development"
+bind = "127.0.0.1:8080"
+data_dir = "./data"
+web_dir = "./web/dist"
+docs_dir = "./docs/site"
+brand_dir = "./assets/brand"
+
+[security]
+# In production, set OCTOPAI_MASTER_KEY (64 hex chars = 32 bytes) via your secret manager.
+# In development, if unset, an ephemeral CSPRNG key is generated and a warning is logged.
+allowed_origins = ["http://127.0.0.1:8080", "http://localhost:8080", "http://127.0.0.1:5173"]
+session_ttl_seconds = 28800
+session_idle_seconds = 3600
+rate_limit_per_minute = 240
+auth_rate_limit_per_minute = 30
+allow_private_upstreams = false
+allow_public_registration = true
+
+[tls]
+# Optional TLS 1.3 (recommended for all non-loopback traffic).
+# cert_path = "/etc/octopai/tls/server.crt"
+# key_path = "/etc/octopai/tls/server.key"
+
+[memory]
+working_budget_tokens = 4096
+
+[voice]
+budget_ms = 300
+stt_budget_ms = 150
+reason_budget_ms = 50
+tts_budget_ms = 100

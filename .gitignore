@@ -1,0 +1,38 @@
+# Rust / Cargo
+/target
+debug
+**/*.rs.bk
+*.pdb
+**/mutants.out*/
+
+# Node / Web
+node_modules/
+web/dist/
+web/coverage/
+web/package-lock.json
+
+# Runtime data & local secrets (never commit)
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.pem
+*.key
+.env
+.env.*
+!.env.example
+data/
+
+# Python caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+
+# OS & editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp

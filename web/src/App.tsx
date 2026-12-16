@@ -1,0 +1,689 @@
+// OctopAI v1.0.0 — Main Studio Application Shell
+// Author: Prof Ash (ash@keyexchange.com) — Apache-2.0
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Activity,
+  BookOpen,
+  LogOut,
+  Menu,
+  Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Search,
+  Send,
+  Sun,
+  X,
+} from 'lucide-react';
+import { ArmInspectorDrawer } from './components/ArmInspectorDrawer';
+import { AuthScreen } from './components/AuthScreen';
+import { CommandPalette } from './components/CommandPalette';
+import { Drawer } from './components/Modal';
+import { EmptyState, LoadingBlock, StatusPill } from './components/Primitives';
+import { ToastHost, type NotifyFn, type ToastItem } from './components/ToastHost';
+import { api, clearCsrfToken, errorMessage, setUnauthorizedHandler } from './lib/api';
+import { formatTime, ottiMoodSrc } from './lib/format';
+import { NAV_ITEMS } from './lib/presets';
+import { parseSseEvent, SSE_EVENT_KINDS } from './lib/sse';
+import { applyTheme, readStoredTheme, type ThemeMode } from './lib/theme';
+import type {
+  ArmSummary,
+  LiveStreamItem,
+  NodeStatus,
+  OttiMood,
+  QuorumInfo,
+  UserProfile,
+  ViewId,
+} from './lib/types';
+import { CodecsView } from './views/CodecsView';
+import { ConsensusView } from './views/ConsensusView';
+import { ExchangeView } from './views/ExchangeView';
+import { FabricView } from './views/FabricView';
+import { MemoryView } from './views/MemoryView';
+import { ProtocolsView } from './views/ProtocolsView';
+import { RouterView } from './views/RouterView';
+import { SandboxView } from './views/SandboxView';
+import { SettingsView } from './views/SettingsView';
+
+let toastSeq = 0;
+
+function isTypingTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
+}
+
+export function App() {
+  const [theme, setTheme] = useState<ThemeMode>(() => readStoredTheme());
+  const [booting, setBooting] = useState(true);
+  const [status, setStatus] = useState<NodeStatus | null>(null);
+  const [statusError, setStatusError] = useState<string | null>(null);
+  const [setupRequired, setSetupRequired] = useState(false);
+  const [user, setUser] = useState<UserProfile | null>(null);
+
+  const [arms, setArms] = useState<ArmSummary[]>([]);
+  const [quorum, setQuorum] = useState<QuorumInfo | null>(null);
+  const [armsError, setArmsError] = useState<string | null>(null);
+  const [selectedArmId, setSelectedArmId] = useState<string | null>(null);
+  const [activeArmIds, setActiveArmIds] = useState<Set<string>>(() => new Set());
+
+  const [view, setView] = useState<ViewId>('fabric');
+  const [routerCap, setRouterCap] = useState('');
+  const [collapsed, setCollapsed] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [activityOpen, setActivityOpen] = useState(false);
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
+
+  const [sseState, setSseState] = useState<'connecting' | 'live' | 'reconnecting'>('connecting');
+  const [events, setEvents] = useState<LiveStreamItem[]>([]);
+  const [moodOverride, setMoodOverride] = useState<OttiMood | null>(null);
+  const moodTimerRef = useRef<number | null>(null);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+
+  useEffect(() => {
+    applyTheme(theme);
+  }, [theme]);
+
+  const toggleTheme = useCallback(() => {
+    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+  }, []);
+
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const notify = useCallback<NotifyFn>((input) => {
+    toastSeq += 1;
+    const id = `toast-${Date.now()}-${toastSeq}`;
+    setToasts((prev) => [...prev.slice(-4), { ...input, id }]);
+    window.setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 5200);
+  }, []);
+
+  const flashMood = useCallback((next: OttiMood) => {
+    setMoodOverride(next);
+    if (moodTimerRef.current !== null) window.clearTimeout(moodTimerRef.current);
+    if (next !== 'thinking') {
+      moodTimerRef.current = window.setTimeout(() => setMoodOverride(null), 3600);
+    }
+  }, []);
+
+  const pulseArm = useCallback((armId: string) => {
+    if (!armId) return;
+    setActiveArmIds((prev) => {
+      const next = new Set(prev);
+      next.add(armId);
+      return next;
+    });
+    window.setTimeout(() => {
+      setActiveArmIds((prev) => {
+        if (!prev.has(armId)) return prev;
+        const next = new Set(prev);
+        next.delete(armId);
+        return next;
+      });
+    }, 2800);
+  }, []);
+
+  const refreshStatus = useCallback(async () => {
+    try {
+      const s = await api.getStatus();
+      setStatus(s);
+      setStatusError(null);
+      setSetupRequired(s.setup_required);
+    } catch (err) {
+      setStatusError(errorMessage(err));
+    }
+  }, []);
+
+  const refreshArms = useCallback(async () => {
+    try {
+      const res = await api.getArms();
+      setArms(res.arms ?? []);
+      setQuorum(res.quorum ?? null);
+      setArmsError(null);
+    } catch (err) {
+      setArmsError(errorMessage(err));
+    }
+  }, []);
+
+  const refreshAll = useCallback(async () => {
+    await Promise.all([refreshStatus(), refreshArms()]);
+  }, [refreshStatus, refreshArms]);
+
+  // Initial bootstrap: status, CSRF token, and current session
+  const bootstrap = useCallback(async () => {
+    const [stRes, meRes] = await Promise.allSettled([api.getStatus(), api.getMe(), api.getCsrf()]);
+    if (stRes.status === 'fulfilled') {
+      setStatus(stRes.value);
+      setStatusError(null);
+      setSetupRequired(stRes.value.setup_required);
+    } else {
+      setStatusError(errorMessage(stRes.reason));
+    }
+    if (meRes.status === 'fulfilled') {
+      setSetupRequired(meRes.value.setup_required);
+      setUser(meRes.value.authenticated ? meRes.value.user : null);
+    }
+    setBooting(false);
+  }, []);
+
+  useEffect(() => {
+    void bootstrap();
+  }, [bootstrap]);
+
+  // Clear local session cleanly on unexpected 401
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      setUser(null);
+      setArms([]);
+      setQuorum(null);
+      setEvents([]);
+      clearCsrfToken();
+    });
+    return () => setUnauthorizedHandler(null);
+  }, []);
+
+  // Load arms & subscribe to live SSE stream when authenticated
+  useEffect(() => {
+    if (!user) return undefined;
+    void refreshAll();
+    if (typeof EventSource === 'undefined') {
+      setSseState('reconnecting');
+      return undefined;
+    }
+    setSseState('connecting');
+    const es = new EventSource('/api/v1/events', { withCredentials: true });
+    es.onopen = () => setSseState('live');
+    es.onerror = () => setSseState('reconnecting');
+
+    const listeners: Array<[string, (ev: Event) => void]> = [];
+    for (const kind of SSE_EVENT_KINDS) {
+      const handler = (ev: Event) => {
+        const msg = ev as MessageEvent<string>;
+        const item = parseSseEvent(kind, typeof msg.data === 'string' ? msg.data : '');
+        setSseState('live');
+        if (kind !== 'heartbeat') {
+          setEvents((prev) => [item, ...prev].slice(0, 80));
+          if (item.armId) pulseArm(item.armId);
+        }
+      };
+      es.addEventListener(kind, handler);
+      listeners.push([kind, handler]);
+    }
+
+    return () => {
+      for (const [kind, handler] of listeners) {
+        es.removeEventListener(kind, handler);
+      }
+      es.close();
+    };
+  }, [user, refreshAll, pulseArm]);
+
+  // Global keyboard shortcuts: Cmd/Ctrl+K and 1-9
+  useEffect(() => {
+    if (!user) return undefined;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteOpen((prev) => !prev);
+        return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey || isTypingTarget(e.target)) return;
+      const found = NAV_ITEMS.find((n) => n.shortcut === e.key);
+      if (found) {
+        setView(found.id);
+        setMobileNavOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [user]);
+
+  const handleLogout = async () => {
+    try {
+      await api.logout();
+    } catch {
+      // Proceed with clearing client state and reloading even if session already expired.
+    } finally {
+      setUser(null);
+      setArms([]);
+      setQuorum(null);
+      setEvents([]);
+      setSelectedArmId(null);
+      setUserMenuOpen(false);
+      clearCsrfToken();
+      window.location.assign('/');
+    }
+  };
+
+  const mood: OttiMood = useMemo(() => {
+    if (moodOverride) return moodOverride;
+    if (status && (status.arms_quarantined > 0 || !status.ledger_balanced)) return 'alert';
+    if (quorum && !quorum.can_finalize) return 'alert';
+    if (status && status.tasks_total === 0 && status.bft_height === 0) return 'cozy';
+    return 'calm';
+  }, [moodOverride, status, quorum]);
+
+  const selectedArm = useMemo(
+    () => arms.find((a) => a.id === selectedArmId) ?? null,
+    [arms, selectedArmId],
+  );
+
+  const activeNav = NAV_ITEMS.find((n) => n.id === view) ?? NAV_ITEMS[0];
+
+  if (booting) {
+    return (
+      <div className="min-h-screen flex items-center justify-center p-6">
+        <div className="w-full max-w-sm">
+          <LoadingBlock label="Waking Otti and reading node status…" />
+        </div>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <>
+        <AuthScreen
+          status={status}
+          statusError={statusError}
+          setupRequired={setupRequired}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+          onRetryStatus={() => void bootstrap()}
+          onAuthenticated={(authedUser) => {
+            setUser(authedUser);
+            setSetupRequired(false);
+            const wsLabel =
+              authedUser.workspace_id === 'ws_default'
+                ? 'Default workspace'
+                : authedUser.workspace_id;
+            notify({
+              title: `Welcome, ${authedUser.display_name}`,
+              message: `Signed in as ${authedUser.role} · ${wsLabel}`,
+              tone: 'good',
+            });
+          }}
+        />
+        <ToastHost toasts={toasts} onDismiss={dismissToast} />
+      </>
+    );
+  }
+
+  const renderNav = (isMobile = false) => (
+    <div className="flex h-full flex-col justify-between gap-4 p-3">
+      <div className="space-y-4">
+        <div className="flex items-center justify-between gap-2 px-1 pt-1">
+          <button
+            type="button"
+            onClick={() => {
+              setView('fabric');
+              if (isMobile) setMobileNavOpen(false);
+            }}
+            className="flex items-center gap-2.5 min-w-0 text-left"
+          >
+            <img
+              src={ottiMoodSrc(mood)}
+              alt="Otti"
+              width={36}
+              height={36}
+              className="h-9 w-9 shrink-0 rounded-full"
+            />
+            {!collapsed || isMobile ? (
+              <div className="min-w-0">
+                <div className="font-display text-base font-bold text-ink leading-none">
+                  Octop<span className="text-teal">AI</span>
+                </div>
+                <div className="mt-0.5 text-[10.5px] font-mono text-muted truncate">
+                  v{status?.version ?? '1.0.0'} · {mood}
+                </div>
+              </div>
+            ) : null}
+          </button>
+          {isMobile ? (
+            <button
+              type="button"
+              className="octo-btn octo-btn-ghost octo-btn-sm !p-1.5"
+              onClick={() => setMobileNavOpen(false)}
+              aria-label="Close navigation"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="octo-btn octo-btn-ghost octo-btn-sm !p-1.5 hidden lg:inline-flex"
+              onClick={() => setCollapsed((c) => !c)}
+              aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            >
+              {collapsed ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
+            </button>
+          )}
+        </div>
+
+        <nav aria-label="Studio workspaces" className="space-y-1">
+          {NAV_ITEMS.map((item) => {
+            const active = view === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                aria-current={active ? 'page' : undefined}
+                title={collapsed && !isMobile ? `${item.label} (${item.shortcut})` : undefined}
+                onClick={() => {
+                  setView(item.id);
+                  if (isMobile) setMobileNavOpen(false);
+                }}
+                className={`flex w-full items-center justify-between gap-2.5 rounded-xl px-2.5 py-2 text-sm font-semibold transition ${
+                  active
+                    ? 'bg-[var(--coral-soft)] text-ink border border-[color-mix(in_srgb,var(--coral)_32%,transparent)]'
+                    : 'text-secondary border border-transparent hover:bg-[var(--bg-subtle)] hover:text-ink'
+                }`}
+              >
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <span className="text-base leading-none shrink-0" aria-hidden="true">
+                    {item.emoji}
+                  </span>
+                  {!collapsed || isMobile ? <span className="truncate">{item.label}</span> : null}
+                </span>
+                {!collapsed || isMobile ? (
+                  <kbd className="octo-kbd">{item.shortcut}</kbd>
+                ) : null}
+              </button>
+            );
+          })}
+        </nav>
+      </div>
+
+      <div className="space-y-2 border-t border-[var(--border)] pt-3">
+        {!collapsed || isMobile ? (
+          <div className="flex items-center justify-between px-1">
+            <StatusPill tone={sseState === 'live' ? 'good' : sseState === 'connecting' ? 'info' : 'warn'}>
+              <span className={`h-1.5 w-1.5 rounded-full bg-current ${sseState === 'live' ? 'octo-live-dot' : ''}`} />
+              {sseState === 'live' ? 'Live' : sseState === 'connecting' ? 'Connecting' : 'Reconnecting'}
+            </StatusPill>
+            <div className="flex items-center gap-1">
+              <a href="/docs/" className="octo-btn octo-btn-ghost octo-btn-sm !px-2" title="Documentation">
+                <BookOpen className="h-3.5 w-3.5" />
+                Docs
+              </a>
+              <button
+                type="button"
+                onClick={toggleTheme}
+                className="octo-btn octo-btn-ghost octo-btn-sm !p-1.5"
+                aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+              >
+                {theme === 'dark' ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="flex flex-col items-center gap-1.5">
+            <button
+              type="button"
+              onClick={toggleTheme}
+              className="octo-btn octo-btn-ghost octo-btn-sm !p-1.5"
+              aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+            >
+              {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </button>
+            <a href="/docs/" className="octo-btn octo-btn-ghost octo-btn-sm !p-1.5" aria-label="Docs">
+              <BookOpen className="h-4 w-4" />
+            </a>
+          </div>
+        )}
+
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => setUserMenuOpen((o) => !o)}
+            className="flex w-full items-center gap-2.5 rounded-xl bg-[var(--bg-inset)] border border-[var(--border)] px-2.5 py-2 text-left hover:border-[var(--border-strong)]"
+            aria-expanded={userMenuOpen}
+            aria-label="User menu"
+          >
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[var(--teal-soft)] text-xs font-bold text-teal">
+              {(user.display_name || user.username).slice(0, 2).toUpperCase()}
+            </span>
+            {!collapsed || isMobile ? (
+              <div className="min-w-0 flex-1">
+                <div className="text-xs font-bold text-ink truncate">{user.display_name}</div>
+                <div className="text-[10.5px] text-muted truncate">{user.role}</div>
+              </div>
+            ) : null}
+          </button>
+          {userMenuOpen ? (
+            <div className="octo-float absolute bottom-full left-0 mb-2 w-52 p-2 z-30 space-y-1 text-xs">
+              <div className="px-2.5 py-1.5 border-b border-[var(--border)]">
+                <div className="font-bold text-ink truncate">@{user.username}</div>
+                <div className="font-mono text-[10.5px] text-muted truncate">{user.wallet_id}</div>
+              </div>
+              <button
+                type="button"
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-secondary hover:bg-[var(--bg-subtle)]"
+                onClick={() => {
+                  setView('settings');
+                  setUserMenuOpen(false);
+                }}
+              >
+                Account & settings
+              </button>
+              <button
+                type="button"
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[var(--rose)] hover:bg-[var(--rose-soft)]"
+                onClick={() => void handleLogout()}
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                Sign out
+              </button>
+            </div>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="min-h-screen flex">
+      {/* Desktop sidebar */}
+      <aside
+        className={`hidden lg:block sticky top-0 h-screen shrink-0 border-r border-[var(--border)] octo-glass transition-[width] duration-200 ${
+          collapsed ? 'w-[72px]' : 'w-60'
+        }`}
+      >
+        {renderNav(false)}
+      </aside>
+
+      {/* Mobile sidebar */}
+      {mobileNavOpen ? (
+        <div
+          className="fixed inset-0 z-50 flex lg:hidden bg-black/50"
+          role="presentation"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setMobileNavOpen(false);
+          }}
+        >
+          <aside className="h-full w-64 bg-[var(--bg-surface)] border-r border-[var(--border)]">
+            {renderNav(true)}
+          </aside>
+        </div>
+      ) : null}
+
+      {/* Main content */}
+      <div className="flex-1 min-w-0 flex flex-col">
+        <header className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] octo-glass px-4 py-3 sm:px-6">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              className="octo-btn octo-btn-ghost octo-btn-sm octo-mobile-only p-1.5 lg:hidden"
+              onClick={() => setMobileNavOpen(true)}
+              aria-label="Open navigation"
+            >
+              <Menu className="h-5 w-5" />
+            </button>
+            <div className="min-w-0">
+              <h1 className="font-display text-lg font-bold text-ink leading-tight truncate">
+                {activeNav.emoji} {activeNav.label}
+              </h1>
+              <p className="text-xs text-muted truncate hidden sm:block">{activeNav.subtitle}</p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {status ? (
+              <div className="hidden md:flex items-center gap-1.5 text-xs font-mono">
+                <StatusPill tone="neutral">{status.node_id}</StatusPill>
+                <StatusPill tone="indigo">BFT #{status.bft_height}</StatusPill>
+                <StatusPill tone={status.ledger_balanced ? 'good' : 'bad'}>
+                  {status.ledger_balanced ? 'Balanced' : 'Imbalanced'}
+                </StatusPill>
+              </div>
+            ) : null}
+            <button
+              type="button"
+              onClick={() => setPaletteOpen(true)}
+              className="octo-btn octo-btn-sm"
+              aria-label="Open command palette"
+            >
+              <Search className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline text-muted">Jump</span>
+              <kbd className="octo-kbd hidden sm:inline-flex">⌘K</kbd>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActivityOpen(true)}
+              className="octo-btn octo-btn-sm"
+              aria-label="Toggle live activity drawer"
+            >
+              <Activity className="h-3.5 w-3.5 text-teal" />
+              <span className="font-mono tabular">{events.length}</span>
+            </button>
+            {view !== 'router' ? (
+              <button
+                type="button"
+                onClick={() => setView('router')}
+                className="octo-btn octo-btn-primary octo-btn-sm"
+              >
+                <Send className="h-3.5 w-3.5" />
+                Route Task
+              </button>
+            ) : null}
+          </div>
+        </header>
+
+        <main className="flex-1 p-4 sm:p-6 max-w-[1440px] w-full mx-auto">
+          {view === 'fabric' ? (
+            <FabricView
+              status={status}
+              arms={arms}
+              quorum={quorum}
+              armsError={armsError}
+              mood={mood}
+              activeArmIds={activeArmIds}
+              selectedArmId={selectedArmId}
+              events={events}
+              sseState={sseState}
+              userRole={user.role}
+              onSelectArm={(arm) => setSelectedArmId(arm.id)}
+              onPulseArm={pulseArm}
+              onRefreshAll={refreshAll}
+              onNavigate={setView}
+              onMoodFlash={flashMood}
+              notify={notify}
+            />
+          ) : null}
+          {view === 'router' ? (
+            <RouterView
+              userRole={user.role}
+              initialCapability={routerCap}
+              onPulseArm={pulseArm}
+              onMoodFlash={flashMood}
+              onRefreshStatus={refreshAll}
+              notify={notify}
+            />
+          ) : null}
+          {view === 'consensus' ? (
+            <ConsensusView
+              arms={arms}
+              userRole={user.role}
+              onSelectArm={(arm) => setSelectedArmId(arm.id)}
+              onRefreshAll={refreshAll}
+              onMoodFlash={flashMood}
+              notify={notify}
+            />
+          ) : null}
+          {view === 'codecs' ? <CodecsView notify={notify} /> : null}
+          {view === 'memory' ? (
+            <MemoryView userRole={user.role} onRefreshStatus={refreshStatus} notify={notify} />
+          ) : null}
+          {view === 'sandbox' ? (
+            <SandboxView userRole={user.role} onRefreshStatus={refreshStatus} notify={notify} />
+          ) : null}
+          {view === 'exchange' ? (
+            <ExchangeView user={user} arms={arms} onRefreshStatus={refreshAll} notify={notify} />
+          ) : null}
+          {view === 'protocols' ? <ProtocolsView userRole={user.role} notify={notify} /> : null}
+          {view === 'settings' ? (
+            <SettingsView user={user} status={status} onRefreshAll={refreshAll} notify={notify} />
+          ) : null}
+        </main>
+      </div>
+
+      {/* Arm inspector */}
+      <ArmInspectorDrawer
+        arm={selectedArm}
+        userRole={user.role}
+        onClose={() => setSelectedArmId(null)}
+        onUpdated={refreshAll}
+        onRouteWithCapability={(cap) => {
+          setRouterCap(cap);
+          setView('router');
+        }}
+        notify={notify}
+      />
+
+      {/* Live activity drawer */}
+      <Drawer
+        open={activityOpen}
+        title="Live activity"
+        subtitle="Real-time SSE events received in this session"
+        onClose={() => setActivityOpen(false)}
+      >
+        {events.length === 0 ? (
+          <EmptyState
+            compact
+            mood="cozy"
+            title="No events recorded yet"
+            description="Events from tasks, BFT rounds, ledger settlements, and mesh topics appear here."
+          />
+        ) : (
+          <ul className="space-y-2 text-xs">
+            {events.map((ev) => (
+              <li key={ev.uid} className="octo-inset p-3 space-y-1">
+                <div className="flex items-center justify-between">
+                  <StatusPill tone="info">{ev.kind}</StatusPill>
+                  <span className="font-mono text-muted">{formatTime(ev.receivedAt)}</span>
+                </div>
+                <p className="text-ink break-words">{ev.summary}</p>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Drawer>
+
+      {/* Command palette */}
+      <CommandPalette
+        open={paletteOpen}
+        theme={theme}
+        onClose={() => setPaletteOpen(false)}
+        onSelectView={setView}
+        onToggleTheme={toggleTheme}
+        onRefresh={() => void refreshAll()}
+      />
+
+      <ToastHost toasts={toasts} onDismiss={dismissToast} />
+    </div>
+  );
+}

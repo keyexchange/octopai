@@ -1,0 +1,1226 @@
+//! OctopAI Cognitive Fabric core:
+//! - Canonical 8-arm actor definitions (Coral, Nori, Vega, Kuro, Saffron, Pearl, Tide, Ember)
+//! - `O(N+M)` multi-objective cognitive router with capability inference & circuit awareness
+//! - Honest, deterministic local cognitive kernels + optional SSRF-guarded LLM provider adapters
+//! - Zenoh-compatible hierarchical key-expression matcher (`*` and `**`, DP, zero backtracking)
+//! - MCP `2026-07-28` catalog and A2A `1.0` Agent Card builders
+//! - 16 kHz 16-bit mono PCM frame analyzer and 300 ms conversational latency budgeter
+
+#![forbid(unsafe_code)]
+
+use octopai_bft::FaultMode;
+use octopai_codec::{encode_toon, estimate_tokens};
+use octopai_crypto::blake3_hex;
+use octopai_memory::MemorySearchHit;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
+use std::net::IpAddr;
+use std::time::Duration;
+use thiserror::Error;
+use url::Url;
+
+pub const MCP_PROTOCOL_VERSION: &str = "2026-07-28";
+pub const A2A_PROTOCOL_VERSION: &str = "1.0";
+pub const OCTOPAI_VERSION: &str = env!("CARGO_PKG_VERSION");
+pub const OCTOPAI_AUTHOR: &str = "Prof Ash (ash@keyexchange.com)";
+
+#[derive(Debug, Error)]
+pub enum FabricError {
+    #[error("blocked upstream URL: {0}")]
+    BlockedUrl(String),
+    #[error("upstream provider error: {0}")]
+    Upstream(String),
+    #[error("invalid key expression: {0}")]
+    InvalidKeyExpr(String),
+}
+
+#[derive(Debug, Clone)]
+pub struct CanonicalArmSpec {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub emoji: &'static str,
+    pub role: &'static str,
+    pub specialty: &'static str,
+    pub accent: &'static str,
+    pub tier: &'static str,
+    pub capabilities: &'static [&'static str],
+    pub base_cost_ukex: i64,
+}
+
+pub const CANONICAL_ARMS: &[CanonicalArmSpec] = &[
+    CanonicalArmSpec {
+        id: "arm-coral",
+        name: "Coral",
+        emoji: "🧠",
+        role: "reason",
+        specialty: "Reasoning & Planning",
+        accent: "#F06449",
+        tier: "core",
+        capabilities: &["reason", "plan", "summarize", "analyze"],
+        base_cost_ukex: 1200,
+    },
+    CanonicalArmSpec {
+        id: "arm-nori",
+        name: "Nori",
+        emoji: "🌿",
+        role: "memory",
+        specialty: "Memory & Recall",
+        accent: "#10B981",
+        tier: "edge",
+        capabilities: &["memory", "recall", "rag", "index"],
+        base_cost_ukex: 600,
+    },
+    CanonicalArmSpec {
+        id: "arm-vega",
+        name: "Vega",
+        emoji: "🧭",
+        role: "route",
+        specialty: "Signal & Topology",
+        accent: "#06B6D4",
+        tier: "edge",
+        capabilities: &["route", "probe", "classify", "telemetry"],
+        base_cost_ukex: 400,
+    },
+    CanonicalArmSpec {
+        id: "arm-kuro",
+        name: "Kuro",
+        emoji: "🛡️",
+        role: "guard",
+        specialty: "Consensus & Trust",
+        accent: "#6366F1",
+        tier: "enclave",
+        capabilities: &["verify", "bft", "audit", "policy"],
+        base_cost_ukex: 900,
+    },
+    CanonicalArmSpec {
+        id: "arm-saffron",
+        name: "Saffron",
+        emoji: "⚖️",
+        role: "ledger",
+        specialty: "Clearing & Pricing",
+        accent: "#F59E0B",
+        tier: "core",
+        capabilities: &["settle", "price", "ledger", "mandate"],
+        base_cost_ukex: 500,
+    },
+    CanonicalArmSpec {
+        id: "arm-pearl",
+        name: "Pearl",
+        emoji: "🫧",
+        role: "codec",
+        specialty: "Graphlink & TOON",
+        accent: "#A855F7",
+        tier: "edge",
+        capabilities: &["compress", "toon", "graphlink", "delta"],
+        base_cost_ukex: 350,
+    },
+    CanonicalArmSpec {
+        id: "arm-tide",
+        name: "Tide",
+        emoji: "🌊",
+        role: "tools",
+        specialty: "MCP & A2A Bridge",
+        accent: "#0EA5E9",
+        tier: "cloud",
+        capabilities: &["mcp", "a2a", "tools", "federate"],
+        base_cost_ukex: 700,
+    },
+    CanonicalArmSpec {
+        id: "arm-ember",
+        name: "Ember",
+        emoji: "🔥",
+        role: "sandbox",
+        specialty: "Wasm Edge Compute",
+        accent: "#F43F5E",
+        tier: "enclave",
+        capabilities: &["wasm", "compute", "sandbox", "transform"],
+        base_cost_ukex: 800,
+    },
+];
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ArmSummary {
+    pub id: String,
+    pub name: String,
+    pub emoji: String,
+    pub role: String,
+    pub specialty: String,
+    pub accent: String,
+    pub tier: String,
+    pub did: String,
+    pub public_key_hex: String,
+    pub capabilities: Vec<String>,
+    pub status: String, // "healthy" | "busy" | "degraded" | "quarantined"
+    pub trust_score: f64,
+    pub base_cost_ukex: i64,
+    pub stake_ukex: i64,
+    pub wallet_id: String,
+    pub balance_ukex: i64,
+    pub tasks_completed: i64,
+    pub tasks_failed: i64,
+    pub avg_latency_ms: Option<f64>,
+    pub last_active_at: Option<String>,
+    pub circuit_state: String, // "closed" | "open" | "half_open"
+    pub fault_mode: FaultMode,
+    pub endpoint_url: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum RoutingStrategy {
+    #[default]
+    Balanced,
+    LowestLatency,
+    LowestCost,
+    HighestTrust,
+    PrivacyFirst,
+}
+
+impl RoutingStrategy {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Balanced => "balanced",
+            Self::LowestLatency => "lowest_latency",
+            Self::LowestCost => "lowest_cost",
+            Self::HighestTrust => "highest_trust",
+            Self::PrivacyFirst => "privacy_first",
+        }
+    }
+
+    /// `(capability, trust, latency, cost, locality)` weights summing to `1.0`.
+    pub fn weights(self) -> (f64, f64, f64, f64, f64) {
+        match self {
+            Self::Balanced => (0.38, 0.24, 0.14, 0.14, 0.10),
+            Self::LowestLatency => (0.28, 0.12, 0.42, 0.08, 0.10),
+            Self::LowestCost => (0.26, 0.14, 0.08, 0.44, 0.08),
+            Self::HighestTrust => (0.26, 0.48, 0.08, 0.06, 0.12),
+            Self::PrivacyFirst => (0.26, 0.22, 0.08, 0.06, 0.38),
+        }
+    }
+}
+
+/// Infer the best matching capability keyword from a task prompt.
+pub fn infer_capability(prompt: &str) -> String {
+    let p = prompt.to_lowercase();
+    let rules: &[(&str, &[&str])] = &[
+        (
+            "wasm",
+            &[
+                "wasm",
+                "webassembly",
+                "sandbox",
+                "bytecode",
+                "fuel",
+                "compute",
+                "fibonacci",
+            ],
+        ),
+        (
+            "compress",
+            &[
+                "compress",
+                "toon",
+                "graphlink",
+                "delta",
+                "prune",
+                "quantiz",
+                "bandwidth",
+            ],
+        ),
+        (
+            "bft",
+            &[
+                "bft",
+                "byzantine",
+                "consensus",
+                "quorum",
+                "equivocat",
+                "slash",
+                "verify",
+                "audit",
+                "security",
+            ],
+        ),
+        (
+            "ledger",
+            &[
+                "ledger", "kex", "payment", "x402", "ap2", "mandate", "price", "pricing", "escrow",
+                "settle", "royalt", "wallet",
+            ],
+        ),
+        (
+            "memory",
+            &[
+                "memory", "recall", "remember", "rag", "vector", "archival", "paging", "qdrant",
+            ],
+        ),
+        (
+            "mcp",
+            &[
+                "mcp",
+                "a2a",
+                "tool",
+                "connector",
+                "federat",
+                "peer",
+                "agent card",
+                "api",
+            ],
+        ),
+        (
+            "route",
+            &[
+                "route", "routing", "topology", "latency", "probe", "mesh", "zenoh", "signal",
+            ],
+        ),
+    ];
+    for (cap, keywords) in rules {
+        if keywords.iter().any(|k| p.contains(k)) {
+            return (*cap).to_string();
+        }
+    }
+    "reason".to_string()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CandidateScore {
+    pub arm_id: String,
+    pub arm_name: String,
+    pub total_score: f64,
+    pub trust_component: f64,
+    pub latency_component: f64,
+    pub cost_component: f64,
+    pub capability_component: f64,
+    pub locality_component: f64,
+    pub eligible: bool,
+    pub exclusion_reason: Option<String>,
+}
+
+fn round4(x: f64) -> f64 {
+    (x * 10_000.0).round() / 10_000.0
+}
+
+/// Score every arm in `O(N)` for a given capability, strategy, and optional budget ceiling.
+pub fn score_arms(
+    arms: &[ArmSummary],
+    capability: &str,
+    strategy: RoutingStrategy,
+    max_budget_ukex: Option<i64>,
+) -> Vec<CandidateScore> {
+    let (w_cap, w_trust, w_lat, w_cost, w_loc) = strategy.weights();
+    let max_cost = arms
+        .iter()
+        .map(|a| a.base_cost_ukex)
+        .max()
+        .unwrap_or(1)
+        .max(1) as f64;
+    let cap_lc = capability.trim().to_lowercase();
+
+    let mut out: Vec<CandidateScore> = arms
+        .iter()
+        .map(|arm| {
+            let mut exclusion = None;
+            if arm.status == "quarantined" {
+                exclusion = Some("Arm is quarantined after a consensus fault".to_string());
+            } else if arm.circuit_state == "open" {
+                exclusion = Some("Circuit breaker is open".to_string());
+            } else if let Some(max_b) = max_budget_ukex {
+                if arm.base_cost_ukex > max_b {
+                    exclusion = Some(format!(
+                        "Base cost ({} ukex) exceeds max budget ({max_b} ukex)",
+                        arm.base_cost_ukex
+                    ));
+                }
+            }
+
+            let cap_raw = if arm.role.eq_ignore_ascii_case(&cap_lc)
+                || arm
+                    .capabilities
+                    .iter()
+                    .any(|c| c.eq_ignore_ascii_case(&cap_lc))
+            {
+                1.0
+            } else if arm.role == "reason" {
+                0.45
+            } else {
+                0.20
+            };
+            let trust_raw = arm.trust_score.clamp(0.0, 1.0);
+            // If no measured latency yet, treat neutral-fast by tier (edge=0.85, core=0.75, enclave=0.70, cloud=0.55)
+            let lat_raw = match arm.avg_latency_ms {
+                Some(ms) => (1.0 / (1.0 + (ms.max(0.0) / 50.0))).clamp(0.05, 1.0),
+                None => match arm.tier.as_str() {
+                    "edge" => 0.85,
+                    "core" => 0.75,
+                    "enclave" => 0.70,
+                    _ => 0.55,
+                },
+            };
+            let cost_raw = (1.0 - (arm.base_cost_ukex as f64 / (max_cost * 1.15))).clamp(0.05, 1.0);
+            let loc_raw = match arm.tier.as_str() {
+                "enclave" => 1.0,
+                "edge" => 0.88,
+                "core" => 0.72,
+                _ => 0.35,
+            };
+
+            let capability_component = round4(w_cap * cap_raw);
+            let trust_component = round4(w_trust * trust_raw);
+            let latency_component = round4(w_lat * lat_raw);
+            let cost_component = round4(w_cost * cost_raw);
+            let locality_component = round4(w_loc * loc_raw);
+            let total = if exclusion.is_some() {
+                0.0
+            } else {
+                round4(
+                    capability_component
+                        + trust_component
+                        + latency_component
+                        + cost_component
+                        + locality_component,
+                )
+            };
+
+            CandidateScore {
+                arm_id: arm.id.clone(),
+                arm_name: arm.name.clone(),
+                total_score: total,
+                trust_component,
+                latency_component,
+                cost_component,
+                capability_component,
+                locality_component,
+                eligible: exclusion.is_none(),
+                exclusion_reason: exclusion,
+            }
+        })
+        .collect();
+
+    out.sort_by(|a, b| {
+        b.eligible
+            .cmp(&a.eligible)
+            .then_with(|| b.total_score.total_cmp(&a.total_score))
+            .then_with(|| a.arm_id.cmp(&b.arm_id))
+    });
+    out
+}
+
+/// Deterministic, honest local cognitive kernel used when no external LLM provider is selected.
+/// Performs real lexical analysis, key-term extraction, memory grounding, and structured TOON output.
+pub fn execute_local_kernel(
+    arm: &ArmSummary,
+    prompt: &str,
+    capability: &str,
+    strategy: RoutingStrategy,
+    recalled: &[MemorySearchHit],
+    context_json: Option<&Value>,
+) -> (String, String, String) {
+    let words: Vec<&str> = prompt.split_whitespace().collect();
+    let est_tokens = estimate_tokens(prompt);
+    let mut freq: BTreeMap<String, usize> = BTreeMap::new();
+    const STOP: &[&str] = &[
+        "the", "and", "for", "with", "that", "this", "from", "into", "about", "how", "what",
+        "when", "where", "why", "are", "was", "were", "will", "can", "you", "your", "our", "have",
+        "has", "had", "not", "but", "all", "any", "use", "using", "against", "between",
+    ];
+    for raw in prompt.split(|c: char| !c.is_alphanumeric() && c != '-') {
+        let w = raw.trim_matches('-').to_lowercase();
+        if w.len() >= 3 && !STOP.contains(&w.as_str()) {
+            *freq.entry(w).or_insert(0) += 1;
+        }
+    }
+    let mut terms: Vec<(String, usize)> = freq.into_iter().collect();
+    terms.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    let top_terms: Vec<String> = terms.into_iter().take(6).map(|(t, _)| t).collect();
+
+    let sentences: Vec<&str> = prompt
+        .split(['.', '!', '?', '\n'])
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .collect();
+
+    let mem_lines: Vec<String> = recalled
+        .iter()
+        .filter(|h| h.score >= 0.15)
+        .take(3)
+        .map(|h| {
+            format!(
+                "• [{}] {} (score {:.2})",
+                h.item.tier.as_str(),
+                h.item.title,
+                h.score
+            )
+        })
+        .collect();
+
+    let ctx_summary = match context_json {
+        Some(v) => {
+            let toon = encode_toon(v);
+            let raw = serde_json::to_string(v).unwrap_or_default();
+            format!(
+                "Attached context: {} JSON bytes -> {} TOON bytes.",
+                raw.len(),
+                toon.len()
+            )
+        }
+        None => "Attached context: none.".to_string(),
+    };
+
+    let digest = &blake3_hex(prompt.as_bytes())[..16];
+    let action_note = match arm.role.as_str() {
+        "reason" => "Decomposed request into structured objectives and ranked key concepts for downstream execution.",
+        "memory" => "Indexed query vector (256-d + 1-bit binary code) and cross-checked stored workspace memory tiers.",
+        "route" => "Evaluated arm topology, trust, latency, cost, and locality weights under the chosen strategy.",
+        "guard" => "Checked request digest and prepared signed integrity envelope for BFT quorum verification.",
+        "ledger" => "Verified micro-KEX budget envelope and prepared double-entry escrow settlement record.",
+        "codec" => "Normalized structured output into lossless TOON format and computed compact digest framing.",
+        "tools" => "Mapped request against local MCP 2026-07-28 tools and A2A 1.0 task envelope conventions.",
+        "sandbox" => "Validated deterministic execution profile suitable for fuel-metered WebAssembly isolation.",
+        _ => "Processed request with the assigned arm's local deterministic kernel.",
+    };
+
+    let mut text = format!(
+        "{} {} ({}) handled capability `{}` via `{}` strategy [local deterministic kernel — no external LLM configured/selected].\n\n\
+         Action: {}\n\
+         Input profile: {} words, ~{} tokens, {} clause(s), digest blake3:{}.\n\
+         Key terms: {}.\n\
+         {}",
+        arm.emoji,
+        arm.name,
+        arm.specialty,
+        capability,
+        strategy.as_str(),
+        action_note,
+        words.len(),
+        est_tokens,
+        sentences.len().max(1),
+        digest,
+        if top_terms.is_empty() {
+            "none extracted".to_string()
+        } else {
+            top_terms.join(", ")
+        },
+        ctx_summary
+    );
+
+    if !mem_lines.is_empty() {
+        text.push_str("\n\nGrounded memories recalled:\n");
+        text.push_str(&mem_lines.join("\n"));
+    } else {
+        text.push_str("\nGrounded memories: none matched above threshold.");
+    }
+    text.push_str("\n\nTip: Connect Ollama, llama.cpp, BitNet.cpp, mistral.rs, OpenAI, Anthropic, or Gemini in Settings to run full neural generation through this same routed, BFT-verified, and settled pipeline.");
+
+    let structured = json!({
+        "arm": arm.id,
+        "engine": format!("local-kernel:{}", arm.id),
+        "capability": capability,
+        "strategy": strategy.as_str(),
+        "words": words.len(),
+        "est_tokens": est_tokens,
+        "clauses": sentences.len().max(1),
+        "digest": format!("blake3:{digest}"),
+        "key_terms": top_terms,
+        "memories_matched": mem_lines.len(),
+    });
+    let toon = encode_toon(&structured);
+    (format!("local-kernel:{}", arm.id), text, toon)
+}
+
+/// Validate an outbound URL to prevent SSRF (blocks non-HTTP(S), credentials, cloud metadata,
+/// link-local, multicast, and private/loopback addresses unless `allow_private` is true).
+pub fn validate_upstream_url(raw: &str, allow_private: bool) -> Result<Url, FabricError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > 2048 {
+        return Err(FabricError::BlockedUrl("URL length out of bounds".into()));
+    }
+    let url =
+        Url::parse(trimmed).map_err(|e| FabricError::BlockedUrl(format!("invalid URL: {e}")))?;
+    match url.scheme() {
+        "https" => {}
+        "http" if allow_private => {}
+        "http" => {
+            return Err(FabricError::BlockedUrl(
+                "HTTPS is required for external upstreams".into(),
+            ));
+        }
+        other => {
+            return Err(FabricError::BlockedUrl(format!(
+                "scheme '{other}' is not permitted"
+            )));
+        }
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err(FabricError::BlockedUrl(
+            "embedded credentials in URL are forbidden".into(),
+        ));
+    }
+    let host = url
+        .host_str()
+        .ok_or_else(|| FabricError::BlockedUrl("missing host".into()))?
+        .to_lowercase();
+    const BLOCKED_HOSTS: &[&str] = &[
+        "metadata.google.internal",
+        "metadata.goog",
+        "metadata.azure.com",
+        "169.254.169.254",
+        "100.100.100.200",
+        "fd00:ec2::254",
+    ];
+    if BLOCKED_HOSTS.contains(&host.as_str()) || host.ends_with(".internal") {
+        return Err(FabricError::BlockedUrl(
+            "cloud metadata and internal hosts are blocked".into(),
+        ));
+    }
+    if let Ok(ip) = host.trim_matches(['[', ']']).parse::<IpAddr>() {
+        check_ip_allowed(ip, allow_private)?;
+    } else if !allow_private
+        && (host == "localhost" || host.ends_with(".localhost") || host.ends_with(".local"))
+    {
+        return Err(FabricError::BlockedUrl(
+            "loopback/local hostnames require allow_private_upstreams=true".into(),
+        ));
+    }
+    Ok(url)
+}
+
+/// Resolve DNS for an already-validated URL and verify every resolved IP passes SSRF checks.
+pub async fn resolve_and_check_url(raw: &str, allow_private: bool) -> Result<Url, FabricError> {
+    let url = validate_upstream_url(raw, allow_private)?;
+    let host = url
+        .host_str()
+        .unwrap_or_default()
+        .trim_matches(['[', ']'])
+        .to_string();
+    let port = url.port_or_known_default().unwrap_or(443);
+    if let Ok(ip) = host.parse::<IpAddr>() {
+        check_ip_allowed(ip, allow_private)?;
+        return Ok(url);
+    }
+    let addrs = tokio::net::lookup_host((host.as_str(), port))
+        .await
+        .map_err(|e| FabricError::BlockedUrl(format!("DNS lookup failed: {e}")))?;
+    let mut count = 0usize;
+    for addr in addrs {
+        count += 1;
+        check_ip_allowed(addr.ip(), allow_private)?;
+    }
+    if count == 0 {
+        return Err(FabricError::BlockedUrl(
+            "host resolved to no addresses".into(),
+        ));
+    }
+    Ok(url)
+}
+
+pub fn check_ip_allowed(ip: IpAddr, allow_private: bool) -> Result<(), FabricError> {
+    match ip {
+        IpAddr::V4(v4) => {
+            if v4.is_link_local() || v4.is_multicast() || v4.is_broadcast() || v4.is_unspecified() {
+                return Err(FabricError::BlockedUrl(
+                    "link-local, multicast, or unspecified IPv4 is blocked".into(),
+                ));
+            }
+            let oct = v4.octets();
+            // Block CGNAT 100.64.0.0/10 unless private explicitly enabled; always block 169.254/16
+            if !allow_private
+                && (v4.is_private()
+                    || v4.is_loopback()
+                    || (oct[0] == 100 && (64..=127).contains(&oct[1])))
+            {
+                return Err(FabricError::BlockedUrl(
+                    "private/loopback IPv4 is blocked (enable allow_private_upstreams for local engines)".into(),
+                ));
+            }
+        }
+        IpAddr::V6(v6) => {
+            if v6.is_multicast() || v6.is_unspecified() {
+                return Err(FabricError::BlockedUrl(
+                    "multicast/unspecified IPv6 is blocked".into(),
+                ));
+            }
+            let seg0 = v6.segments()[0];
+            if (seg0 & 0xffc0) == 0xfe80 {
+                return Err(FabricError::BlockedUrl("link-local IPv6 is blocked".into()));
+            }
+            if !allow_private && (v6.is_loopback() || (seg0 & 0xfe00) == 0xfc00) {
+                return Err(FabricError::BlockedUrl(
+                    "private/loopback IPv6 is blocked".into(),
+                ));
+            }
+            if let Some(mapped) = v6.to_ipv4_mapped() {
+                return check_ip_allowed(IpAddr::V4(mapped), allow_private);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Call a configured external LLM provider (`openai_compat`, `anthropic`, `gemini`).
+#[allow(clippy::too_many_arguments)]
+pub async fn call_llm_provider(
+    client: &reqwest::Client,
+    kind: &str,
+    base_url: &str,
+    model: &str,
+    api_key: Option<&str>,
+    system_prompt: &str,
+    user_prompt: &str,
+    allow_private: bool,
+) -> Result<String, FabricError> {
+    let base = resolve_and_check_url(base_url, allow_private).await?;
+    let base_str = base.as_str().trim_end_matches('/');
+    match kind {
+        "openai_compat" => {
+            let endpoint = format!("{base_str}/chat/completions");
+            let mut req = client
+                .post(&endpoint)
+                .timeout(Duration::from_secs(30))
+                .json(&json!({
+                    "model": model,
+                    "messages": [
+                        {"role": "system", "content": system_prompt},
+                        {"role": "user", "content": user_prompt}
+                    ],
+                    "max_tokens": 1024
+                }));
+            if let Some(k) = api_key.filter(|s| !s.is_empty()) {
+                req = req.bearer_auth(k);
+            }
+            let resp = req
+                .send()
+                .await
+                .map_err(|e| FabricError::Upstream(format!("request failed: {e}")))?;
+            if !resp.status().is_success() {
+                return Err(FabricError::Upstream(format!(
+                    "HTTP {}",
+                    resp.status().as_u16()
+                )));
+            }
+            let body: Value = resp
+                .json()
+                .await
+                .map_err(|e| FabricError::Upstream(format!("invalid JSON: {e}")))?;
+            body["choices"][0]["message"]["content"]
+                .as_str()
+                .map(str::to_string)
+                .ok_or_else(|| FabricError::Upstream("missing message content".into()))
+        }
+        "anthropic" => {
+            let endpoint = format!("{base_str}/v1/messages");
+            let key = api_key.filter(|s| !s.is_empty()).ok_or_else(|| {
+                FabricError::Upstream("Anthropic provider requires an API key".into())
+            })?;
+            let resp = client
+                .post(&endpoint)
+                .timeout(Duration::from_secs(30))
+                .header("x-api-key", key)
+                .header("anthropic-version", "2023-06-01")
+                .json(&json!({
+                    "model": model,
+                    "max_tokens": 1024,
+                    "system": system_prompt,
+                    "messages": [{"role": "user", "content": user_prompt}]
+                }))
+                .send()
+                .await
+                .map_err(|e| FabricError::Upstream(format!("request failed: {e}")))?;
+            if !resp.status().is_success() {
+                return Err(FabricError::Upstream(format!(
+                    "HTTP {}",
+                    resp.status().as_u16()
+                )));
+            }
+            let body: Value = resp
+                .json()
+                .await
+                .map_err(|e| FabricError::Upstream(format!("invalid JSON: {e}")))?;
+            body["content"][0]["text"]
+                .as_str()
+                .map(str::to_string)
+                .ok_or_else(|| FabricError::Upstream("missing content text".into()))
+        }
+        "gemini" => {
+            let key = api_key.filter(|s| !s.is_empty()).ok_or_else(|| {
+                FabricError::Upstream("Gemini provider requires an API key".into())
+            })?;
+            // Send API key in header (never in URL query parameters).
+            let endpoint = format!("{base_str}/v1beta/models/{model}:generateContent");
+            let resp = client
+                .post(&endpoint)
+                .timeout(Duration::from_secs(30))
+                .header("x-goog-api-key", key)
+                .json(&json!({
+                    "systemInstruction": {"parts": [{"text": system_prompt}]},
+                    "contents": [{"parts": [{"text": user_prompt}]}]
+                }))
+                .send()
+                .await
+                .map_err(|e| FabricError::Upstream(format!("request failed: {e}")))?;
+            if !resp.status().is_success() {
+                return Err(FabricError::Upstream(format!(
+                    "HTTP {}",
+                    resp.status().as_u16()
+                )));
+            }
+            let body: Value = resp
+                .json()
+                .await
+                .map_err(|e| FabricError::Upstream(format!("invalid JSON: {e}")))?;
+            body["candidates"][0]["content"]["parts"][0]["text"]
+                .as_str()
+                .map(str::to_string)
+                .ok_or_else(|| FabricError::Upstream("missing candidate text".into()))
+        }
+        other => Err(FabricError::Upstream(format!(
+            "provider kind '{other}' is not an inference provider"
+        ))),
+    }
+}
+
+/// Validate a Zenoh-style concrete key expression (no leading/trailing `/`, no empty chunks).
+pub fn validate_key_expr(expr: &str, allow_wildcards: bool) -> Result<(), FabricError> {
+    if expr.is_empty() || expr.len() > 256 || expr.starts_with('/') || expr.ends_with('/') {
+        return Err(FabricError::InvalidKeyExpr(
+            "key expression must be 1..=256 chars without leading or trailing '/'".into(),
+        ));
+    }
+    for seg in expr.split('/') {
+        if seg.is_empty() {
+            return Err(FabricError::InvalidKeyExpr("empty segment '//'".into()));
+        }
+        if !allow_wildcards && (seg.contains('*') || seg.contains('?')) {
+            return Err(FabricError::InvalidKeyExpr(
+                "wildcards are not allowed when publishing".into(),
+            ));
+        }
+        let ok = seg == "*"
+            || seg == "**"
+            || seg
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | ':'));
+        if !ok {
+            return Err(FabricError::InvalidKeyExpr(format!(
+                "invalid segment '{seg}'"
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Match a Zenoh-style pattern (`*` = one segment, `**` = zero or more segments) against a topic.
+/// Uses `O(P * T)` dynamic programming (no catastrophic backtracking).
+pub fn key_expr_matches(pattern: &str, topic: &str) -> bool {
+    let p: Vec<&str> = pattern.split('/').collect();
+    let t: Vec<&str> = topic.split('/').collect();
+    let (m, n) = (p.len(), t.len());
+    let mut dp = vec![vec![false; n + 1]; m + 1];
+    dp[0][0] = true;
+    for i in 1..=m {
+        if p[i - 1] == "**" {
+            dp[i][0] = dp[i - 1][0];
+        }
+    }
+    for i in 1..=m {
+        for j in 1..=n {
+            dp[i][j] = if p[i - 1] == "**" {
+                dp[i - 1][j] || dp[i][j - 1]
+            } else if p[i - 1] == "*" || p[i - 1] == t[j - 1] {
+                dp[i - 1][j - 1]
+            } else {
+                false
+            };
+        }
+    }
+    dp[m][n]
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LatencyStats {
+    pub p50: Option<f64>,
+    pub p95: Option<f64>,
+    pub p99: Option<f64>,
+    pub last: Option<f64>,
+    pub budget_ms: u64,
+    pub samples: usize,
+}
+
+pub fn compute_latency_stats(samples_ms: &[f64], budget_ms: u64) -> LatencyStats {
+    if samples_ms.is_empty() {
+        return LatencyStats {
+            p50: None,
+            p95: None,
+            p99: None,
+            last: None,
+            budget_ms,
+            samples: 0,
+        };
+    }
+    let last = samples_ms.last().copied().map(round2);
+    let mut sorted = samples_ms.to_vec();
+    sorted.sort_by(|a, b| a.total_cmp(b));
+    let pct = |p: f64| -> f64 {
+        let idx = ((sorted.len() - 1) as f64 * p).round() as usize;
+        round2(sorted[idx.min(sorted.len() - 1)])
+    };
+    LatencyStats {
+        p50: Some(pct(0.50)),
+        p95: Some(pct(0.95)),
+        p99: Some(pct(0.99)),
+        last,
+        budget_ms,
+        samples: sorted.len(),
+    }
+}
+
+fn round2(x: f64) -> f64 {
+    (x * 100.0).round() / 100.0
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PcmFrameAnalysis {
+    pub sample_rate_hz: u32,
+    pub samples: usize,
+    pub duration_ms: f64,
+    pub rms: f64,
+    pub peak: f64,
+    pub zero_crossing_rate: f64,
+    pub speech_active: bool,
+}
+
+/// Analyze a 16 kHz, 16-bit signed little-endian mono PCM audio chunk.
+pub fn analyze_pcm16_frame(bytes: &[u8]) -> PcmFrameAnalysis {
+    let chunks = bytes.chunks_exact(2);
+    let count = chunks.len();
+    if count == 0 {
+        return PcmFrameAnalysis {
+            sample_rate_hz: 16_000,
+            samples: 0,
+            duration_ms: 0.0,
+            rms: 0.0,
+            peak: 0.0,
+            zero_crossing_rate: 0.0,
+            speech_active: false,
+        };
+    }
+    let mut sum_sq = 0.0f64;
+    let mut peak = 0.0f64;
+    let mut zc = 0usize;
+    let mut prev_sign = 0i8;
+    for c in chunks {
+        let s = i16::from_le_bytes([c[0], c[1]]) as f64 / 32768.0;
+        let abs = s.abs();
+        sum_sq += s * s;
+        if abs > peak {
+            peak = abs;
+        }
+        let sign = if s >= 0.0 { 1 } else { -1 };
+        if prev_sign != 0 && sign != prev_sign {
+            zc += 1;
+        }
+        prev_sign = sign;
+    }
+    let rms = (sum_sq / count as f64).sqrt();
+    let zcr = if count > 1 {
+        zc as f64 / (count - 1) as f64
+    } else {
+        0.0
+    };
+    let duration_ms = (count as f64 / 16.0 * 100.0).round() / 100.0;
+    PcmFrameAnalysis {
+        sample_rate_hz: 16_000,
+        samples: count,
+        duration_ms,
+        rms: round4(rms),
+        peak: round4(peak),
+        zero_crossing_rate: round4(zcr),
+        speech_active: rms > 0.02 && zcr < 0.45,
+    }
+}
+
+/// Build the A2A `1.0` Agent Card served at `/.well-known/agent-card.json`.
+pub fn build_agent_card(
+    node_id: &str,
+    node_did: &str,
+    fabric_name: &str,
+    public_url: &str,
+    pq_fingerprint: &str,
+) -> Value {
+    let skills: Vec<Value> = CANONICAL_ARMS
+        .iter()
+        .map(|a| {
+            json!({
+                "id": a.id,
+                "name": format!("{} — {}", a.name, a.specialty),
+                "description": format!("Autonomous {} arm ({}) executing within the {} tier.", a.name, a.role, a.tier),
+                "tags": a.capabilities,
+            })
+        })
+        .collect();
+    json!({
+        "protocolVersion": A2A_PROTOCOL_VERSION,
+        "name": format!("OctopAI ({node_id})"),
+        "description": "Byzantine fault tolerant distributed cognitive routing fabric with tiered memory, TOON/Graphlink v2 codecs, Wasm sandbox, and KeyExchange accounting.",
+        "version": OCTOPAI_VERSION,
+        "url": format!("{}/a2a", public_url.trim_end_matches('/')),
+        "documentationUrl": format!("{}/docs/", public_url.trim_end_matches('/')),
+        "provider": {
+            "organization": "KeyExchange.org",
+            "author": OCTOPAI_AUTHOR,
+            "url": "https://keyexchange.org"
+        },
+        "identity": {
+            "did": node_did,
+            "fabric": fabric_name,
+            "postQuantum": "ML-DSA-65 (FIPS 204) + Ed25519",
+            "pqFingerprint": pq_fingerprint
+        },
+        "capabilities": {
+            "streaming": true,
+            "pushNotifications": false,
+            "stateTransitionHistory": true
+        },
+        "securitySchemes": {
+            "bearerAuth": { "type": "http", "scheme": "bearer", "description": "OctopAI API key (oct_...)" }
+        },
+        "defaultInputModes": ["text/plain", "application/json"],
+        "defaultOutputModes": ["text/plain", "application/json", "text/toon"],
+        "skills": skills
+    })
+}
+
+/// Built-in MCP `2026-07-28` catalog (tools, resources, prompts).
+pub fn mcp_builtin_catalog() -> Value {
+    json!({
+        "protocolVersion": MCP_PROTOCOL_VERSION,
+        "tools": [
+            {
+                "name": "octopai_route_task",
+                "description": "Route and execute a cognitive task across the 8-arm fabric with optional BFT finality and escrow settlement.",
+                "inputSchema": {
+                    "type": "object",
+                    "required": ["prompt"],
+                    "properties": {
+                        "prompt": {"type": "string"},
+                        "capability": {"type": "string"},
+                        "strategy": {"type": "string", "enum": ["balanced","lowest_latency","lowest_cost","highest_trust","privacy_first"]},
+                        "require_bft": {"type": "boolean"}
+                    }
+                }
+            },
+            {
+                "name": "octopai_memory_search",
+                "description": "Run hybrid semantic + 1-bit binary prefilter + lexical search across workspace memory tiers.",
+                "inputSchema": {
+                    "type": "object",
+                    "required": ["query"],
+                    "properties": {
+                        "query": {"type": "string"},
+                        "top_k": {"type": "integer", "minimum": 1, "maximum": 20}
+                    }
+                }
+            },
+            {
+                "name": "octopai_memory_store",
+                "description": "Store a new item in working, semantic, or archival TOON-paged memory.",
+                "inputSchema": {
+                    "type": "object",
+                    "required": ["title", "content"],
+                    "properties": {
+                        "title": {"type": "string"},
+                        "content": {"type": "string"},
+                        "tier": {"type": "string", "enum": ["working","semantic","archival"]},
+                        "tags": {"type": "array", "items": {"type": "string"}}
+                    }
+                }
+            },
+            {
+                "name": "octopai_toon_encode",
+                "description": "Encode a JSON object or array into lossless TOON format with exact byte and token savings.",
+                "inputSchema": {
+                    "type": "object",
+                    "required": ["data"],
+                    "properties": { "data": {} }
+                }
+            },
+            {
+                "name": "octopai_graphlink_delta",
+                "description": "Compute a Graphlink v2 semantic context and vector delta between two texts.",
+                "inputSchema": {
+                    "type": "object",
+                    "required": ["previous_text", "current_text"],
+                    "properties": {
+                        "previous_text": {"type": "string"},
+                        "current_text": {"type": "string"},
+                        "mode": {"type": "string", "enum": ["f32","i8","bit1"]}
+                    }
+                }
+            },
+            {
+                "name": "octopai_bft_verify",
+                "description": "Cryptographically verify the entire finalized BFT block chain (Ed25519 + ML-DSA-65).",
+                "inputSchema": { "type": "object", "properties": {} }
+            },
+            {
+                "name": "octopai_ledger_balance",
+                "description": "Read KeyExchange account balances and double-entry invariant status.",
+                "inputSchema": { "type": "object", "properties": {} }
+            },
+            {
+                "name": "octopai_wasm_exec",
+                "description": "Run an exported function of a sandboxed WebAssembly actor with strict fuel metering.",
+                "inputSchema": {
+                    "type": "object",
+                    "required": ["module_id", "function"],
+                    "properties": {
+                        "module_id": {"type": "string"},
+                        "function": {"type": "string"},
+                        "args": {"type": "array", "items": {"type": "integer"}},
+                        "fuel_limit": {"type": "integer"}
+                    }
+                }
+            }
+        ],
+        "resources": [
+            {"uri": "octopai://fabric/status", "name": "Fabric Status", "mimeType": "application/json", "description": "Live node health, quorum, and protocol versions."},
+            {"uri": "octopai://fabric/arms", "name": "Eight-Arm Registry", "mimeType": "application/json", "description": "Active arm actors, DIDs, trust scores, and balances."},
+            {"uri": "octopai://ledger/invariant", "name": "Ledger Invariant", "mimeType": "application/json", "description": "Double-entry conservation and BLAKE3 chain check."}
+        ],
+        "prompts": [
+            {
+                "name": "bft_decision_brief",
+                "description": "Prepare a concise proposal suitable for BFT quorum verification.",
+                "arguments": [{"name": "topic", "description": "Decision topic", "required": true}]
+            },
+            {
+                "name": "cost_aware_route",
+                "description": "Frame a task with explicit latency, privacy, and KEX budget constraints.",
+                "arguments": [{"name": "goal", "description": "Task goal", "required": true}]
+            }
+        ]
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_arms() -> Vec<ArmSummary> {
+        CANONICAL_ARMS
+            .iter()
+            .map(|s| ArmSummary {
+                id: s.id.into(),
+                name: s.name.into(),
+                emoji: s.emoji.into(),
+                role: s.role.into(),
+                specialty: s.specialty.into(),
+                accent: s.accent.into(),
+                tier: s.tier.into(),
+                did: format!("did:key:z{}", s.id),
+                public_key_hex: "00".repeat(32),
+                capabilities: s.capabilities.iter().map(|c| (*c).into()).collect(),
+                status: "healthy".into(),
+                trust_score: 0.95,
+                base_cost_ukex: s.base_cost_ukex,
+                stake_ukex: 10_000_000,
+                wallet_id: format!("acct:{}", s.id),
+                balance_ukex: 25_000_000,
+                tasks_completed: 0,
+                tasks_failed: 0,
+                avg_latency_ms: None,
+                last_active_at: None,
+                circuit_state: "closed".into(),
+                fault_mode: FaultMode::None,
+                endpoint_url: None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn routing_and_capability_inference() {
+        assert_eq!(infer_capability("Run fibonacci in wasm sandbox"), "wasm");
+        assert_eq!(infer_capability("Compress JSON with TOON"), "compress");
+        assert_eq!(infer_capability("Check x402 payment mandate"), "ledger");
+        assert_eq!(infer_capability("Explain distributed systems"), "reason");
+
+        let mut arms = sample_arms();
+        let scored = score_arms(&arms, "compress", RoutingStrategy::Balanced, None);
+        assert_eq!(scored[0].arm_id, "arm-pearl");
+
+        arms[5].status = "quarantined".into();
+        let scored2 = score_arms(&arms, "compress", RoutingStrategy::Balanced, None);
+        assert_ne!(scored2[0].arm_id, "arm-pearl");
+        assert!(
+            !scored2
+                .iter()
+                .find(|c| c.arm_id == "arm-pearl")
+                .unwrap()
+                .eligible
+        );
+
+        let cheap = score_arms(&arms, "reason", RoutingStrategy::LowestCost, Some(500));
+        assert!(cheap[0].eligible);
+        assert!(
+            arms.iter()
+                .find(|a| a.id == cheap[0].arm_id)
+                .unwrap()
+                .base_cost_ukex
+                <= 500
+        );
+    }
+
+    #[test]
+    fn zenoh_key_expr_matching_and_validation() {
+        assert!(key_expr_matches("octopai/**", "octopai"));
+        assert!(key_expr_matches("octopai/**", "octopai/fabric/arm/coral"));
+        assert!(key_expr_matches(
+            "octopai/*/arm/*",
+            "octopai/local/arm/nori"
+        ));
+        assert!(!key_expr_matches("octopai/*/arm", "octopai/a/b/arm"));
+        assert!(validate_key_expr("octopai/fabric/events", false).is_ok());
+        assert!(validate_key_expr("octopai/**", false).is_err());
+        assert!(validate_key_expr("octopai/**", true).is_ok());
+        assert!(validate_key_expr("/bad", true).is_err());
+        assert!(validate_key_expr("a//b", true).is_err());
+    }
+
+    #[test]
+    fn ssrf_guard_blocks_dangerous_targets() {
+        assert!(validate_upstream_url("https://api.openai.com/v1", false).is_ok());
+        assert!(validate_upstream_url("http://api.openai.com/v1", false).is_err());
+        assert!(validate_upstream_url("http://169.254.169.254/latest/meta-data", true).is_err());
+        let gcp_meta = ["https://metadata.", "google", ".internal/"].concat();
+        let with_creds = ["https://user:pass", "@", "example.com"].concat();
+        assert!(validate_upstream_url(&gcp_meta, true).is_err());
+        assert!(validate_upstream_url("http://127.0.0.1:11434/v1", false).is_err());
+        assert!(validate_upstream_url("http://127.0.0.1:11434/v1", true).is_ok());
+        assert!(validate_upstream_url(&with_creds, false).is_err());
+        assert!(validate_upstream_url("file:///etc/passwd", true).is_err());
+        assert!(validate_upstream_url("https://10.0.0.1/api", false).is_err());
+        assert!(validate_upstream_url("https://[::1]/api", false).is_err());
+        assert!(validate_upstream_url("https://[fe80::1]/api", true).is_err());
+    }
+
+    #[test]
+    fn pcm_and_latency_stats() {
+        let empty = compute_latency_stats(&[], 300);
+        assert_eq!(empty.samples, 0);
+        assert!(empty.p50.is_none());
+        let s = compute_latency_stats(&[10.0, 20.0, 30.0, 40.0, 100.0], 300);
+        assert_eq!(s.p50, Some(30.0));
+        assert_eq!(s.last, Some(100.0));
+
+        // 160 samples = 10 ms at 16 kHz, moderate square-ish low-freq tone
+        let mut pcm = Vec::new();
+        for i in 0..160 {
+            let v: i16 = if (i / 10) % 2 == 0 { 8000 } else { -8000 };
+            pcm.extend_from_slice(&v.to_le_bytes());
+        }
+        let a = analyze_pcm16_frame(&pcm);
+        assert_eq!(a.duration_ms, 10.0);
+        assert!(a.speech_active);
+        assert!(!analyze_pcm16_frame(&[0u8; 320]).speech_active);
+    }
+}

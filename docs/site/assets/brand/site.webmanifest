@@ -1,0 +1,27 @@
+{
+  "name": "OctopAI \u2014 Distributed Cognitive Fabric",
+  "short_name": "OctopAI",
+  "description": "Byzantine fault tolerant cognitive routing, tiered memory, and KeyExchange accounting for multi-agent AI.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#07101E",
+  "theme_color": "#F06449",
+  "icons": [
+    {
+      "src": "/brand/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/brand/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/brand/svg/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

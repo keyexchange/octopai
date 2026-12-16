@@ -1,0 +1,81 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/octopai-crypto",
+    "crates/octopai-codec",
+    "crates/octopai-bft",
+    "crates/octopai-ledger",
+    "crates/octopai-memory",
+    "crates/octopai-sandbox",
+    "crates/octopai-fabric",
+    "crates/octopai-node",
+]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2021"
+rust-version = "1.82"
+authors = ["Prof Ash <ash@keyexchange.com>"]
+license = "Apache-2.0"
+repository = "https://github.com/keyexchange/octopai"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[workspace.dependencies]
+octopai-crypto = { path = "crates/octopai-crypto", version = "1.0.0" }
+octopai-codec = { path = "crates/octopai-codec", version = "1.0.0" }
+octopai-bft = { path = "crates/octopai-bft", version = "1.0.0" }
+octopai-ledger = { path = "crates/octopai-ledger", version = "1.0.0" }
+octopai-memory = { path = "crates/octopai-memory", version = "1.0.0" }
+octopai-sandbox = { path = "crates/octopai-sandbox", version = "1.0.0" }
+octopai-fabric = { path = "crates/octopai-fabric", version = "1.0.0" }
+
+aes-gcm = "0.10"
+anyhow = "1"
+argon2 = "0.5"
+axum = { version = "0.8", features = ["ws", "macros"] }
+base64 = "0.22"
+blake3 = "1.5"
+bs58 = "0.5"
+chrono = { version = "0.4", default-features = false, features = ["clock", "serde", "std"] }
+clap = { version = "4", features = ["derive", "env"] }
+ed25519-dalek = { version = "2.1", features = ["rand_core", "serde"] }
+fips204 = "0.4"
+futures-util = "0.3"
+hex = "0.4"
+http-body-util = "0.1"
+hyper-util = { version = "0.1", features = ["tokio", "server-auto", "service"] }
+lz4_flex = "0.11"
+rand = "0.8"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-pemfile = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+subtle = "2.6"
+thiserror = "2"
+tokio = { version = "1", features = ["full"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+tokio-stream = { version = "0.1", features = ["sync"] }
+toml = "0.8"
+tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.6", features = ["limit", "timeout", "trace"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+url = "2.5"
+uuid = { version = "1", features = ["v4", "serde"] }
+wasmi = "0.40"
+wat = "1.220"
+zeroize = { version = "1.8", features = ["derive"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+panic = "abort"

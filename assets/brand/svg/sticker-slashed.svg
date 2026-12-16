@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80" role="img" aria-labelledby="sl-t">
+  <title id="sl-t">Fault Caught and Slashed</title>
+  <style>
+    .sl-bolt { transform-box: fill-box; transform-origin: center; animation: sl-flash 1.6s ease-in-out infinite; }
+    @keyframes sl-flash { 0%,100% { opacity: 0.78; transform: scale(0.95); } 50% { opacity: 1; transform: scale(1.08); } }
+    @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+  </style>
+  <rect x="6" y="6" width="68" height="68" rx="22" fill="#26111B" stroke="#FB7185" stroke-opacity="0.55" stroke-width="2"/>
+  <circle cx="40" cy="40" r="22" fill="#F43F5E" fill-opacity="0.16" stroke="#F59E0B" stroke-width="2" stroke-dasharray="6 4"/>
+  <g class="sl-bolt">
+    <path d="M44 18 L27 42 H39 L35 62 L53 37 H41 Z" fill="#FBBF24" stroke="#FFFBEB" stroke-width="1.6" stroke-linejoin="round"/>
+  </g>
+  <line x1="20" y1="60" x2="60" y2="20" stroke="#FB7185" stroke-width="3.2" stroke-linecap="round" opacity="0.72"/>
+</svg>

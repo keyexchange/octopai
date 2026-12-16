@@ -1,0 +1,857 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OctopAI Docs v1.0.0 — Distributed Cognitive Fabric</title>
+  <meta name="description" content="Interactive documentation, architecture diagrams, formula-driven calculators, and API explorer for OctopAI v1.0.0 by Prof Ash (KeyExchange.org).">
+  <meta name="author" content="Prof Ash (ash@keyexchange.com)">
+  <meta property="og:title" content="OctopAI Docs v1.0.0 — Distributed Cognitive Fabric">
+  <meta property="og:description" content="Byzantine Fault Tolerant multi-agent routing, tiered memory, Wasm sandbox, and KeyExchange.org double-entry accounting in safe Rust.">
+  <meta property="og:image" content="./assets/brand/og-card.jpg">
+  <link rel="icon" type="image/svg+xml" href="./assets/brand/svg/favicon.svg">
+  <link rel="icon" type="image/png" sizes="32x32" href="./assets/brand/favicon-32x32.png">
+  <link rel="icon" href="./assets/brand/favicon.ico" sizes="any">
+  <link rel="apple-touch-icon" href="./assets/brand/apple-touch-icon.png">
+  <link rel="stylesheet" href="./styles.css">
+  <script src="./data.js" defer></script>
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to content</a>
+
+  <div class="progress-track" aria-hidden="true">
+    <div class="progress-fill" id="reading-progress"></div>
+  </div>
+
+  <header class="topbar">
+    <div class="topbar-row">
+      <button type="button" class="btn btn-sm nav-toggle" id="nav-toggle" aria-expanded="false" aria-controls="doc-rail">
+        ☰ Menu
+      </button>
+      <a class="brand" href="#tldr">
+        <img class="brand-logo" src="./assets/brand/svg/logo-mark.svg" alt="Otti logo">
+        <span class="brand-name">OctopAI Docs</span>
+        <span class="ver-mark">v1.0.0</span>
+      </a>
+
+      <div class="search-wrap">
+        <input
+          type="search"
+          id="global-search"
+          class="search-input"
+          placeholder="Search guides, endpoints, crates, protocols…"
+          aria-label="Search documentation"
+          autocomplete="off"
+        >
+        <kbd class="search-kbd" aria-hidden="true">/</kbd>
+      </div>
+
+      <div class="topbar-actions">
+        <button type="button" class="btn btn-sm" id="expand-all-btn">Expand All</button>
+        <button type="button" class="btn btn-sm" id="collapse-all-btn">Collapse All</button>
+        <button type="button" class="btn btn-sm" id="theme-toggle" aria-pressed="false" title="Switch between Pelagic Twilight (dark) and Alabaster Reef (light)">
+          <span id="theme-icon" aria-hidden="true">☀️</span>
+          <span id="theme-label">Alabaster Reef</span>
+        </button>
+        <a class="btn btn-sm btn-primary" href="/">Open Studio →</a>
+      </div>
+    </div>
+
+    <div class="topbar-sub">
+      <div class="audience-bar" role="group" aria-label="Filter by audience">
+        <span class="audience-label">Audience:</span>
+        <button type="button" class="filter-btn is-active" data-audience="all">All</button>
+        <button type="button" class="filter-btn" data-audience="users">End Users</button>
+        <button type="button" class="filter-btn" data-audience="developers">Developers</button>
+        <button type="button" class="filter-btn" data-audience="operators">Operators</button>
+        <button type="button" class="filter-btn" data-audience="investors">Investors</button>
+      </div>
+      <div class="search-feedback" id="search-feedback" aria-live="polite">
+        Offline-ready · Apache-2.0 · Zero external CDNs
+      </div>
+    </div>
+  </header>
+
+  <div class="shell">
+    <aside class="rail" id="doc-rail" aria-label="Documentation navigation">
+      <p class="rail-heading">Contents</p>
+      <ul class="rail-list" id="rail-list">
+        <li><a class="rail-link is-active" href="#tldr" data-nav="tldr"><span class="rail-num">01</span>TL;DR &amp; Quick Start</a></li>
+        <li><a class="rail-link" href="#user-guide" data-nav="user-guide"><span class="rail-num">02</span>User Guide &amp; 8 Arms</a></li>
+        <li><a class="rail-link" href="#installation" data-nav="installation"><span class="rail-num">03</span>Install &amp; Operations</a></li>
+        <li><a class="rail-link" href="#architecture" data-nav="architecture"><span class="rail-num">04</span>Architecture &amp; BFT</a></li>
+        <li><a class="rail-link" href="#charts" data-nav="charts"><span class="rail-num">05</span>Charts &amp; Calculators</a></li>
+        <li><a class="rail-link" href="#developers" data-nav="developers"><span class="rail-num">06</span>Developers &amp; Protocols</a></li>
+        <li><a class="rail-link" href="#economics" data-nav="economics"><span class="rail-num">07</span>KeyExchange Economics</a></li>
+        <li><a class="rail-link" href="#research-security" data-nav="research-security"><span class="rail-num">08</span>2026 Research &amp; Security</a></li>
+        <li><a class="rail-link" href="#explorer" data-nav="explorer"><span class="rail-num">09</span>Deep Drill-In Explorer</a></li>
+      </ul>
+
+      <div class="rail-box">
+        <strong>🐙 About this release</strong>
+        <span>OctopAI <code>v1.0.0</code> · 2026-12-15. Safe Rust (<code>forbid(unsafe_code)</code>), SQLite WAL, single binary.</span>
+        <div class="rail-links-mini">
+          <a href="https://github.com/keyexchange/octopai" rel="noopener noreferrer">GitHub Repository ↗</a>
+          <a href="https://keyexchange.org" rel="noopener noreferrer">KeyExchange.org ↗</a>
+          <a href="#explorer" data-jump-tab="endpoints">Browse 67 API Routes ↓</a>
+          <a href="#explorer" data-jump-tab="matrix">Status Matrix ↓</a>
+        </div>
+      </div>
+    </aside>
+
+    <main class="content" id="main-content">
+      <!-- 1. TL;DR (Always at the top) -->
+      <section class="hero" id="tldr" data-audiences="all">
+        <div class="hero-grid">
+          <div>
+            <span class="eyebrow">🐙 TL;DR · 30-Second Summary</span>
+            <h1>Eight arms. One verifiable cognitive fabric.</h1>
+            <p class="hero-lead">
+              <strong>OctopAI</strong> is a self-hosted, Byzantine Fault Tolerant routing fabric for multi-agent AI, built in safe Rust for the KeyExchange.org initiative. It connects agents and tools once instead of wiring every pair, checks agreement with signed consensus, shrinks payloads, isolates Wasm compute, and settles every credit on an exact double-entry ledger.
+            </p>
+            <ul class="tldr-list">
+              <li><strong>Runs standalone:</strong> One binary (<code>octopai-node</code>) + SQLite WAL. No required broker, blockchain node, GPU, or cloud API key.</li>
+              <li><strong>Honest execution:</strong> Without an external LLM configured, tasks run on deterministic local kernels tagged <code>local-kernel:&lt;arm&gt;</code>. No bundled weights or invented metrics.</li>
+              <li><strong>Open 2026 standards:</strong> MCP <code>2026-07-28</code>, A2A <code>1.0</code>, TOON <code>1.0</code>, Graphlink v2, FIPS 204 ML-DSA-65 + Ed25519, AP2 mandates, and HTTP <code>402</code> (<code>x402</code>).</li>
+              <li><strong>Clear boundaries:</strong> Firecracker, native Zenoh/NATS/Iggy, live Substrate parachain relaying, external STT/TTS, and OIDC/WebAuthn are labeled <code>PLANNED</code>.</li>
+            </ul>
+          </div>
+
+          <div class="hero-art" aria-label="Otti mascot artwork">
+            <img class="hero-img-dark" src="./assets/brand/hero-dark.jpg" alt="Otti the octopus surrounded by eight glowing capability orbs on a dark pelagic background">
+            <img class="hero-img-light" src="./assets/brand/hero-light.jpg" alt="Otti the octopus resting atop a five-tier frosted sea-glass stack on a warm alabaster background">
+          </div>
+        </div>
+
+        <div class="fact-grid">
+          <div class="fact-card">
+            <div class="fact-figure">8 Arms</div>
+            <div class="fact-title">Autonomous Local Actors</div>
+            <div class="fact-note">Own Ed25519 <code>did:key</code>, 25 KEX wallet, and 10 KEX bonded stake each.</div>
+          </div>
+          <div class="fact-card">
+            <div class="fact-figure">6 of 8</div>
+            <div class="fact-title">BFT Quorum (f = 2)</div>
+            <div class="fact-note">Strict <code>floor(2n/3)+1</code> supermajority with 2.00 KEX equivocation slash.</div>
+          </div>
+          <div class="fact-card">
+            <div class="fact-figure">300 ms</div>
+            <div class="fact-title">Voice Design Budget</div>
+            <div class="fact-note">Blueprint target: 150 ms STT + 50 ms reason + 100 ms TTS (not a benchmark).</div>
+          </div>
+          <div class="fact-card">
+            <div class="fact-figure">i128 KEX</div>
+            <div class="fact-title">Exact Double-Entry</div>
+            <div class="fact-note">1 KEX = 1,000,000 ukex. 2-phase escrow, AP2 caps, and 5% parent royalties.</div>
+          </div>
+        </div>
+
+        <!-- Live Node Status Strip -->
+        <div class="live-strip" aria-live="polite">
+          <div class="live-head">
+            <div class="live-id">
+              <span class="live-dot" id="live-dot" aria-hidden="true"></span>
+              <span id="live-headline">Checking <code>/api/v1/status</code>…</span>
+            </div>
+            <button type="button" class="btn btn-sm" id="live-refresh-btn">↻ Refresh</button>
+          </div>
+          <p class="live-offline-note" id="live-offline-note" hidden>
+            Offline — open from a running OctopAI node for live metrics
+          </p>
+          <div class="live-grid" id="live-grid" hidden>
+            <div class="live-cell">
+              <span class="live-label">Node ID</span>
+              <span class="live-num" id="live-node-id" data-bind="node_id">—</span>
+            </div>
+            <div class="live-cell">
+              <span class="live-label">Healthy Arms</span>
+              <span class="live-num" id="live-arms" data-bind="arms_healthy" data-bind-color="pass_rate">—</span>
+            </div>
+            <div class="live-cell">
+              <span class="live-label">BFT Height</span>
+              <span class="live-num" id="live-bft" data-bind="bft_height">—</span>
+            </div>
+            <div class="live-cell">
+              <span class="live-label">Ledger</span>
+              <span class="live-num" id="live-ledger" data-bind="ledger_balanced" data-bind-color="pass_rate">—</span>
+            </div>
+            <div class="live-cell">
+              <span class="live-label">Tasks Run</span>
+              <span class="live-num" id="live-tasks" data-bind="tasks_total">—</span>
+            </div>
+            <div class="live-cell">
+              <span class="live-label">Median Turn (p50)</span>
+              <span class="live-num" id="live-latency" data-bind="latency_p50" data-bind-color="lower_is_better">—</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Start in 60 seconds -->
+        <div class="qs-box">
+          <div class="tab-row" role="tablist" aria-label="Start in 60 seconds">
+            <span class="audience-label">⚡ Start in 60 seconds:</span>
+            <button type="button" class="seg-btn is-active" role="tab" aria-selected="true" data-qs="cargo">Cargo</button>
+            <button type="button" class="seg-btn" role="tab" aria-selected="false" data-qs="container">Container</button>
+            <button type="button" class="seg-btn" role="tab" aria-selected="false" data-qs="cli">CLI &amp; curl</button>
+          </div>
+          <div class="code-wrap">
+            <div class="code-head">
+              <span id="qs-lang">bash · cargo</span>
+              <button type="button" class="copy-btn" data-copy-target="qs-code">Copy</button>
+            </div>
+            <pre><code id="qs-code"></code></pre>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. USER GUIDE -->
+      <section class="doc-section is-open" id="user-guide" data-audiences="users,operators">
+        <button type="button" class="sec-trigger" aria-expanded="true" aria-controls="body-user-guide">
+          <span class="sec-title-group">
+            <span class="sec-kicker">02 · User Guide</span>
+            <h2>🧭 Meet Otti, the 8 Arms &amp; Studio</h2>
+            <span class="sec-sub">First-run setup, interactive 8-arm showcase, all 9 Studio views, fault drills, and FAQ.</span>
+          </span>
+          <span class="sec-meta">
+            <span class="tag">End Users</span>
+            <span class="chev" aria-hidden="true">⌄</span>
+          </span>
+        </button>
+        <div class="acc-body" id="body-user-guide">
+          <div class="acc-inner">
+            <div class="sec-pad">
+              <div class="panel">
+                <h3>Interactive 8-Arm Showcase</h3>
+                <p class="panel-sub">Select any arm to inspect its specialty, tier, capabilities, genesis wallet, and base routing fee.</p>
+                <div class="arm-grid" id="arm-grid" role="tablist" aria-label="OctopAI canonical arms"></div>
+                <div class="arm-detail" id="arm-detail" aria-live="polite"></div>
+              </div>
+
+              <div class="sub-acc is-open">
+                <button type="button" class="sub-trigger" aria-expanded="true">
+                  <span>1. First-Run Setup &amp; Roles</span>
+                  <span class="chev" aria-hidden="true">⌄</span>
+                </button>
+                <div class="acc-body"><div class="acc-inner"><div class="sub-pad">
+                  <p>Open <code>http://127.0.0.1:8080</code> (or <code>https://127.0.0.1:8443</code> with TLS 1.3). On a fresh database, <code>setup_required</code> is <code>true</code>: create your first <code>admin</code> user with a 12–256 character password. Setup permanently locks with HTTP <code>409</code> once the first account exists.</p>
+                  <p>Genesis accounting funds <code>acct:operator</code> with <strong>100.00 KEX</strong> and each of the 8 arms with <strong>25.00 KEX</strong> (plus <strong>10.00 KEX</strong> bonded stake). Roles descend strictly: <code>admin</code> &gt; <code>operator</code> &gt; <code>agent</code> &gt; <code>viewer</code>. Self-registration (enabled in local dev, disabled in production config) places each new user as an <code>operator</code> in an isolated <code>ws_&lt;id&gt;</code> workspace.</p>
+                </div></div></div>
+              </div>
+
+              <div class="sub-acc is-open">
+                <button type="button" class="sub-trigger" aria-expanded="true">
+                  <span>2. All 9 OctopAI Studio Views</span>
+                  <span class="chev" aria-hidden="true">⌄</span>
+                </button>
+                <div class="acc-body"><div class="acc-inner"><div class="sub-pad">
+                  <div class="grid-3" id="studio-views-grid"></div>
+                </div></div></div>
+              </div>
+
+              <div class="sub-acc">
+                <button type="button" class="sub-trigger" aria-expanded="false">
+                  <span>3. Running a Safe Byzantine Fault Drill</span>
+                  <span class="chev" aria-hidden="true">⌄</span>
+                </button>
+                <div class="acc-body"><div class="acc-inner"><div class="sub-pad">
+                  <p>In <strong>Consensus</strong>, set 1 or 2 arms to <code>silent</code>, <code>corrupt</code>, or <code>equivocate</code> and propose a round. With 6+ honest arms remaining, the block still commits. An <code>equivocate</code> arm signs conflicting votes, producing a cryptographic proof that slashes <strong>2.00 KEX</strong> to <code>acct:slash-pool</code> and quarantines the arm.</p>
+                  <p>Set 3 arms faulty and the round safely halts with <code>quorum_failed</code> rather than committing untrusted state. An <code>admin</code> restores a quarantined arm via <code>POST /api/v1/arms/{id}/fault</code> with <code>fault_mode: "none"</code> and <code>rehabilitate: true</code>.</p>
+                </div></div></div>
+              </div>
+
+              <div class="sub-acc">
+                <button type="button" class="sub-trigger" aria-expanded="false">
+                  <span>4. Keyboard Shortcuts &amp; Quick FAQ</span>
+                  <span class="chev" aria-hidden="true">⌄</span>
+                </button>
+                <div class="acc-body"><div class="acc-inner"><div class="sub-pad">
+                  <p><strong>Shortcuts:</strong> Press <kbd>/</kbd> to focus search, <kbd>Esc</kbd> to clear/close, <kbd>Tab</kbd> to move across controls, and <kbd>Enter</kbd>/<kbd>Space</kbd> to toggle accordions.</p>
+                  <p><strong>Does OctopAI include LLM weights or need a GPU?</strong> No. It runs on CPU-only hardware. Connect Ollama, <code>llama.cpp</code>, <code>BitNet.cpp</code>, <code>mistral.rs</code>, vLLM, OpenAI, Anthropic, or Gemini in Settings when you want neural inference.</p>
+                  <p><strong>Is KEX a public cryptocurrency?</strong> In <code>v1.0.0</code>, KEX is a node-local exact-integer accounting unit (1 KEX = 1,000,000 ukex) with hybrid-signed Merkle anchor export for future external settlement.</p>
+                </div></div></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. INSTALLATION & OPERATIONS -->
+      <section class="doc-section is-open" id="installation" data-audiences="operators,developers">
+        <button type="button" class="sec-trigger" aria-expanded="true" aria-controls="body-installation">
+          <span class="sec-title-group">
+            <span class="sec-kicker">03 · Installation &amp; Operations</span>
+            <h2>📦 Deploy, Secure &amp; Connect Adapters</h2>
+            <span class="sec-sub">Source builds, Docker/Podman, Compose, TLS 1.3, systemd, Kubernetes, and optional upstreams.</span>
+          </span>
+          <span class="sec-meta">
+            <span class="tag">Operators</span>
+            <span class="chev" aria-hidden="true">⌄</span>
+          </span>
+        </button>
+        <div class="acc-body" id="body-installation">
+          <div class="acc-inner">
+            <div class="sec-pad">
+              <div>
+                <div class="tab-row" role="tablist" aria-label="Deployment method">
+                  <button type="button" class="seg-btn is-active" role="tab" aria-selected="true" data-inst="source">Source</button>
+                  <button type="button" class="seg-btn" role="tab" aria-selected="false" data-inst="container">Docker / Podman</button>
+                  <button type="button" class="seg-btn" role="tab" aria-selected="false" data-inst="compose">Compose</button>
+                  <button type="button" class="seg-btn" role="tab" aria-selected="false" data-inst="tls">TLS 1.3</button>
+                  <button type="button" class="seg-btn" role="tab" aria-selected="false" data-inst="systemd">systemd</button>
+                  <button type="button" class="seg-btn" role="tab" aria-selected="false" data-inst="k8s">Kubernetes &amp; Backup</button>
+                </div>
+                <p class="panel-sub" id="inst-note"></p>
+                <div class="code-wrap">
+                  <div class="code-head">
+                    <span id="inst-title"></span>
+                    <button type="button" class="copy-btn" data-copy-target="inst-code">Copy</button>
+                  </div>
+                  <pre><code id="inst-code"></code></pre>
+                </div>
+              </div>
+
+              <div class="callout callout-warn">
+                <strong>Production gate:</strong> When <code>OCTOPAI_ENV=production</code>, <code>octopai-node</code> fails closed if <code>OCTOPAI_MASTER_KEY</code> (64 hex chars = 32 bytes) is unset. For local/LAN upstreams like Ollama or Qdrant, explicitly set <code>OCTOPAI_ALLOW_PRIVATE_UPSTREAMS=true</code>; cloud metadata ranges (<code>169.254.0.0/16</code>, <code>fe80::/10</code>) stay blocked.
+              </div>
+
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Optional External Service</th>
+                      <th>Adapter Kind</th>
+                      <th>Typical Endpoint</th>
+                      <th>Notes</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr><td>Ollama / <code>llama.cpp</code> / <code>BitNet.cpp</code> / <code>mistral.rs</code> / vLLM</td><td><code>openai_compat</code></td><td><code>http://127.0.0.1:11434/v1</code></td><td>Self-hosted local or quantized 1.58-bit inference</td></tr>
+                    <tr><td>OpenAI</td><td><code>openai_compat</code></td><td><code>https://api.openai.com/v1</code></td><td>API key sealed at rest with AES-256-GCM</td></tr>
+                    <tr><td>Anthropic</td><td><code>anthropic</code></td><td><code>https://api.anthropic.com</code></td><td>API key sealed; only masked hint returned</td></tr>
+                    <tr><td>Gemini API</td><td><code>gemini</code></td><td><code>https://generativelanguage.googleapis.com</code></td><td>API key sealed; only masked hint returned</td></tr>
+                    <tr><td>Qdrant</td><td><code>qdrant</code></td><td><code>http://127.0.0.1:6333</code></td><td>Registration only in v1.0.0 (live vector sync <code>PLANNED</code>)</td></tr>
+                    <tr><td>Zenoh REST plugin</td><td><code>zenoh_rest</code></td><td><code>http://127.0.0.1:8001</code></td><td>Registration only in v1.0.0 (live REST forwarding <code>PLANNED</code>)</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. ARCHITECTURE & 5-TIER STACK -->
+      <section class="doc-section is-open" id="architecture" data-audiences="developers,operators,investors">
+        <button type="button" class="sec-trigger" aria-expanded="true" aria-controls="body-architecture">
+          <span class="sec-title-group">
+            <span class="sec-kicker">04 · Architecture &amp; Consensus</span>
+            <h2>🏗️ 5-Tier Stack, BFT Stepper &amp; 300 ms Voice Loop</h2>
+            <span class="sec-sub">Interactive animated SVG diagrams tracing the March 2026 Blueprint into v1.0.0.</span>
+          </span>
+          <span class="sec-meta">
+            <span class="tag tag-indigo">Interactive SVG</span>
+            <span class="chev" aria-hidden="true">⌄</span>
+          </span>
+        </button>
+        <div class="acc-body" id="body-architecture">
+          <div class="acc-inner">
+            <div class="sec-pad">
+              <!-- 4A: 5-Tier Isometric Stack -->
+              <div class="panel">
+                <h3>5-Tier Cognitive Fabric Stack</h3>
+                <p class="panel-sub">Click any layer to inspect how the March 2026 Blueprint maps to <code>v1.0.0</code> crates, protocols, and roadmap boundaries.</p>
+                <div class="diagram-split">
+                  <svg id="tier-svg" class="svg-stage" viewBox="0 0 540 430" role="img" aria-label="Interactive 5-tier isometric Cognitive Fabric stack"></svg>
+                  <div class="inspector" id="tier-inspector" aria-live="polite"></div>
+                </div>
+              </div>
+
+              <!-- 4B: 8-Arm BFT Consensus Stepper -->
+              <div class="panel">
+                <h3>8-Arm Routing &amp; BFT Consensus Stepper</h3>
+                <p class="panel-sub">Step through <code>Propose → Prevote → Precommit → Finalized</code> and inject 0 to 3 faulty arms to observe <code>n = 8, f = 2, quorum = 6</code> safety and slashing math.</p>
+                <div class="tab-row">
+                  <span class="audience-label">Phase:</span>
+                  <button type="button" class="seg-btn is-active" data-bft-phase="propose">1. Propose</button>
+                  <button type="button" class="seg-btn" data-bft-phase="prevote">2. Prevote</button>
+                  <button type="button" class="seg-btn" data-bft-phase="precommit">3. Precommit</button>
+                  <button type="button" class="seg-btn" data-bft-phase="finalized">4. Finalized</button>
+                  <button type="button" class="btn btn-sm" id="bft-auto-btn">▶ Auto-Step</button>
+                </div>
+                <div class="tab-row">
+                  <span class="audience-label">Faulty arms:</span>
+                  <button type="button" class="filter-btn is-active" data-bft-faults="0">0 faulty</button>
+                  <button type="button" class="filter-btn" data-bft-faults="1">1 faulty</button>
+                  <button type="button" class="filter-btn" data-bft-faults="2">2 faulty (max f)</button>
+                  <button type="button" class="filter-btn" data-bft-faults="3">3 faulty (&gt; f)</button>
+                  <span class="audience-label">Mode:</span>
+                  <button type="button" class="filter-btn is-active" data-bft-mode="equivocate">equivocate</button>
+                  <button type="button" class="filter-btn" data-bft-mode="silent">silent</button>
+                  <button type="button" class="filter-btn" data-bft-mode="corrupt">corrupt</button>
+                </div>
+                <div class="diagram-split">
+                  <svg id="bft-svg" class="svg-stage" viewBox="0 0 500 432" role="img" aria-label="Animated 8-arm BFT consensus diagram"></svg>
+                  <div class="inspector" id="bft-inspector" aria-live="polite"></div>
+                </div>
+              </div>
+
+              <!-- 4C: 300 ms Voice-Loop Stopwatch -->
+              <div class="panel">
+                <h3>300 ms Conversational Voice-Loop Design Budget</h3>
+                <p class="panel-sub">From Blueprint v1 (16 kHz, 16-bit mono PCM = 640 bytes per 20 ms chunk). These are <strong>design-budget targets</strong>, not live runtime benchmarks. Adjust sliders to test a candidate pipeline.</p>
+                <div class="diagram-split">
+                  <svg id="voice-svg" class="svg-stage" viewBox="0 0 520 250" role="img" aria-label="300 millisecond voice-loop design budget stopwatch and stacked bar"></svg>
+                  <div class="inspector">
+                    <div class="ctrl">
+                      <label class="ctrl-top" for="v-stt"><span>1. Ingestion &amp; STT (target 150 ms)</span><output id="v-stt-out">150 ms</output></label>
+                      <input type="range" id="v-stt" min="30" max="260" step="5" data-init="150">
+                    </div>
+                    <div class="ctrl">
+                      <label class="ctrl-top" for="v-rsn"><span>2. Route &amp; Reason (target 50 ms)</span><output id="v-rsn-out">50 ms</output></label>
+                      <input type="range" id="v-rsn" min="10" max="200" step="5" data-init="50">
+                    </div>
+                    <div class="ctrl">
+                      <label class="ctrl-top" for="v-tts"><span>3. Generation &amp; TTS (target 100 ms)</span><output id="v-tts-out">100 ms</output></label>
+                      <input type="range" id="v-tts" min="30" max="240" step="5" data-init="100">
+                    </div>
+                    <div class="verdict-line verdict-ok" id="voice-verdict"></div>
+                    <div class="tab-row">
+                      <button type="button" class="btn btn-sm btn-primary" id="voice-play-btn">▶ Replay Slow-Mo Sweep</button>
+                      <button type="button" class="btn btn-sm" id="voice-reset-btn">Reset (150/50/100)</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 5. INTERACTIVE CHARTS & CALCULATORS -->
+      <section class="doc-section is-open" id="charts" data-audiences="users,developers,operators,investors">
+        <button type="button" class="sec-trigger" aria-expanded="true" aria-controls="body-charts">
+          <span class="sec-title-group">
+            <span class="sec-kicker">05 · Charts &amp; Calculators</span>
+            <h2>📊 Formula-Driven Scaling &amp; Live Codec Lab</h2>
+            <span class="sec-sub">Every chart uses exact algebra or live client-side UTF-8 encoding — zero fabricated benchmarks.</span>
+          </span>
+          <span class="sec-meta">
+            <span class="tag tag-impl">Exact Math</span>
+            <span class="chev" aria-hidden="true">⌄</span>
+          </span>
+        </button>
+        <div class="acc-body" id="body-charts">
+          <div class="acc-inner">
+            <div class="sec-pad">
+              <div class="grid-2">
+                <!-- Chart 1: O(N*M) vs O(N+M) -->
+                <div class="panel">
+                  <h3>1. Connector Scaling: O(N×M) vs O(N+M)</h3>
+                  <p class="panel-sub">Point-to-point adapters vs. one standard MCP/A2A connector per agent and tool.</p>
+                  <div class="ctrl-grid">
+                    <div class="ctrl">
+                      <label class="ctrl-top" for="c1-n"><span>Agents (N)</span><output id="c1-n-out">8</output></label>
+                      <input type="range" id="c1-n" min="2" max="50" step="1" data-init="8">
+                    </div>
+                    <div class="ctrl">
+                      <label class="ctrl-top" for="c1-m"><span>Tools / Sources (M)</span><output id="c1-m-out">12</output></label>
+                      <input type="range" id="c1-m" min="2" max="60" step="1" data-init="12">
+                    </div>
+                  </div>
+                  <svg id="chart-scaling" class="svg-stage" viewBox="0 0 460 230" role="img" aria-label="Connector scaling chart comparing N times M against N plus M"></svg>
+                  <div class="readout-row" id="c1-readouts"></div>
+                  <p class="formula-note">Formula: legacy = N × M · fabric = N + M</p>
+                </div>
+
+                <!-- Chart 2: BFT Quorum Curve -->
+                <div class="panel">
+                  <h3>2. BFT Quorum &amp; Fault Tolerance (n = 4..31)</h3>
+                  <p class="panel-sub">Compares strict &gt;2/3 supermajority quorum against <code>2f+1</code> and max tolerated faults <code>f</code>.</p>
+                  <div class="ctrl-grid">
+                    <div class="ctrl">
+                      <label class="ctrl-top" for="c2-n"><span>Validators (n)</span><output id="c2-n-out">8</output></label>
+                      <input type="range" id="c2-n" min="4" max="31" step="1" data-init="8">
+                    </div>
+                  </div>
+                  <svg id="chart-bft" class="svg-stage" viewBox="0 0 460 230" role="img" aria-label="BFT quorum and fault tolerance curve for 4 to 31 validators"></svg>
+                  <div class="readout-row" id="c2-readouts"></div>
+                  <p class="formula-note">f = floor((n−1)/3) · q = floor(2n/3)+1 · overlap = 2q−n</p>
+                </div>
+              </div>
+
+              <!-- Chart 3: Model Weight Memory -->
+              <div class="panel">
+                <h3>3. Theoretical Model Weight Memory (Optional External LLMs)</h3>
+                <p class="panel-sub">Raw weight-only decimal GB across precisions (excludes KV cache, activations, and per-block scale metadata). Dashed lines mark 24 GB and 32 GB consumer GPU VRAM.</p>
+                <div class="ctrl-grid">
+                  <div class="ctrl">
+                    <label class="ctrl-top" for="c3-params"><span>Parameters (billions)</span><output id="c3-params-out">8B</output></label>
+                    <input type="range" id="c3-params" min="3" max="70" step="1" data-init="8">
+                  </div>
+                </div>
+                <svg id="chart-weights" class="svg-stage" viewBox="0 0 760 230" role="img" aria-label="Model weight memory per precision bar chart"></svg>
+                <p class="formula-note">Formula: GB = (params_B × bits_per_param) / 8  ·  BitNet b1.58 ternary {−1, 0, 1} uses 1.58 bits/param</p>
+              </div>
+
+              <!-- Chart 4: Live Client-Side TOON vs JSON -->
+              <div class="panel">
+                <h3>4. Live TOON 1.0 vs. JSON Byte-Size Calculator</h3>
+                <p class="panel-sub">Edit the JSON below. Your browser encodes it using the same canonical TOON 1.0 rules as <code>octopai-codec</code> and measures exact UTF-8 bytes via <code>TextEncoder</code>.</p>
+                <div class="tab-row">
+                  <span class="audience-label">Presets:</span>
+                  <button type="button" class="btn btn-sm" data-toon-preset="arms">8 Arms Table</button>
+                  <button type="button" class="btn btn-sm" data-toon-preset="mandate">AP2 Mandate</button>
+                  <button type="button" class="btn btn-sm" data-toon-preset="nested">Nested Node</button>
+                </div>
+                <div class="grid-2">
+                  <div>
+                    <label class="audience-label" for="toon-input">Input JSON (editable)</label>
+                    <textarea id="toon-input" class="json-area" spellcheck="false"></textarea>
+                    <p class="err-text" id="toon-err" role="alert"></p>
+                  </div>
+                  <div>
+                    <span class="audience-label">TOON 1.0 Output (live)</span>
+                    <pre class="toon-out" id="toon-output"></pre>
+                  </div>
+                </div>
+                <svg id="chart-toon" class="svg-stage" viewBox="0 0 760 120" role="img" aria-label="UTF-8 byte comparison between pretty JSON, compact JSON, and TOON"></svg>
+                <div class="readout-row" id="c4-readouts"></div>
+              </div>
+
+              <!-- Chart 5: Graphlink v2 Wire-Size Explorer -->
+              <div class="panel">
+                <h3>5. Graphlink v2 (<code>GLK2</code>) Wire-Size Explorer</h3>
+                <p class="panel-sub">Exact pre-LZ4 frame-size formula from <code>crates/octopai-codec</code> (26-byte header + gap-encoded LEB128 indices assuming uniform spacing + quantized deltas). LZ4 runs only when it shrinks the payload further.</p>
+                <div class="ctrl-grid">
+                  <div class="ctrl">
+                    <label class="ctrl-top" for="c5-dims"><span>Vector dimensions</span></label>
+                    <select id="c5-dims">
+                      <option value="d64">64 dims</option>
+                      <option value="d256" selected>256 dims (local encoder)</option>
+                      <option value="d768">768 dims</option>
+                      <option value="d1024">1,024 dims</option>
+                      <option value="d1536">1,536 dims</option>
+                      <option value="d3072">3,072 dims</option>
+                      <option value="d4096">4,096 dims</option>
+                    </select>
+                  </div>
+                  <div class="ctrl">
+                    <label class="ctrl-top" for="c5-sparsity"><span>Pruned sparsity (unchanged)</span><output id="c5-sparsity-out">80%</output></label>
+                    <input type="range" id="c5-sparsity" min="0" max="99" step="1" data-init="80">
+                  </div>
+                  <div class="ctrl">
+                    <span class="ctrl-top"><span>Quantization mode</span></span>
+                    <div class="tab-row">
+                      <button type="button" class="seg-btn" data-glk-mode="f32">f32</button>
+                      <button type="button" class="seg-btn is-active" data-glk-mode="i8">i8</button>
+                      <button type="button" class="seg-btn" data-glk-mode="bit1">bit1</button>
+                    </div>
+                  </div>
+                </div>
+                <svg id="chart-glk" class="svg-stage" viewBox="0 0 760 175" role="img" aria-label="Graphlink v2 wire size comparison bar chart"></svg>
+                <div class="readout-row" id="c5-readouts"></div>
+                <p class="formula-note">Formula: raw = 4×dims · glk2_max = 26 + leb128_gaps(dims, k) + delta_bytes(mode, k) · Note: at 0% sparsity, f32 exceeds raw due to header + index bytes.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 6. DEVELOPER GUIDE & PROTOCOLS -->
+      <section class="doc-section is-open" id="developers" data-audiences="developers">
+        <button type="button" class="sec-trigger" aria-expanded="true" aria-controls="body-developers">
+          <span class="sec-title-group">
+            <span class="sec-kicker">06 · Developers &amp; Protocols</span>
+            <h2>🛠️ 8-Crate Workspace, MCP, A2A &amp; Wasm Actors</h2>
+            <span class="sec-sub">Safe Rust layout, protocol surfaces, built-in Wasm kernels, and a custom actor walkthrough.</span>
+          </span>
+          <span class="sec-meta">
+            <span class="tag">Developers</span>
+            <span class="chev" aria-hidden="true">⌄</span>
+          </span>
+        </button>
+        <div class="acc-body" id="body-developers">
+          <div class="acc-inner">
+            <div class="sec-pad">
+              <div class="grid-4" id="crate-mini-grid"></div>
+
+              <div class="grid-2">
+                <div class="panel">
+                  <h3>MCP <code>2026-07-28</code> (<code>POST /mcp</code>)</h3>
+                  <p class="panel-sub">Stateless JSON-RPC 2.0 with <code>MCP-Protocol-Version</code> and <code>MCP-Thread-Id</code> (MRTR) header echo. Exposes 8 built-in tools plus resources and prompts:</p>
+                  <div class="tag-row">
+                    <span class="tag">octopai_route_task</span>
+                    <span class="tag">octopai_memory_search</span>
+                    <span class="tag">octopai_memory_store</span>
+                    <span class="tag">octopai_toon_encode</span>
+                    <span class="tag">octopai_graphlink_delta</span>
+                    <span class="tag">octopai_bft_verify</span>
+                    <span class="tag">octopai_ledger_balance</span>
+                    <span class="tag">octopai_wasm_exec</span>
+                  </div>
+                </div>
+                <div class="panel">
+                  <h3>A2A <code>1.0</code> (<code>POST /a2a</code>)</h3>
+                  <p class="panel-sub">Opaque-peer task delegation without leaking internal prompts or memory. Discoverable at <code>GET /.well-known/agent-card.json</code>.</p>
+                  <div class="tag-row">
+                    <span class="tag tag-get">message/send</span>
+                    <span class="tag tag-get">tasks/get</span>
+                    <span class="tag tag-get">tasks/cancel</span>
+                    <span class="tag tag-get">agent/authenticatedExtendedCard</span>
+                  </div>
+                  <p class="formula-note">Lifecycle: submitted → working → completed | failed | canceled</p>
+                </div>
+              </div>
+
+              <div class="panel">
+                <h3>Build &amp; Upload a Custom Wasm Actor (Zero Host Imports)</h3>
+                <p class="panel-sub"><code>octopai-sandbox</code> ships 4 built-in modules (<code>octo-math</code>, <code>octo-score</code>, <code>octo-hash</code>, <code>octo-spin-guard</code>) and accepts custom <code>.wasm</code> binaries up to 256 KiB with zero imports.</p>
+                <div class="code-wrap">
+                  <div class="code-head">
+                    <span>wat + bash · custom actor</span>
+                    <button type="button" class="copy-btn" data-copy-target="wasm-sample">Copy</button>
+                  </div>
+                  <pre><code id="wasm-sample">cat &lt;&lt;'EOF' &gt; add.wat
+(module
+  (func (export "add_i32") (param $a i32) (param $b i32) (result i32)
+    local.get $a
+    local.get $b
+    i32.add))
+EOF
+wat2wasm add.wat -o add.wasm
+WASM_B64="$(base64 &lt; add.wasm | tr -d '\n')"
+
+curl -sf -X POST http://127.0.0.1:8080/api/v1/sandbox/upload \
+  -H "Authorization: Bearer $OCTOPAI_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d "{\"name\":\"add-actor\",\"description\":\"Adds two i32 values\",\"wasm_b64\":\"${WASM_B64}\"}"</code></pre>
+                </div>
+              </div>
+
+              <div class="code-wrap">
+                <div class="code-head">
+                  <span>bash · workspace verification commands</span>
+                  <button type="button" class="copy-btn" data-copy-target="dev-verify">Copy</button>
+                </div>
+                <pre><code id="dev-verify">cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+npx --prefix web tsc --noEmit &amp;&amp; npm --prefix web test &amp;&amp; npm --prefix web run build</code></pre>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 7. KEYEXCHANGE ECONOMICS -->
+      <section class="doc-section is-open" id="economics" data-audiences="investors,developers,operators">
+        <button type="button" class="sec-trigger" aria-expanded="true" aria-controls="body-economics">
+          <span class="sec-title-group">
+            <span class="sec-kicker">07 · KeyExchange.org Economics</span>
+            <h2>⚖️ Double-Entry Ledger, AP2, x402 &amp; Royalties</h2>
+            <span class="sec-sub">Animated settlement flow plus an exact integer pricing and 5% parent royalty calculator.</span>
+          </span>
+          <span class="sec-meta">
+            <span class="tag">Investors &amp; Builders</span>
+            <span class="chev" aria-hidden="true">⌄</span>
+          </span>
+        </button>
+        <div class="acc-body" id="body-economics">
+          <div class="acc-inner">
+            <div class="sec-pad">
+              <div class="panel">
+                <h3>Settlement Pipeline (Click Any Stage)</h3>
+                <p class="panel-sub">From bounded human intent to hybrid-signed Merkle checkpoint. In <code>v1.0.0</code>, KEX is a node-local accounting unit; live Substrate parachain relaying is <code>PLANNED</code>.</p>
+                <svg id="econ-svg" class="svg-stage" viewBox="0 0 820 140" role="img" aria-label="Animated AP2 to Escrow to x402 to Double-Entry to Merkle Anchor settlement flow"></svg>
+                <div class="callout" id="econ-detail" aria-live="polite"></div>
+              </div>
+
+              <div class="panel">
+                <h3>Dynamic Pricing &amp; 5% Parent Royalty Calculator</h3>
+                <p class="panel-sub">Matches <code>compute_dynamic_price_ukex</code> and <code>split_royalties</code> in <code>crates/octopai-ledger</code> to the exact micro-KEX (1 KEX = 1,000,000 ukex).</p>
+                <div class="ctrl-grid">
+                  <div class="ctrl">
+                    <label class="ctrl-top" for="ec-base"><span>Base price (ukex)</span><output id="ec-base-out">10,000</output></label>
+                    <input type="range" id="ec-base" min="1000" max="200000" step="1000" data-init="10000">
+                  </div>
+                  <div class="ctrl">
+                    <label class="ctrl-top" for="ec-tok"><span>Compute tokens</span><output id="ec-tok-out">1,000</output></label>
+                    <input type="range" id="ec-tok" min="0" max="50000" step="500" data-init="1000">
+                  </div>
+                  <div class="ctrl">
+                    <label class="ctrl-top" for="ec-sales"><span>Prior sales (cap at 60)</span><output id="ec-sales-out">10</output></label>
+                    <input type="range" id="ec-sales" min="0" max="80" step="1" data-init="10">
+                  </div>
+                  <div class="ctrl">
+                    <label class="ctrl-top" for="ec-parents"><span>Parent products (DAG)</span><output id="ec-parents-out">3</output></label>
+                    <input type="range" id="ec-parents" min="0" max="6" step="1" data-init="3">
+                  </div>
+                </div>
+                <div class="readout-row" id="ec-readouts"></div>
+                <p class="formula-note">demand_bps = clamp(sales, 0, 60) × 500 (+5%/sale, max 4× base) · compute_fee = tokens × 2 · pool = floor(price × 500 / 10,000) · remainder stays with producer</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 8. 2026 RESEARCH & SECURITY -->
+      <section class="doc-section is-open" id="research-security" data-audiences="investors,operators,developers">
+        <button type="button" class="sec-trigger" aria-expanded="true" aria-controls="body-research-security">
+          <span class="sec-title-group">
+            <span class="sec-kicker">08 · 2026 Research &amp; Security</span>
+            <h2>🔒 Stack Choices, Cryptography &amp; Threat Model</h2>
+            <span class="sec-sub">Why each December 2026 technology was selected, plus cryptographic primitives and known limits.</span>
+          </span>
+          <span class="sec-meta">
+            <span class="tag">Security</span>
+            <span class="chev" aria-hidden="true">⌄</span>
+          </span>
+        </button>
+        <div class="acc-body" id="body-research-security">
+          <div class="acc-inner">
+            <div class="sec-pad">
+              <div class="grid-3">
+                <div class="mini-card">
+                  <h4>Ed25519 <span class="tag">Classical</span></h4>
+                  <p>Fast 64-byte signatures for per-arm <code>did:key</code> identities, every BFT vote, and every ledger entry.</p>
+                </div>
+                <div class="mini-card">
+                  <h4>ML-DSA-65 <span class="tag tag-indigo">FIPS 204</span></h4>
+                  <p>NIST Category 3 post-quantum signatures paired with Ed25519 on BFT checkpoints, provenance, and anchors.</p>
+                </div>
+                <div class="mini-card">
+                  <h4>BLAKE3 <span class="tag">Hash</span></h4>
+                  <p>Ledger hash chains, Merkle roots, GLK2 8-byte integrity tags, and hashed session/API-key storage.</p>
+                </div>
+                <div class="mini-card">
+                  <h4>Argon2id <span class="tag">KDF</span></h4>
+                  <p>Memory-hard password hashing with a unique 16-byte OS-CSPRNG salt and 12–256 char password policy.</p>
+                </div>
+                <div class="mini-card">
+                  <h4>AES-256-GCM <span class="tag">AEAD</span></h4>
+                  <p>Encrypts optional external provider API keys at rest under <code>OCTOPAI_MASTER_KEY</code>; never returned in GETs.</p>
+                </div>
+                <div class="mini-card">
+                  <h4>TLS 1.3 (<code>rustls</code>) <span class="tag tag-impl">Transport</span></h4>
+                  <p>Pure-Rust TLS 1.3 enabling <code>__Host-</code> and <code>Secure</code> cookies alongside strict CSP and CSRF tokens.</p>
+                </div>
+              </div>
+
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Layer</th>
+                      <th>Legacy Choice</th>
+                      <th>OctopAI v1.0.0 (Dec 2026)</th>
+                      <th>Why</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr><td>Runtime</td><td>GC microservices</td><td>Rust 1.82+ (<code>unsafe_code = "forbid"</code>) + Axum 0.8</td><td>No GC pauses, single stripped binary</td></tr>
+                    <tr><td>Sandbox</td><td>Containers / JIT</td><td><code>wasmi</code> 0.40 (WASI 0.3 &amp; Firecracker planned)</td><td>No JIT surface, deterministic fuel traps, 0 imports</td></tr>
+                    <tr><td>Protocols</td><td>Custom wrappers</td><td>MCP <code>2026-07-28</code> + A2A <code>1.0</code></td><td>Stateless MRTR tools + opaque-peer delegation</td></tr>
+                    <tr><td>Consensus</td><td>Raft (crash-only)</td><td>OctopAI-BFT (Tendermint/Simplex-inspired)</td><td>Handles Byzantine faults, deterministic finality, slashing</td></tr>
+                    <tr><td>Codecs</td><td>Raw JSON + full f32</td><td>TOON <code>1.0</code> + Graphlink v2 + 1-bit prefilter</td><td>Drops repeated keys and unchanged vector dims</td></tr>
+                    <tr><td>Accounting</td><td>Float balances</td><td><code>i128</code> double-entry + AP2 + <code>x402</code></td><td>Zero rounding drift, bounded spend, HTTP-native pay</td></tr>
+                    <tr><td>Mesh</td><td>JVM Kafka</td><td>WAL-backed key-expr + HTTPS peers</td><td>Zero JVM; Zenoh/NATS/Iggy/Iroh planned for v1.2.x</td></tr>
+                  </tbody>
+                </table>
+              </div>
+
+              <div class="callout">
+                <strong>Vulnerability disclosure &amp; limits:</strong> Report security issues privately to <code>ash@keyexchange.com</code> with subject <code>[SECURITY] OctopAI</code>. Note that OAuth2/OIDC SSO, WebAuthn MFA, live HIBP checks, and native Firecracker orchestration are <code>PLANNED</code> and not yet included in <code>v1.0.0</code>.
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 9. DEEP DRILL-IN EXPLORER -->
+      <section class="doc-section drill-down is-open" id="explorer" data-audiences="users,developers,operators,investors">
+        <button type="button" class="sec-trigger" aria-expanded="true" aria-controls="body-explorer">
+          <span class="sec-title-group">
+            <span class="sec-kicker">09 · Deep Drill-In Explorer</span>
+            <h2>🔎 Deep Drill-Down Reference Inspector</h2>
+            <span class="sec-sub">Drill down into every API endpoint, Rust crate, binary wire format, config key, status row, and error code.</span>
+          </span>
+          <span class="sec-meta">
+            <span class="tag tag-get" id="ep-tally-tag">API + Specs</span>
+            <span class="chev" aria-hidden="true">⌄</span>
+          </span>
+        </button>
+        <div class="acc-body" id="body-explorer">
+          <div class="acc-inner">
+            <div class="sec-pad">
+              <div class="tab-row" role="tablist" aria-label="Reference explorer tabs">
+                <button type="button" class="seg-btn is-active" role="tab" aria-selected="true" data-exp="endpoints">API Endpoints</button>
+                <button type="button" class="seg-btn" role="tab" aria-selected="false" data-exp="crates">8 Rust Crates</button>
+                <button type="button" class="seg-btn" role="tab" aria-selected="false" data-exp="wire">Binary &amp; Wire Formats</button>
+                <button type="button" class="seg-btn" role="tab" aria-selected="false" data-exp="config">Config &amp; Env Vars</button>
+                <button type="button" class="seg-btn" role="tab" aria-selected="false" data-exp="matrix">Status Matrix</button>
+                <button type="button" class="seg-btn" role="tab" aria-selected="false" data-exp="errors">Error Codes</button>
+                <button type="button" class="btn btn-sm" id="exp-open-all">Expand Tab</button>
+                <button type="button" class="btn btn-sm" id="exp-close-all">Collapse Tab</button>
+              </div>
+
+              <!-- Endpoint filters -->
+              <div class="ctrl-grid" id="ep-filters">
+                <div class="ctrl">
+                  <label class="ctrl-top" for="ep-cat"><span>Category</span></label>
+                  <select id="ep-cat">
+                    <option value="all">All categories</option>
+                    <option value="health">Health &amp; Status</option>
+                    <option value="auth">Auth &amp; API Keys</option>
+                    <option value="fabric">Arms &amp; Tasks</option>
+                    <option value="bft">BFT Consensus</option>
+                    <option value="codec">Codecs (TOON / GLK2)</option>
+                    <option value="memory">3-Tier Memory</option>
+                    <option value="sandbox">Wasm Sandbox</option>
+                    <option value="ledger">Ledger, AP2 &amp; x402</option>
+                    <option value="protocols">Mesh, MCP, A2A &amp; Voice</option>
+                    <option value="admin">Peers, Providers &amp; Admin</option>
+                  </select>
+                </div>
+                <div class="ctrl">
+                  <label class="ctrl-top" for="ep-role"><span>Minimum role</span></label>
+                  <select id="ep-role">
+                    <option value="all">All roles</option>
+                    <option value="public">public</option>
+                    <option value="viewer">viewer+</option>
+                    <option value="agent">agent+</option>
+                    <option value="operator">operator+</option>
+                    <option value="admin">admin</option>
+                  </select>
+                </div>
+                <div class="ctrl">
+                  <label class="ctrl-top" for="ep-query"><span>Filter path or description</span></label>
+                  <input type="search" id="ep-query" class="text-field" placeholder="e.g. /bft, x402, wasm, mandate…">
+                </div>
+              </div>
+
+              <!-- Matrix filter -->
+              <div class="tab-row" id="matrix-filters" hidden>
+                <span class="audience-label">Status:</span>
+                <button type="button" class="filter-btn is-active" data-mat="all">All</button>
+                <button type="button" class="filter-btn" data-mat="IMPLEMENTED">IMPLEMENTED</button>
+                <button type="button" class="filter-btn" data-mat="PLANNED">PLANNED</button>
+              </div>
+
+              <div id="explorer-body"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <img class="footer-mascot" src="./assets/brand/otti-mascot.jpg" alt="Otti mascot">
+      <p>OctopAI v1.0.0 · Created by Prof Ash (ash@keyexchange.com) · KeyExchange.org · Apache-2.0 License</p>
+      <p class="formula-note">Full Markdown guides live in <code>docs/</code> · Original March 2026 Blueprint PDF preserved unchanged.</p>
+    </div>
+  </footer>
+</body>
+</html>

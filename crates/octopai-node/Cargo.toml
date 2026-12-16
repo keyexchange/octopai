@@ -1,0 +1,55 @@
+[package]
+name = "octopai-node"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Production OctopAI server (octopai-node) and CLI (octopai-cli) — Axum 0.8, rustls TLS 1.3, SQLite WAL, MCP 2026-07-28, A2A 1.0, x402, AP2, and SSE/WS."
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "octopai-node"
+path = "src/main.rs"
+
+[[bin]]
+name = "octopai-cli"
+path = "src/bin/octopai-cli.rs"
+
+[dependencies]
+anyhow.workspace = true
+axum.workspace = true
+base64.workspace = true
+chrono.workspace = true
+clap.workspace = true
+futures-util.workspace = true
+hex.workspace = true
+hyper-util.workspace = true
+octopai-bft.workspace = true
+octopai-codec.workspace = true
+octopai-crypto.workspace = true
+octopai-fabric.workspace = true
+octopai-ledger.workspace = true
+octopai-memory.workspace = true
+octopai-sandbox.workspace = true
+reqwest.workspace = true
+rusqlite.workspace = true
+rustls.workspace = true
+rustls-pemfile.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tokio-rustls.workspace = true
+tokio-stream.workspace = true
+toml.workspace = true
+tower.workspace = true
+tower-http.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+http-body-util.workspace = true

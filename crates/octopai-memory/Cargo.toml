@@ -1,0 +1,17 @@
+[package]
+name = "octopai-memory"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Three-tier OS-paged cognitive memory (working, semantic hybrid with 1-bit binary prefilter, and TOON+LZ4 archival) for OctopAI."
+
+[lints]
+workspace = true
+
+[dependencies]
+octopai-codec.workspace = true
+serde.workspace = true
+serde_json.workspace = true

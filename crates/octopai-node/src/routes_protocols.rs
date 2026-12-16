@@ -1,0 +1,1149 @@
+//! Mesh pub/sub, SSE stream, MCP 2026-07-28, A2A 1.0, peer federation,
+//! encrypted provider registry, 16 kHz PCM WebSocket voice loop, and hardened static serving.
+
+use crate::db;
+use crate::error::{ApiError, ApiResult};
+use crate::routes_fabric::{
+    exec_wasm_inner, execute_routed_task, insert_memory_inner, load_workspace_memories,
+    CreateMemoryReq, RouteTaskReq, WasmExecReq,
+};
+use crate::state::{authenticate, Role, SharedState};
+use axum::body::Body;
+use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::extract::{Path, Query, State};
+use axum::http::{header, HeaderMap, HeaderValue, StatusCode, Uri};
+use axum::response::sse::{Event, KeepAlive, Sse};
+use axum::response::{IntoResponse, Redirect, Response};
+use axum::Json;
+use chrono::Utc;
+use futures_util::stream::Stream;
+use octopai_bft::verify_chain;
+use octopai_codec::{context_delta, encode_toon_report, QuantMode};
+use octopai_fabric::{
+    analyze_pcm16_frame, build_agent_card, infer_capability, key_expr_matches, mcp_builtin_catalog,
+    resolve_and_check_url, score_arms, validate_key_expr, validate_upstream_url, RoutingStrategy,
+    MCP_PROTOCOL_VERSION, OCTOPAI_VERSION,
+};
+use octopai_ledger::verify_ledger;
+use octopai_memory::{search_memories, MemoryTier};
+use rusqlite::{params, OptionalExtension};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
+use std::convert::Infallible;
+use std::path::{Component, Path as FsPath, PathBuf};
+use std::time::{Duration, Instant};
+use tokio_stream::wrappers::BroadcastStream;
+use tokio_stream::StreamExt;
+use uuid::Uuid;
+
+// ---------------------------------------------------------------------------
+// Zenoh-style Key-Expression Mesh & SSE
+// ---------------------------------------------------------------------------
+
+#[derive(Deserialize)]
+pub struct MeshQuery {
+    pub limit: Option<usize>,
+    pub key_expr: Option<String>,
+}
+
+pub async fn mesh_events(
+    State(state): State<SharedState>,
+    headers: HeaderMap,
+    Query(q): Query<MeshQuery>,
+) -> ApiResult<Json<Value>> {
+    let _user = authenticate(&state, &headers, Role::Viewer, false)?;
+    let pattern = q
+        .key_expr
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("**");
+    validate_key_expr(pattern, true).map_err(|e| ApiError::bad_request(e.to_string()))?;
+    let lim = q.limit.unwrap_or(50).clamp(1, 200);
+    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+    let mut stmt = conn
+        .prepare("SELECT seq, id, key_expr, event_type, payload_json, created_at FROM mesh_events ORDER BY seq DESC LIMIT 500")
+        .map_err(|e| ApiError::internal("mesh_q", e))?;
+    let mut topic_counts: BTreeMap<String, usize> = BTreeMap::new();
+    let mut events = Vec::new();
+    let rows = stmt
+        .query_map([], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, String>(4)?,
+                r.get::<_, String>(5)?,
+            ))
+        })
+        .map_err(|e| ApiError::internal("mesh_m", e))?;
+    for row in rows.flatten() {
+        let (seq, id, ke, et, pj, ts) = row;
+        *topic_counts.entry(ke.clone()).or_insert(0) += 1;
+        if events.len() < lim && key_expr_matches(pattern, &ke) {
+            events.push(json!({
+                "seq": seq,
+                "id": id,
+                "key_expr": ke,
+                "event_type": et,
+                "payload": serde_json::from_str::<Value>(&pj).unwrap_or(Value::Null),
+                "created_at": ts,
+            }));
+        }
+    }
+    let topics: Vec<Value> = topic_counts
+        .into_iter()
+        .map(|(k, c)| json!({ "key_expr": k, "count": c }))
+        .collect();
+    Ok(Json(json!({ "events": events, "topics": topics })))
+}
+
+#[derive(Deserialize)]
+pub struct MeshPublishReq {
+    pub key_expr: String,
+    pub payload: Value,
+}
+
+pub async fn mesh_publish(
+    State(state): State<SharedState>,
+    headers: HeaderMap,
+    Json(req): Json<MeshPublishReq>,
+) -> ApiResult<(StatusCode, Json<Value>)> {
+    let user = authenticate(&state, &headers, Role::Operator, true)?;
+    let ke = req.key_expr.trim();
+    validate_key_expr(ke, false).map_err(|e| ApiError::bad_request(e.to_string()))?;
+    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+    let ev = state
+        .emit_event(&conn, ke, "mesh", req.payload)
+        .ok_or_else(|| ApiError::internal("mesh_pub", "failed to persist event"))?;
+    db::record_audit(
+        &conn,
+        &user.username,
+        user.role.as_str(),
+        &user.workspace_id,
+        "mesh.publish",
+        ke,
+        "ok",
+        &ev.id,
+    );
+    Ok((StatusCode::CREATED, Json(json!({ "event": ev }))))
+}
+
+pub async fn sse_events(
+    State(state): State<SharedState>,
+    headers: HeaderMap,
+) -> ApiResult<Sse<impl Stream<Item = Result<Event, Infallible>>>> {
+    let _user = authenticate(&state, &headers, Role::Viewer, false)?;
+    let rx = state.events_tx.subscribe();
+    let stream = BroadcastStream::new(rx).filter_map(|item| match item {
+        Ok(ev) => {
+            let data = serde_json::to_string(&ev).unwrap_or_else(|_| "{}".into());
+            Some(Ok(Event::default()
+                .event(ev.event_type)
+                .id(ev.id)
+                .data(data)))
+        }
+        Err(_) => None,
+    });
+    Ok(Sse::new(stream).keep_alive(
+        KeepAlive::new()
+            .interval(Duration::from_secs(15))
+            .event(Event::default().event("heartbeat").data("{\"ok\":true}")),
+    ))
+}
+
+// ---------------------------------------------------------------------------
+// MCP 2026-07-28 (Stateless JSON-RPC 2.0 over Streamable HTTP)
+// ---------------------------------------------------------------------------
+
+pub async fn mcp_catalog(
+    State(state): State<SharedState>,
+    headers: HeaderMap,
+) -> ApiResult<Json<Value>> {
+    let _user = authenticate(&state, &headers, Role::Viewer, false)?;
+    let mut cat = mcp_builtin_catalog();
+    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+    let mut stmt = conn
+        .prepare("SELECT id, name, url, description, created_at FROM mcp_servers ORDER BY created_at DESC")
+        .map_err(|e| ApiError::internal("mcp_q", e))?;
+    let servers: Vec<Value> = stmt
+        .query_map([], |r| {
+            Ok(json!({
+                "id": r.get::<_, String>(0)?,
+                "name": r.get::<_, String>(1)?,
+                "url": r.get::<_, String>(2)?,
+                "description": r.get::<_, String>(3)?,
+                "created_at": r.get::<_, String>(4)?,
+            }))
+        })
+        .map_err(|e| ApiError::internal("mcp_m", e))?
+        .filter_map(Result::ok)
+        .collect();
+    cat["external_servers"] = json!(servers);
+    Ok(Json(cat))
+}
+
+#[derive(Deserialize)]
+pub struct CreateMcpServerReq {
+    pub name: String,
+    pub url: String,
+    pub description: Option<String>,
+}
+
+pub async fn create_mcp_server(
+    State(state): State<SharedState>,
+    headers: HeaderMap,
+    Json(req): Json<CreateMcpServerReq>,
+) -> ApiResult<(StatusCode, Json<Value>)> {
+    let admin = authenticate(&state, &headers, Role::Admin, true)?;
+    let name = req.name.trim();
+    if name.is_empty() || name.len() > 80 {
+        return Err(ApiError::bad_request("Name must be 1 to 80 characters."));
+    }
+    validate_upstream_url(&req.url, state.config.security.allow_private_upstreams)
+        .map_err(|e| ApiError::bad_request(e.to_string()))?;
+    let id = format!("mcp_{}", &Uuid::new_v4().simple().to_string()[..12]);
+    let desc = req.description.unwrap_or_default();
+    let now = Utc::now().to_rfc3339();
+    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+    conn.execute(
+        "INSERT INTO mcp_servers (id, name, url, description, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![id, name, req.url.trim(), desc.trim(), now],
+    )
+    .map_err(|e| ApiError::internal("mcp_ins", e))?;
+    db::record_audit(
+        &conn,
+        &admin.username,
+        "admin",
+        &admin.workspace_id,
+        "mcp.register",
+        &id,
+        "ok",
+        name,
+    );
+    Ok((
+        StatusCode::CREATED,
+        Json(
+            json!({ "server": { "id": id, "name": name, "url": req.url.trim(), "description": desc.trim(), "created_at": now } }),
+        ),
+    ))
+}
+
+#[derive(Deserialize)]
+pub struct JsonRpcReq {
+    #[allow(dead_code)]
+    pub jsonrpc: Option<String>,
+    pub id: Option<Value>,
+    pub method: String,
+    pub params: Option<Value>,
+}
+
+fn rpc_ok(id: Value, result: Value) -> Value {
+    json!({ "jsonrpc": "2.0", "id": id, "result": result })
+}
+
+fn rpc_err(id: Value, code: i64, message: impl Into<String>) -> Value {
+    json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message.into() } })
+}
+
+pub async fn mcp_endpoint(
+    State(state): State<SharedState>,
+    headers: HeaderMap,
+    Json(req): Json<JsonRpcReq>,
+) -> ApiResult<Response> {
+    let user = authenticate(&state, &headers, Role::Agent, true)?;
+    let id = req.id.unwrap_or(Value::Null);
+    let params = req.params.unwrap_or_else(|| json!({}));
+    let thread_id = headers
+        .get("mcp-thread-id")
+        .and_then(|v| v.to_str().ok())
+        .filter(|s| {
+            !s.is_empty()
+                && s.len() <= 128
+                && s.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+        })
+        .map(str::to_string)
+        .unwrap_or_else(|| format!("thr_{}", &Uuid::new_v4().simple().to_string()[..16]));
+
+    let cat = mcp_builtin_catalog();
+    let body = match req.method.as_str() {
+        "initialize" => rpc_ok(
+            id,
+            json!({
+                "protocolVersion": MCP_PROTOCOL_VERSION,
+                "serverInfo": { "name": "octopai", "version": OCTOPAI_VERSION },
+                "capabilities": { "tools": {}, "resources": {}, "prompts": {}, "stateless": true, "mrtr": true }
+            }),
+        ),
+        "ping" => rpc_ok(id, json!({})),
+        "tools/list" => rpc_ok(id, json!({ "tools": cat["tools"] })),
+        "resources/list" => rpc_ok(id, json!({ "resources": cat["resources"] })),
+        "prompts/list" => rpc_ok(id, json!({ "prompts": cat["prompts"] })),
+        "prompts/get" => {
+            let name = params["name"].as_str().unwrap_or("");
+            match name {
+                "bft_decision_brief" => {
+                    let topic = params["arguments"]["topic"].as_str().unwrap_or("proposal");
+                    rpc_ok(
+                        id,
+                        json!({
+                            "description": "BFT decision brief",
+                            "messages": [{ "role": "user", "content": { "type": "text", "text": format!("State the claim, evidence digest, and rollback condition for '{topic}' so 6 of 8 arms can verify and precommit.") } }]
+                        }),
+                    )
+                }
+                "cost_aware_route" => {
+                    let goal = params["arguments"]["goal"].as_str().unwrap_or("task");
+                    rpc_ok(
+                        id,
+                        json!({
+                            "description": "Cost-aware route prompt",
+                            "messages": [{ "role": "user", "content": { "type": "text", "text": format!("Route '{goal}' with explicit strategy, max_budget_ukex, and privacy tier.") } }]
+                        }),
+                    )
+                }
+                _ => rpc_err(id, -32602, "Unknown prompt name"),
+            }
+        }
+        "resources/read" => {
+            let uri = params["uri"].as_str().unwrap_or("");
+            let content = match uri {
+                "octopai://fabric/status" => Some(state.build_status_json()?),
+                "octopai://fabric/arms" => {
+                    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+                    Some(json!(db::list_arms(&conn).unwrap_or_default()))
+                }
+                "octopai://ledger/invariant" => {
+                    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+                    let a = db::list_accounts(&conn).unwrap_or_default();
+                    let e = db::list_ledger_entries(&conn, None).unwrap_or_default();
+                    Some(json!(verify_ledger(
+                        &a,
+                        &e,
+                        &state.identity.ed25519.public_key_hex()
+                    )))
+                }
+                _ => None,
+            };
+            match content {
+                Some(v) => rpc_ok(
+                    id,
+                    json!({
+                        "contents": [{ "uri": uri, "mimeType": "application/json", "text": v.to_string() }]
+                    }),
+                ),
+                None => rpc_err(id, -32002, "Resource not found"),
+            }
+        }
+        "tools/call" => {
+            let name = params["name"].as_str().unwrap_or("");
+            let args = &params["arguments"];
+            let tool_res: Result<Value, String> = match name {
+                "octopai_route_task" => {
+                    match serde_json::from_value::<RouteTaskReq>(args.clone()) {
+                        Ok(r) => execute_routed_task(&state, &user, r)
+                            .await
+                            .map_err(|e| e.message),
+                        Err(e) => Err(e.to_string()),
+                    }
+                }
+                "octopai_memory_search" => {
+                    let q = args["query"].as_str().unwrap_or("").trim();
+                    if q.is_empty() {
+                        Err("query is required".into())
+                    } else {
+                        let k = args["top_k"].as_u64().unwrap_or(5) as usize;
+                        let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+                        let items = load_workspace_memories(&conn, &user.workspace_id, None)
+                            .unwrap_or_default();
+                        Ok(json!(search_memories(&items, q, k, true)))
+                    }
+                }
+                "octopai_memory_store" => {
+                    let title = args["title"].as_str().unwrap_or("").to_string();
+                    let content = args["content"].as_str().unwrap_or("").to_string();
+                    let tier = args["tier"].as_str().and_then(MemoryTier::parse);
+                    let tags = args["tags"].as_array().map(|a| {
+                        a.iter()
+                            .filter_map(|v| v.as_str().map(str::to_string))
+                            .collect()
+                    });
+                    insert_memory_inner(
+                        &state,
+                        &user.workspace_id,
+                        CreateMemoryReq {
+                            title,
+                            content,
+                            tier,
+                            tags,
+                            salience: None,
+                        },
+                    )
+                    .map(|(item, ev)| json!({ "item": item, "evicted_to_semantic": ev }))
+                    .map_err(|e| e.message)
+                }
+                "octopai_toon_encode" => Ok(json!(encode_toon_report(&args["data"]))),
+                "octopai_graphlink_delta" => {
+                    let prev = args["previous_text"].as_str().unwrap_or("");
+                    let curr = args["current_text"].as_str().unwrap_or("");
+                    let mode = match args["mode"].as_str() {
+                        Some("f32") => QuantMode::F32,
+                        Some("bit1") => QuantMode::Bit1,
+                        _ => QuantMode::I8,
+                    };
+                    context_delta(prev, curr, 0.02, mode)
+                        .map(|r| json!(r))
+                        .map_err(|e| e.to_string())
+                }
+                "octopai_bft_verify" => {
+                    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+                    let blocks = db::list_bft_blocks(&conn, None).unwrap_or_default();
+                    let arms = db::list_arms(&conn).unwrap_or_default();
+                    let known: BTreeMap<String, String> =
+                        arms.into_iter().map(|a| (a.id, a.public_key_hex)).collect();
+                    Ok(json!(verify_chain(
+                        &blocks,
+                        &known,
+                        &state.identity.ed25519.public_key_hex(),
+                        &state.identity.pq_public_key_b64()
+                    )))
+                }
+                "octopai_ledger_balance" => {
+                    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+                    let a = db::list_accounts(&conn).unwrap_or_default();
+                    let e = db::list_ledger_entries(&conn, None).unwrap_or_default();
+                    let inv = verify_ledger(&a, &e, &state.identity.ed25519.public_key_hex());
+                    let mine = a.iter().find(|x| x.id == user.wallet_id).cloned();
+                    Ok(json!({ "wallet": mine, "invariant": inv }))
+                }
+                "octopai_wasm_exec" => {
+                    if user.role < Role::Operator {
+                        Err("operator role required for Wasm execution".into())
+                    } else {
+                        match serde_json::from_value::<WasmExecReq>(args.clone()) {
+                            Ok(r) => exec_wasm_inner(&state, &user.workspace_id, r)
+                                .map(|v| json!(v))
+                                .map_err(|e| e.message),
+                            Err(e) => Err(e.to_string()),
+                        }
+                    }
+                }
+                _ => Err(format!("Unknown tool '{name}'")),
+            };
+            match tool_res {
+                Ok(v) => rpc_ok(
+                    id,
+                    json!({
+                        "content": [{ "type": "text", "text": serde_json::to_string_pretty(&v).unwrap_or_default() }],
+                        "structuredContent": v,
+                        "isError": false
+                    }),
+                ),
+                Err(msg) => rpc_ok(
+                    id,
+                    json!({
+                        "content": [{ "type": "text", "text": msg }],
+                        "isError": true
+                    }),
+                ),
+            }
+        }
+        _ => rpc_err(id, -32601, format!("Method '{}' not found", req.method)),
+    };
+
+    let mut resp = Json(body).into_response();
+    resp.headers_mut().insert(
+        "mcp-protocol-version",
+        HeaderValue::from_static(MCP_PROTOCOL_VERSION),
+    );
+    if let Ok(hv) = HeaderValue::from_str(&thread_id) {
+        resp.headers_mut().insert("mcp-thread-id", hv);
+    }
+    Ok(resp)
+}
+
+// ---------------------------------------------------------------------------
+// A2A 1.0 (Opaque-Peer Agent-to-Agent JSON-RPC 2.0)
+// ---------------------------------------------------------------------------
+
+pub async fn a2a_endpoint(
+    State(state): State<SharedState>,
+    headers: HeaderMap,
+    Json(req): Json<JsonRpcReq>,
+) -> ApiResult<Json<Value>> {
+    let user = authenticate(&state, &headers, Role::Agent, true)?;
+    let id = req.id.unwrap_or(Value::Null);
+    let params = req.params.unwrap_or_else(|| json!({}));
+    match req.method.as_str() {
+        "agent/authenticatedExtendedCard" => {
+            let mut card = build_agent_card(
+                &state.config.node.id,
+                &state.identity.ed25519.did_key(),
+                &state.config.node.fabric_name,
+                &state.config.effective_public_url(),
+                &state.identity.pq_public_key_fingerprint(),
+            );
+            card["authenticatedWorkspace"] = json!(user.workspace_id);
+            Ok(Json(rpc_ok(id, card)))
+        }
+        "message/send" => {
+            let text = params["message"]["parts"]
+                .as_array()
+                .and_then(|arr| arr.iter().find_map(|p| p["text"].as_str()))
+                .or_else(|| params["message"]["text"].as_str())
+                .or_else(|| params["text"].as_str())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            if text.is_empty() {
+                return Ok(Json(rpc_err(
+                    id,
+                    -32602,
+                    "message.parts[].text is required",
+                )));
+            }
+            let routed = execute_routed_task(
+                &state,
+                &user,
+                RouteTaskReq {
+                    prompt: text,
+                    capability: None,
+                    strategy: Some(RoutingStrategy::Balanced),
+                    require_bft: Some(true),
+                    compress_payload: Some(true),
+                    max_budget_ukex: None,
+                    mandate_id: None,
+                    preferred_provider_id: None,
+                    context_json: None,
+                },
+            )
+            .await?;
+            let t = &routed["task"];
+            let a2a_id = format!("a2a_{}", Uuid::new_v4().simple());
+            let now = Utc::now().to_rfc3339();
+            let state_str = if t["status"] == "completed" {
+                "completed"
+            } else {
+                "failed"
+            };
+            let a2a_task = json!({
+                "id": a2a_id,
+                "kind": "task",
+                "status": { "state": state_str, "timestamp": now },
+                "artifacts": [{
+                    "artifactId": format!("art_{}", &Uuid::new_v4().simple().to_string()[..12]),
+                    "name": "octopai-routed-result",
+                    "parts": [
+                        { "kind": "text", "text": t["output_text"] },
+                        { "kind": "data", "data": {
+                            "provenance_hash": t["provenance_hash"],
+                            "ed25519_sig": t["ed25519_sig"],
+                            "pq_sig_fingerprint": t["pq_sig_fingerprint"],
+                            "bft_height": t["bft_height"],
+                            "latency_ms": t["latency_ms"],
+                        }}
+                    ]
+                }]
+            });
+            let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+            let _ = conn.execute(
+                "INSERT INTO a2a_tasks (id, workspace_id, status, task_json, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![a2a_id, user.workspace_id, state_str, a2a_task.to_string(), now],
+            );
+            Ok(Json(rpc_ok(id, a2a_task)))
+        }
+        "tasks/get" => {
+            let tid = params["id"].as_str().unwrap_or("");
+            let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+            let row: Option<String> = conn
+                .query_row(
+                    "SELECT task_json FROM a2a_tasks WHERE id = ?1 AND workspace_id = ?2",
+                    params![tid, user.workspace_id],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(|e| ApiError::internal("a2a_get", e))?;
+            match row.and_then(|s| serde_json::from_str::<Value>(&s).ok()) {
+                Some(v) => Ok(Json(rpc_ok(id, v))),
+                None => Ok(Json(rpc_err(id, -32001, "A2A task not found"))),
+            }
+        }
+        "tasks/cancel" => {
+            let tid = params["id"].as_str().unwrap_or("");
+            let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+            let row: Option<String> = conn
+                .query_row(
+                    "SELECT task_json FROM a2a_tasks WHERE id = ?1 AND workspace_id = ?2",
+                    params![tid, user.workspace_id],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(|e| ApiError::internal("a2a_c", e))?;
+            let Some(s) = row else {
+                return Ok(Json(rpc_err(id, -32001, "A2A task not found")));
+            };
+            let mut v: Value = serde_json::from_str(&s).unwrap_or_else(|_| json!({}));
+            if v["status"]["state"] == "completed" {
+                return Ok(Json(rpc_err(
+                    id,
+                    -32002,
+                    "Completed task cannot be canceled",
+                )));
+            }
+            v["status"]["state"] = json!("canceled");
+            let _ = conn.execute(
+                "UPDATE a2a_tasks SET status = 'canceled', task_json = ?1 WHERE id = ?2",
+                params![v.to_string(), tid],
+            );
+            Ok(Json(rpc_ok(id, v)))
+        }
+        _ => Ok(Json(rpc_err(
+            id,
+            -32601,
+            format!("Method '{}' not found", req.method),
+        ))),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Federated Peers
+// ---------------------------------------------------------------------------
+
+pub async fn list_peers(
+    State(state): State<SharedState>,
+    headers: HeaderMap,
+) -> ApiResult<Json<Value>> {
+    let _user = authenticate(&state, &headers, Role::Viewer, false)?;
+    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+    let mut stmt = conn
+        .prepare("SELECT id, name, url, status, last_node_id, last_did, last_bft_height, last_latency_ms, last_probed_at, created_at FROM peers ORDER BY created_at DESC")
+        .map_err(|e| ApiError::internal("peer_q", e))?;
+    let peers: Vec<Value> = stmt
+        .query_map([], |r| {
+            Ok(json!({
+                "id": r.get::<_, String>(0)?,
+                "name": r.get::<_, String>(1)?,
+                "url": r.get::<_, String>(2)?,
+                "status": r.get::<_, String>(3)?,
+                "last_node_id": r.get::<_, Option<String>>(4)?,
+                "last_did": r.get::<_, Option<String>>(5)?,
+                "last_bft_height": r.get::<_, Option<i64>>(6)?,
+                "last_latency_ms": r.get::<_, Option<f64>>(7)?,
+                "last_probed_at": r.get::<_, Option<String>>(8)?,
+                "created_at": r.get::<_, String>(9)?,
+            }))
+        })
+        .map_err(|e| ApiError::internal("peer_m", e))?
+        .filter_map(Result::ok)
+        .collect();
+    Ok(Json(json!({ "peers": peers })))
+}
+
+#[derive(Deserialize)]
+pub struct CreatePeerReq {
+    pub name: String,
+    pub url: String,
+}
+
+pub async fn create_peer(
+    State(state): State<SharedState>,
+    headers: HeaderMap,
+    Json(req): Json<CreatePeerReq>,
+) -> ApiResult<(StatusCode, Json<Value>)> {
+    let admin = authenticate(&state, &headers, Role::Admin, true)?;
+    let url = validate_upstream_url(&req.url, state.config.security.allow_private_upstreams)
+        .map_err(|e| ApiError::bad_request(e.to_string()))?;
+    let clean = url.as_str().trim_end_matches('/').to_string();
+    let name = req.name.trim();
+    if name.is_empty() || name.len() > 80 {
+        return Err(ApiError::bad_request(
+            "Peer name must be 1 to 80 characters.",
+        ));
+    }
+    let id = format!("peer_{}", &Uuid::new_v4().simple().to_string()[..10]);
+    let now = Utc::now().to_rfc3339();
+    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+    conn.execute(
+        "INSERT INTO peers (id, name, url, status, created_at) VALUES (?1, ?2, ?3, 'unknown', ?4)",
+        params![id, name, clean, now],
+    )
+    .map_err(|_| ApiError::conflict("Peer URL is already registered."))?;
+    db::record_audit(
+        &conn,
+        &admin.username,
+        "admin",
+        &admin.workspace_id,
+        "peer.add",
+        &id,
+        "ok",
+        name,
+    );
+    Ok((
+        StatusCode::CREATED,
+        Json(
+            json!({ "peer": { "id": id, "name": name, "url": clean, "status": "unknown", "created_at": now } }),
+        ),
+    ))
+}
+
+pub async fn probe_peer(
+    State(state): State<SharedState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> ApiResult<Json<Value>> {
+    let _user = authenticate(&state, &headers, Role::Operator, true)?;
+    let peer_url: String = {
+        let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+        conn.query_row("SELECT url FROM peers WHERE id = ?1", params![id], |r| {
+            r.get(0)
+        })
+        .optional()
+        .map_err(|e| ApiError::internal("peer_g", e))?
+        .ok_or_else(|| ApiError::not_found("Peer not found."))?
+    };
+    let checked = resolve_and_check_url(&peer_url, state.config.security.allow_private_upstreams)
+        .await
+        .map_err(|e| ApiError::bad_request(e.to_string()))?;
+    let base = checked.as_str().trim_end_matches('/');
+    let start = Instant::now();
+    let status_res = state
+        .http_client
+        .get(format!("{base}/api/v1/status"))
+        .timeout(Duration::from_secs(5))
+        .send()
+        .await;
+    let lat = ((start.elapsed().as_secs_f64() * 1000.0) * 100.0).round() / 100.0;
+    let now = Utc::now().to_rfc3339();
+    match status_res {
+        Ok(resp) if resp.status().is_success() => {
+            let body: Value = resp.json().await.unwrap_or_else(|_| json!({}));
+            let nid = body["node_id"].as_str().map(str::to_string);
+            let did = body["node_did"].as_str().map(str::to_string);
+            let bh = body["bft_height"].as_i64();
+            let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+            let _ = conn.execute(
+                "UPDATE peers SET status = 'online', last_node_id = ?1, last_did = ?2, last_bft_height = ?3,
+                                  last_latency_ms = ?4, last_probed_at = ?5 WHERE id = ?6",
+                params![nid, did, bh, lat, now, id],
+            );
+            Ok(Json(
+                json!({ "id": id, "status": "online", "latency_ms": lat, "remote": body }),
+            ))
+        }
+        _ => {
+            let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+            let _ = conn.execute(
+                "UPDATE peers SET status = 'unreachable', last_latency_ms = ?1, last_probed_at = ?2 WHERE id = ?3",
+                params![lat, now, id],
+            );
+            Ok(Json(
+                json!({ "id": id, "status": "unreachable", "latency_ms": lat }),
+            ))
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Providers (AES-256-GCM encrypted API keys at rest; never returned in GET)
+// ---------------------------------------------------------------------------
+
+pub async fn list_providers(
+    State(state): State<SharedState>,
+    headers: HeaderMap,
+) -> ApiResult<Json<Value>> {
+    let _user = authenticate(&state, &headers, Role::Viewer, false)?;
+    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+    let mut stmt = conn
+        .prepare("SELECT id, name, kind, base_url, model, sealed_api_key IS NOT NULL, key_hint, created_at FROM providers ORDER BY created_at DESC")
+        .map_err(|e| ApiError::internal("prov_q", e))?;
+    let providers: Vec<Value> = stmt
+        .query_map([], |r| {
+            Ok(json!({
+                "id": r.get::<_, String>(0)?,
+                "name": r.get::<_, String>(1)?,
+                "kind": r.get::<_, String>(2)?,
+                "base_url": r.get::<_, String>(3)?,
+                "model": r.get::<_, String>(4)?,
+                "has_api_key": r.get::<_, i64>(5)? != 0,
+                "key_hint": r.get::<_, Option<String>>(6)?,
+                "created_at": r.get::<_, String>(7)?,
+            }))
+        })
+        .map_err(|e| ApiError::internal("prov_m", e))?
+        .filter_map(Result::ok)
+        .collect();
+    Ok(Json(json!({ "providers": providers })))
+}
+
+#[derive(Deserialize)]
+pub struct CreateProviderReq {
+    pub name: String,
+    pub kind: String,
+    pub base_url: String,
+    pub model: Option<String>,
+    pub api_key: Option<String>,
+}
+
+pub async fn create_provider(
+    State(state): State<SharedState>,
+    headers: HeaderMap,
+    Json(req): Json<CreateProviderReq>,
+) -> ApiResult<(StatusCode, Json<Value>)> {
+    let admin = authenticate(&state, &headers, Role::Admin, true)?;
+    if !matches!(
+        req.kind.as_str(),
+        "openai_compat" | "anthropic" | "gemini" | "qdrant" | "zenoh_rest"
+    ) {
+        return Err(ApiError::bad_request(
+            "kind must be openai_compat, anthropic, gemini, qdrant, or zenoh_rest.",
+        ));
+    }
+    let name = req.name.trim();
+    if name.is_empty() || name.len() > 80 {
+        return Err(ApiError::bad_request(
+            "Provider name must be 1 to 80 characters.",
+        ));
+    }
+    validate_upstream_url(&req.base_url, state.config.security.allow_private_upstreams)
+        .map_err(|e| ApiError::bad_request(e.to_string()))?;
+    let id = format!("prv_{}", &Uuid::new_v4().simple().to_string()[..12]);
+    let (sealed, hint) = match req
+        .api_key
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        Some(k) => {
+            let s = state
+                .secret_box
+                .seal(k.as_bytes(), format!("provider:{id}").as_bytes())
+                .map_err(|e| ApiError::internal("prov_seal", e))?;
+            let tail: String = k
+                .chars()
+                .rev()
+                .take(4)
+                .collect::<Vec<_>>()
+                .into_iter()
+                .rev()
+                .collect();
+            (Some(s), Some(format!("••••{tail}")))
+        }
+        None => (None, None),
+    };
+    let model = req.model.unwrap_or_default().trim().to_string();
+    let now = Utc::now().to_rfc3339();
+    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+    conn.execute(
+        "INSERT INTO providers (id, name, kind, base_url, model, sealed_api_key, key_hint, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![id, name, req.kind, req.base_url.trim(), model, sealed, hint, now],
+    )
+    .map_err(|e| ApiError::internal("prov_ins", e))?;
+    db::record_audit(
+        &conn,
+        &admin.username,
+        "admin",
+        &admin.workspace_id,
+        "provider.create",
+        &id,
+        "ok",
+        &req.kind,
+    );
+    Ok((
+        StatusCode::CREATED,
+        Json(json!({
+            "provider": {
+                "id": id, "name": name, "kind": req.kind, "base_url": req.base_url.trim(),
+                "model": model, "has_api_key": sealed.is_some(), "key_hint": hint, "created_at": now
+            }
+        })),
+    ))
+}
+
+pub async fn delete_provider(
+    State(state): State<SharedState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> ApiResult<Json<Value>> {
+    let admin = authenticate(&state, &headers, Role::Admin, true)?;
+    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+    let changed = conn
+        .execute("DELETE FROM providers WHERE id = ?1", params![id])
+        .map_err(|e| ApiError::internal("prov_del", e))?;
+    if changed == 0 {
+        return Err(ApiError::not_found("Provider not found."));
+    }
+    db::record_audit(
+        &conn,
+        &admin.username,
+        "admin",
+        &admin.workspace_id,
+        "provider.delete",
+        &id,
+        "ok",
+        "Removed",
+    );
+    Ok(Json(json!({ "ok": true, "id": id })))
+}
+
+// ---------------------------------------------------------------------------
+// Voice Loop (16 kHz 16-bit mono PCM WebSocket + HTTP 300ms budget probe)
+// ---------------------------------------------------------------------------
+
+#[derive(Deserialize)]
+pub struct VoiceProbeReq {
+    pub transcript: String,
+    pub stt_ms: Option<f64>,
+    pub tts_ms: Option<f64>,
+}
+
+fn measure_voice_turn(
+    state: &SharedState,
+    transcript: &str,
+    stt_ms: Option<f64>,
+    tts_ms: Option<f64>,
+) -> Value {
+    let t0 = Instant::now();
+    let cap = infer_capability(transcript);
+    let (arm_id, arm_name) = {
+        let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+        let arms = db::list_arms(&conn).unwrap_or_default();
+        let scored = score_arms(&arms, &cap, RoutingStrategy::LowestLatency, None);
+        scored
+            .into_iter()
+            .find(|c| c.eligible)
+            .map(|c| (c.arm_id, c.arm_name))
+            .unwrap_or_else(|| ("none".into(), "None".into()))
+    };
+    let reason_ms = ((t0.elapsed().as_secs_f64() * 1000.0) * 1000.0).round() / 1000.0;
+    let stt_val = stt_ms.map(|v| v.clamp(0.0, 10_000.0));
+    let tts_val = tts_ms.map(|v| v.clamp(0.0, 10_000.0));
+    let total_ms = stt_val.unwrap_or(0.0) + reason_ms + tts_val.unwrap_or(0.0);
+    let budget = &state.config.voice;
+    json!({
+        "type": "turn_result",
+        "transcript": transcript,
+        "inferred_capability": cap,
+        "selected_arm_id": arm_id,
+        "selected_arm_name": arm_name,
+        "measured_reason_ms": reason_ms,
+        "reported_stt_ms": stt_val,
+        "reported_tts_ms": tts_val,
+        "total_ms": (total_ms * 100.0).round() / 100.0,
+        "within_reason_budget": reason_ms <= budget.reason_budget_ms as f64,
+        "within_total_budget": total_ms <= budget.budget_ms as f64,
+        "budget": {
+            "total_ms": budget.budget_ms,
+            "stt_ms": budget.stt_budget_ms,
+            "reason_ms": budget.reason_budget_ms,
+            "tts_ms": budget.tts_budget_ms,
+        },
+        "stt_adapter": "not_configured (accepts browser Web Speech or external 16kHz PCM)",
+        "tts_adapter": "not_configured (pluggable Kyutai / Kokoro / Lightning TTS)",
+    })
+}
+
+pub async fn voice_probe(
+    State(state): State<SharedState>,
+    headers: HeaderMap,
+    Json(req): Json<VoiceProbeReq>,
+) -> ApiResult<Json<Value>> {
+    let _user = authenticate(&state, &headers, Role::Viewer, true)?;
+    let t = req.transcript.trim();
+    if t.is_empty() || t.len() > 4000 {
+        return Err(ApiError::bad_request(
+            "Transcript must be 1 to 4,000 characters.",
+        ));
+    }
+    Ok(Json(measure_voice_turn(&state, t, req.stt_ms, req.tts_ms)))
+}
+
+pub async fn voice_ws(
+    State(state): State<SharedState>,
+    headers: HeaderMap,
+    ws: WebSocketUpgrade,
+) -> ApiResult<Response> {
+    let _user = authenticate(&state, &headers, Role::Viewer, false)?;
+    Ok(ws
+        .max_message_size(256 * 1024)
+        .on_upgrade(move |socket| handle_voice_socket(state, socket)))
+}
+
+async fn handle_voice_socket(state: SharedState, mut socket: WebSocket) {
+    let hello = json!({
+        "type": "ready",
+        "format": "pcm_s16le_16000_mono",
+        "budget_ms": state.config.voice.budget_ms,
+    });
+    if socket
+        .send(Message::Text(hello.to_string().into()))
+        .await
+        .is_err()
+    {
+        return;
+    }
+    while let Some(Ok(msg)) = socket.recv().await {
+        match msg {
+            Message::Binary(bytes) => {
+                let analysis = analyze_pcm16_frame(&bytes);
+                let out = json!({ "type": "pcm_frame", "analysis": analysis });
+                if socket
+                    .send(Message::Text(out.to_string().into()))
+                    .await
+                    .is_err()
+                {
+                    break;
+                }
+            }
+            Message::Text(txt) => {
+                if let Ok(v) = serde_json::from_str::<Value>(&txt) {
+                    if v["type"] == "turn" {
+                        let transcript = v["transcript"].as_str().unwrap_or("").trim();
+                        let res = measure_voice_turn(
+                            &state,
+                            transcript,
+                            v["stt_ms"].as_f64(),
+                            v["tts_ms"].as_f64(),
+                        );
+                        if socket
+                            .send(Message::Text(res.to_string().into()))
+                            .await
+                            .is_err()
+                        {
+                            break;
+                        }
+                    }
+                }
+            }
+            Message::Close(_) => break,
+            _ => {}
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Hardened Static File Serving (canonical path-boundary check, zero dotfiles)
+// ---------------------------------------------------------------------------
+
+fn mime_for(path: &FsPath) -> &'static str {
+    match path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "html" => "text/html; charset=utf-8",
+        "js" | "mjs" => "text/javascript; charset=utf-8",
+        "css" => "text/css; charset=utf-8",
+        "json" => "application/json; charset=utf-8",
+        "webmanifest" => "application/manifest+json; charset=utf-8",
+        "svg" => "image/svg+xml",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "webp" => "image/webp",
+        "ico" => "image/x-icon",
+        "woff2" => "font/woff2",
+        "woff" => "font/woff",
+        "txt" | "md" => "text/plain; charset=utf-8",
+        "wasm" => "application/wasm",
+        _ => "application/octet-stream",
+    }
+}
+
+/// Safely resolve `rel` strictly inside `root` (blocks `..`, backslashes, NUL, dotfiles, symlinks escaping root).
+pub fn safe_resolve(root: &FsPath, rel: &str) -> Option<PathBuf> {
+    if rel.contains('\0') || rel.contains('\\') {
+        return None;
+    }
+    let canon_root = std::fs::canonicalize(root).ok()?;
+    let mut candidate = canon_root.clone();
+    for comp in FsPath::new(rel.trim_start_matches('/')).components() {
+        match comp {
+            Component::Normal(seg) => {
+                let s = seg.to_str()?;
+                if s.starts_with('.') {
+                    return None;
+                }
+                candidate.push(seg);
+            }
+            Component::CurDir => {}
+            _ => return None,
+        }
+    }
+    let canon = std::fs::canonicalize(&candidate).ok()?;
+    if !canon.starts_with(&canon_root) || !canon.is_file() {
+        return None;
+    }
+    Some(canon)
+}
+
+fn serve_file(path: &FsPath, cache: &'static str) -> Response {
+    match std::fs::read(path) {
+        Ok(bytes) => Response::builder()
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, mime_for(path))
+            .header(header::CACHE_CONTROL, cache)
+            .body(Body::from(bytes))
+            .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response()),
+        Err(_) => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+pub async fn docs_redirect() -> Redirect {
+    Redirect::permanent("/docs/")
+}
+
+pub async fn static_fallback(State(state): State<SharedState>, uri: Uri) -> Response {
+    let raw_path = uri.path();
+    if raw_path.starts_with("/api/") {
+        return ApiError::not_found("API endpoint not found.").into_response();
+    }
+    if let Some(rest) = raw_path.strip_prefix("/docs/") {
+        let rel = if rest.is_empty() { "index.html" } else { rest };
+        if let Some(p) = safe_resolve(&state.config.node.docs_dir, rel) {
+            return serve_file(&p, "public, max-age=300");
+        }
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    if let Some(rest) = raw_path.strip_prefix("/brand/") {
+        if let Some(p) = safe_resolve(&state.config.node.brand_dir, rest) {
+            return serve_file(&p, "public, max-age=3600");
+        }
+        let web_brand = state.config.node.web_dir.join("brand");
+        if let Some(p) = safe_resolve(&web_brand, rest) {
+            return serve_file(&p, "public, max-age=3600");
+        }
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let rel = raw_path.trim_start_matches('/');
+    if !rel.is_empty() {
+        if let Some(p) = safe_resolve(&state.config.node.web_dir, rel) {
+            let cache = if rel.starts_with("assets/") {
+                "public, max-age=31536000, immutable"
+            } else {
+                "public, max-age=300"
+            };
+            return serve_file(&p, cache);
+        }
+        // Do not serve index.html for missing static assets with file extensions or traversal probes
+        if rel.contains("..") || rel.contains('.') {
+            return StatusCode::NOT_FOUND.into_response();
+        }
+    }
+    if let Some(idx) = safe_resolve(&state.config.node.web_dir, "index.html") {
+        return serve_file(&idx, "no-cache");
+    }
+    (
+        StatusCode::OK,
+        [(header::CONTENT_TYPE, "text/plain; charset=utf-8")],
+        format!(
+            "OctopAI v{OCTOPAI_VERSION} node '{}' is running. Build the web UI (cd web && npm run build) or visit /api/v1/status and /docs/.",
+            state.config.node.id
+        ),
+    )
+        .into_response()
+}

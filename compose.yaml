@@ -1,0 +1,83 @@
+# OctopAI v1.0.0 — Multi-Node Local & Optional Adapter Compose Stack
+# Author: Prof Ash (ash@keyexchange.com)
+#
+# Usage:
+#   docker compose up -d                         # 2-node OctopAI fabric (alpha + beta)
+#   docker compose --profile adapters up -d      # + optional Qdrant & Ollama
+
+services:
+  octopai-alpha:
+    build:
+      context: .
+      dockerfile: Containerfile
+    image: octopai:1.0.0
+    container_name: octopai-alpha
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      OCTOPAI_ENV: development
+      OCTOPAI_NODE_ID: node-alpha
+      OCTOPAI_FABRIC_NAME: keyexchange-local
+      OCTOPAI_PUBLIC_URL: http://127.0.0.1:8080
+      OCTOPAI_ALLOWED_ORIGINS: http://127.0.0.1:8080,http://localhost:8080
+      OCTOPAI_ALLOW_PRIVATE_UPSTREAMS: "true"
+      OCTOPAI_MASTER_KEY: ${OCTOPAI_MASTER_KEY:-}
+    volumes:
+      - octopai_alpha_data:/var/lib/octopai
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m,noexec,nosuid
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+  octopai-beta:
+    build:
+      context: .
+      dockerfile: Containerfile
+    image: octopai:1.0.0
+    container_name: octopai-beta
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8081:8080"
+    environment:
+      OCTOPAI_ENV: development
+      OCTOPAI_NODE_ID: node-beta
+      OCTOPAI_FABRIC_NAME: keyexchange-local
+      OCTOPAI_PUBLIC_URL: http://127.0.0.1:8081
+      OCTOPAI_ALLOWED_ORIGINS: http://127.0.0.1:8081,http://localhost:8081
+      OCTOPAI_ALLOW_PRIVATE_UPSTREAMS: "true"
+      OCTOPAI_MASTER_KEY: ${OCTOPAI_MASTER_KEY:-}
+    volumes:
+      - octopai_beta_data:/var/lib/octopai
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m,noexec,nosuid
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+  qdrant:
+    profiles: ["adapters"]
+    image: docker.io/qdrant/qdrant:latest
+    ports:
+      - "127.0.0.1:6333:6333"
+    volumes:
+      - qdrant_data:/qdrant/storage
+
+  ollama:
+    profiles: ["adapters"]
+    image: docker.io/ollama/ollama:latest
+    ports:
+      - "127.0.0.1:11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+
+volumes:
+  octopai_alpha_data:
+  octopai_beta_data:
+  qdrant_data:
+  ollama_data:

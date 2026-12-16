@@ -1,0 +1,40 @@
+# OctopAI v1.0.0 — Production Node Configuration
+# Author: Prof Ash (ash@keyexchange.com)
+#
+# Required environment variables in production:
+#   OCTOPAI_MASTER_KEY   64-character hex (32 random bytes, e.g. `openssl rand -hex 32`)
+#   OCTOPAI_TLS_CERT     Path to PEM certificate chain (or terminate TLS at your ingress)
+#   OCTOPAI_TLS_KEY      Path to PEM private key
+
+[node]
+id = "octopai-prod-01"
+fabric_name = "keyexchange-mainnet"
+environment = "production"
+bind = "127.0.0.1:8443"
+data_dir = "/var/lib/octopai"
+web_dir = "/opt/octopai/web"
+docs_dir = "/opt/octopai/docs"
+brand_dir = "/opt/octopai/brand"
+
+[security]
+allowed_origins = ["https://octopai.example.com"]
+session_ttl_seconds = 14400
+session_idle_seconds = 1800
+rate_limit_per_minute = 180
+auth_rate_limit_per_minute = 15
+allow_private_upstreams = false
+allow_public_registration = false
+force_secure_cookies = true
+
+[tls]
+cert_path = "/etc/octopai/tls/tls.crt"
+key_path = "/etc/octopai/tls/tls.key"
+
+[memory]
+working_budget_tokens = 8192
+
+[voice]
+budget_ms = 300
+stt_budget_ms = 150
+reason_budget_ms = 50
+tts_budget_ms = 100

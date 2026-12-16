@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80" role="img" aria-labelledby="sr-t">
+  <title id="sr-t">Task Routed</title>
+  <style>
+    .sr-bead { animation: sr-dash 1.8s ease-in-out infinite; }
+    .sr-ring { transform-box: fill-box; transform-origin: center; animation: sr-pop 2.2s ease-in-out infinite; }
+    @keyframes sr-dash { 0% { stroke-dashoffset: 48; } 100% { stroke-dashoffset: 0; } }
+    @keyframes sr-pop { 0%,100% { transform: scale(0.94); opacity: 0.7; } 50% { transform: scale(1.08); opacity: 1; } }
+    @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+  </style>
+  <rect x="6" y="6" width="68" height="68" rx="22" fill="#0C1D33" stroke="#2DD4BF" stroke-opacity="0.45" stroke-width="2"/>
+  <path d="M18 52 C32 52, 30 28, 56 28" fill="none" stroke="#1E3A5F" stroke-width="5" stroke-linecap="round"/>
+  <path class="sr-bead" d="M18 52 C32 52, 30 28, 56 28" fill="none" stroke="#2DD4BF" stroke-width="4" stroke-linecap="round" stroke-dasharray="12 12"/>
+  <path d="M18 52 C34 52, 38 56, 56 54" fill="none" stroke="#F06449" stroke-opacity="0.45" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="3 5"/>
+  <circle cx="18" cy="52" r="6" fill="#F06449" stroke="#FFE4D9" stroke-width="2"/>
+  <circle class="sr-ring" cx="58" cy="28" r="10" fill="#2DD4BF" fill-opacity="0.22"/>
+  <circle cx="58" cy="28" r="6.5" fill="#5EEAD4"/>
+  <path d="M55 28 L57.2 30.2 L61.5 25.8" fill="none" stroke="#07101E" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

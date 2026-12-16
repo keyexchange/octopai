@@ -1,0 +1,21 @@
+[package]
+name = "octopai-sandbox"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Pure-Rust fuel-metered, zero-ambient-authority WebAssembly actor sandbox for OctopAI."
+
+[lints]
+workspace = true
+
+[dependencies]
+chrono.workspace = true
+octopai-crypto.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+uuid.workspace = true
+wasmi.workspace = true
+wat.workspace = true

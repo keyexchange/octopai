@@ -1,0 +1,202 @@
+// OctopAI v1.0.0 — Cmd/Ctrl+K Quick Command Palette
+// Author: Prof Ash (ash@keyexchange.com) — Apache-2.0
+
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowRight, BookOpen, Moon, RefreshCw, Search, Sun } from 'lucide-react';
+import { NAV_ITEMS } from '../lib/presets';
+import type { ThemeMode } from '../lib/theme';
+import type { ViewId } from '../lib/types';
+
+interface CommandPaletteProps {
+  open: boolean;
+  theme: ThemeMode;
+  onClose: () => void;
+  onSelectView: (view: ViewId) => void;
+  onToggleTheme: () => void;
+  onRefresh: () => void;
+}
+
+interface PaletteEntry {
+  id: string;
+  label: string;
+  hint: string;
+  badge?: string;
+  emoji?: string;
+  kind: 'view' | 'theme' | 'refresh' | 'docs';
+  run: () => void;
+}
+
+export function CommandPalette({
+  open,
+  theme,
+  onClose,
+  onSelectView,
+  onToggleTheme,
+  onRefresh,
+}: CommandPaletteProps) {
+  const [query, setQuery] = useState('');
+  const [activeIdx, setActiveIdx] = useState(0);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (open) {
+      setQuery('');
+      setActiveIdx(0);
+      window.setTimeout(() => inputRef.current?.focus(), 10);
+    }
+  }, [open]);
+
+  const entries = useMemo<PaletteEntry[]>(() => {
+    const navEntries: PaletteEntry[] = NAV_ITEMS.map((item) => ({
+      id: `nav-${item.id}`,
+      label: `Go to ${item.label}`,
+      hint: item.subtitle,
+      badge: item.shortcut,
+      emoji: item.emoji,
+      kind: 'view',
+      run: () => {
+        onSelectView(item.id);
+        onClose();
+      },
+    }));
+    const actions: PaletteEntry[] = [
+      {
+        id: 'act-theme',
+        label: theme === 'dark' ? 'Switch to Alabaster Reef (light)' : 'Switch to Pelagic Twilight (dark)',
+        hint: 'Toggle Studio color theme',
+        kind: 'theme',
+        run: () => {
+          onToggleTheme();
+          onClose();
+        },
+      },
+      {
+        id: 'act-refresh',
+        label: 'Refresh live node status',
+        hint: 'Re-fetch status and arm topology from this node',
+        kind: 'refresh',
+        run: () => {
+          onRefresh();
+          onClose();
+        },
+      },
+      {
+        id: 'act-docs',
+        label: 'Open interactive documentation',
+        hint: 'Opens /docs/ in this node',
+        kind: 'docs',
+        run: () => {
+          onClose();
+          window.location.assign('/docs/');
+        },
+      },
+    ];
+    return [...navEntries, ...actions];
+  }, [onClose, onRefresh, onSelectView, onToggleTheme, theme]);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return entries;
+    return entries.filter(
+      (e) => e.label.toLowerCase().includes(q) || e.hint.toLowerCase().includes(q),
+    );
+  }, [entries, query]);
+
+  if (!open) return null;
+
+  const safeIdx = Math.min(activeIdx, Math.max(0, filtered.length - 1));
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-start justify-center bg-black/55 backdrop-blur-xs px-4 pt-[12vh]"
+      role="presentation"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Quick command palette"
+        className="octo-float octo-modal-enter w-full max-w-lg overflow-hidden"
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            onClose();
+          } else if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            setActiveIdx((i) => (filtered.length ? (i + 1) % filtered.length : 0));
+          } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            setActiveIdx((i) => (filtered.length ? (i - 1 + filtered.length) % filtered.length : 0));
+          } else if (e.key === 'Enter' && filtered[safeIdx]) {
+            e.preventDefault();
+            filtered[safeIdx].run();
+          }
+        }}
+      >
+        <div className="flex items-center gap-2.5 border-b border-[var(--border)] px-4 py-3">
+          <Search className="h-4 w-4 text-muted shrink-0" />
+          <input
+            ref={inputRef}
+            type="text"
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setActiveIdx(0);
+            }}
+            placeholder="Jump to a workspace or run an action…"
+            aria-label="Search commands"
+            className="w-full bg-transparent text-sm text-ink placeholder:text-muted focus:outline-none"
+          />
+          <kbd className="octo-kbd">Esc</kbd>
+        </div>
+        <div className="max-h-80 overflow-y-auto p-2">
+          {filtered.length === 0 ? (
+            <p className="px-3 py-6 text-center text-xs text-muted">
+              No matching workspaces or actions.
+            </p>
+          ) : (
+            filtered.map((entry, idx) => {
+              const selected = idx === safeIdx;
+              return (
+                <button
+                  key={entry.id}
+                  type="button"
+                  onMouseEnter={() => setActiveIdx(idx)}
+                  onClick={entry.run}
+                  className={`flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left transition-colors ${
+                    selected ? 'bg-[var(--teal-soft)] text-ink' : 'text-secondary hover:bg-[var(--bg-subtle)]'
+                  }`}
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[var(--bg-subtle)] text-sm">
+                      {entry.kind === 'theme' ? (
+                        theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />
+                      ) : entry.kind === 'refresh' ? (
+                        <RefreshCw className="h-4 w-4" />
+                      ) : entry.kind === 'docs' ? (
+                        <BookOpen className="h-4 w-4" />
+                      ) : (
+                        entry.emoji
+                      )}
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold text-ink truncate">{entry.label}</div>
+                      <div className="text-xs text-muted truncate">{entry.hint}</div>
+                    </div>
+                  </div>
+                  {entry.badge ? (
+                    <kbd className="octo-kbd shrink-0">{entry.badge}</kbd>
+                  ) : (
+                    <ArrowRight className="h-3.5 w-3.5 text-muted shrink-0" />
+                  )}
+                </button>
+              );
+            })
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

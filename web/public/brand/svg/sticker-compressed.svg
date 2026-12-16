@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80" role="img" aria-labelledby="sm-t">
+  <title id="sm-t">Payload Compressed</title>
+  <style>
+    .sm-l { animation: sm-in-l 2.2s ease-in-out infinite; }
+    .sm-r { animation: sm-in-r 2.2s ease-in-out infinite; }
+    @keyframes sm-in-l { 0%,100% { transform: translateX(0); } 50% { transform: translateX(4px); } }
+    @keyframes sm-in-r { 0%,100% { transform: translateX(0); } 50% { transform: translateX(-4px); } }
+    @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+  </style>
+  <rect x="6" y="6" width="68" height="68" rx="22" fill="#1B1333" stroke="#C084FC" stroke-opacity="0.5" stroke-width="2"/>
+  <g class="sm-l" fill="none" stroke="#5EEAD4" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M16 40 H28 M23 33 L30 40 L23 47"/>
+  </g>
+  <g class="sm-r" fill="none" stroke="#5EEAD4" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M64 40 H52 M57 33 L50 40 L57 47"/>
+  </g>
+  <polygon points="40,22 50,40 40,58 30,40" fill="#A855F7" stroke="#F3E8FF" stroke-width="2" stroke-linejoin="round"/>
+  <circle cx="40" cy="40" r="3.6" fill="#FFFFFF"/>
+</svg>

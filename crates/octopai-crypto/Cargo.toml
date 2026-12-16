@@ -1,0 +1,28 @@
+[package]
+name = "octopai-crypto"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Hybrid Ed25519 + FIPS 204 ML-DSA-65 cryptography, DID:key, BLAKE3 Merkle trees, Argon2id, AES-256-GCM, and capability tokens for OctopAI."
+
+[lints]
+workspace = true
+
+[dependencies]
+aes-gcm.workspace = true
+argon2.workspace = true
+base64.workspace = true
+blake3.workspace = true
+bs58.workspace = true
+ed25519-dalek.workspace = true
+fips204.workspace = true
+hex.workspace = true
+rand.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+subtle.workspace = true
+thiserror.workspace = true
+zeroize.workspace = true

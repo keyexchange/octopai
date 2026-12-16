@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="fav-title">
+  <title id="fav-title">OctopAI</title>
+  <style>
+    .bg { fill: #071322; }
+    .ring { stroke: #2DD4BF; stroke-opacity: 0.28; }
+    .pearl-core { fill: #E6FFFA; }
+    @media (prefers-color-scheme: light) {
+      .bg { fill: #F8F6F1; }
+      .ring { stroke: #0D9488; stroke-opacity: 0.26; }
+      .pearl-core { fill: #0D9488; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      * { animation: none !important; }
+    }
+  </style>
+  <defs>
+    <radialGradient id="fav-m" cx="42%" cy="28%" r="70%">
+      <stop offset="0%" stop-color="#FF9E7F"/>
+      <stop offset="50%" stop-color="#F06449"/>
+      <stop offset="100%" stop-color="#BA3E29"/>
+    </radialGradient>
+    <radialGradient id="fav-p" cx="38%" cy="34%" r="65%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="60%" stop-color="#99F6E4"/>
+      <stop offset="100%" stop-color="#0D9488"/>
+    </radialGradient>
+  </defs>
+  <rect class="bg" x="2" y="2" width="60" height="60" rx="16"/>
+  <rect class="ring" x="2.75" y="2.75" width="58.5" height="58.5" rx="15.25" fill="none" stroke-width="1.5"/>
+  <g fill="none" stroke="#E85A3F" stroke-width="4.4" stroke-linecap="round">
+    <path d="M23 34 C16 33, 13 27, 14 22"/>
+    <path d="M22 37 C14 38, 10 34, 9 30"/>
+    <path d="M24 40 C18 46, 13 47, 11 43"/>
+    <path d="M28 42 C26 49, 22 53, 19 51"/>
+    <path d="M41 34 C48 33, 51 27, 50 22"/>
+    <path d="M42 37 C50 38, 54 34, 55 30"/>
+    <path d="M40 40 C46 46, 51 47, 53 43"/>
+    <path d="M36 42 C38 49, 42 53, 45 51"/>
+  </g>
+  <path d="M32 9 C22 9, 17 17, 18 26 C18.5 31, 21 35, 22 39 C23.5 42, 27 44, 32 44 C37 44, 40.5 42, 42 39 C43 35, 45.5 31, 46 26 C47 17, 42 9, 32 9 Z" fill="url(#fav-m)"/>
+  <g fill="#7CF7E4">
+    <circle cx="25" cy="18" r="1.4"/>
+    <circle cx="28.5" cy="15.5" r="1"/>
+    <circle cx="39" cy="16" r="1.4"/>
+    <circle cx="41.5" cy="19.5" r="1"/>
+  </g>
+  <circle cx="26.2" cy="29" r="3.4" fill="#FFFFFF"/>
+  <circle cx="26.4" cy="29.1" r="2.3" fill="#0F172A"/>
+  <circle cx="25.5" cy="28.2" r="0.9" fill="#FFFFFF"/>
+  <circle cx="37.8" cy="29" r="3.4" fill="#FFFFFF"/>
+  <circle cx="37.6" cy="29.1" r="2.3" fill="#0F172A"/>
+  <circle cx="36.7" cy="28.2" r="0.9" fill="#FFFFFF"/>
+  <path d="M29.2 34.8 Q32 37.6 34.8 34.8" fill="none" stroke="#5E1D12" stroke-width="2" stroke-linecap="round"/>
+  <g fill="url(#fav-p)">
+    <circle cx="14" cy="21" r="3"/>
+    <circle cx="9" cy="30" r="2.9"/>
+    <circle cx="11.5" cy="43" r="2.9"/>
+    <circle cx="19.5" cy="50.5" r="3"/>
+    <circle cx="50" cy="21" r="3"/>
+    <circle cx="55" cy="30" r="2.9"/>
+    <circle cx="52.5" cy="43" r="2.9"/>
+    <circle cx="44.5" cy="50.5" r="3"/>
+  </g>
+</svg>

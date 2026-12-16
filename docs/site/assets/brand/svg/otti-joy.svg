@@ -1,0 +1,169 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-labelledby="oj-title">
+  <title id="oj-title">Otti — Delighted</title>
+  <style>
+    .oj-body { transform-box: fill-box; transform-origin: 50% 60%; animation: oj-breathe 4.2s ease-in-out infinite; }
+    .oj-eye { transform-box: fill-box; transform-origin: center; animation: oj-blink 5.6s ease-in-out infinite; }
+    .oj-stars { animation: oj-twinkle 3.4s ease-in-out infinite; }
+    .oj-glow { transform-box: fill-box; transform-origin: center; animation: oj-pulse 3.1s ease-in-out infinite; }
+    .oj-a1 { transform-origin: 47px 67px; animation: oj-sway 3.8s ease-in-out infinite; }
+    .oj-a2 { transform-origin: 45px 72px; animation: oj-sway 4.4s ease-in-out -0.6s infinite; }
+    .oj-a3 { transform-origin: 49px 77px; animation: oj-sway 4.1s ease-in-out -1.2s infinite; }
+    .oj-a4 { transform-origin: 56px 80px; animation: oj-sway 4.6s ease-in-out -1.8s infinite; }
+    .oj-a1r { transform-origin: 81px 67px; animation: oj-sway-r 3.8s ease-in-out -0.3s infinite; }
+    .oj-a2r { transform-origin: 83px 72px; animation: oj-sway-r 4.4s ease-in-out -0.9s infinite; }
+    .oj-a3r { transform-origin: 79px 77px; animation: oj-sway-r 4.1s ease-in-out -1.5s infinite; }
+    .oj-a4r { transform-origin: 72px 80px; animation: oj-sway-r 4.6s ease-in-out -2.1s infinite; }
+    @keyframes oj-breathe { 0%,100% { transform: translateY(0) scale(1,1); } 50% { transform: translateY(-2px) scale(1.018,0.988); } }
+    @keyframes oj-blink { 0%,92%,96%,100% { transform: scaleY(1); } 94% { transform: scaleY(0.12); } }
+    @keyframes oj-twinkle { 0%,100% { opacity: 0.72; } 50% { opacity: 1; } }
+    @keyframes oj-pulse { 0%,100% { opacity: 0.62; transform: scale(0.94); } 50% { opacity: 1; transform: scale(1.1); } }
+    @keyframes oj-sway { 0%,100% { transform: rotate(-2.4deg); } 50% { transform: rotate(2.6deg); } }
+    @keyframes oj-sway-r { 0%,100% { transform: rotate(2.4deg); } 50% { transform: rotate(-2.6deg); } }
+    .oj-spark { transform-box: fill-box; transform-origin: center; animation: oj-pop 2.1s ease-in-out infinite; }
+    @keyframes oj-pop { 0%,100% { opacity: 0.55; transform: scale(0.88); } 50% { opacity: 1; transform: scale(1.12); } }
+    @media (prefers-reduced-motion: reduce) {
+      * { animation: none !important; }
+    }
+  </style>
+  <defs>
+    <radialGradient id="oj-bg" cx="50%" cy="44%" r="60%">
+      <stop offset="0%" stop-color="#13314A"/>
+      <stop offset="62%" stop-color="#0A1A2C"/>
+      <stop offset="100%" stop-color="#07101E"/>
+    </radialGradient>
+    <radialGradient id="oj-mantle" cx="42%" cy="28%" r="68%">
+      <stop offset="0%" stop-color="#FFA586"/>
+      <stop offset="34%" stop-color="#F27254"/>
+      <stop offset="72%" stop-color="#E0543A"/>
+      <stop offset="100%" stop-color="#B33B27"/>
+    </radialGradient>
+    <linearGradient id="oj-arm-l" x1="100%" y1="20%" x2="0%" y2="85%">
+      <stop offset="0%" stop-color="#EE6A4D"/>
+      <stop offset="60%" stop-color="#DC5037"/>
+      <stop offset="100%" stop-color="#C4412B"/>
+    </linearGradient>
+    <linearGradient id="oj-arm-r" x1="0%" y1="20%" x2="100%" y2="85%">
+      <stop offset="0%" stop-color="#EE6A4D"/>
+      <stop offset="60%" stop-color="#DC5037"/>
+      <stop offset="100%" stop-color="#C4412B"/>
+    </linearGradient>
+    <radialGradient id="oj-pearl" cx="38%" cy="34%" r="65%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="48%" stop-color="#D7FFF7"/>
+      <stop offset="82%" stop-color="#5EEAD4"/>
+      <stop offset="100%" stop-color="#0D9488"/>
+    </radialGradient>
+    <radialGradient id="oj-halo" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#5EEAD4" stop-opacity="0.62"/>
+      <stop offset="55%" stop-color="#2DD4BF" stop-opacity="0.2"/>
+      <stop offset="100%" stop-color="#2DD4BF" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="oj-sheen" cx="36%" cy="22%" r="42%">
+      <stop offset="0%" stop-color="#FFD2BF" stop-opacity="0.58"/>
+      <stop offset="100%" stop-color="#FFD2BF" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="oj-blush" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FF9C8A" stop-opacity="0.65"/>
+      <stop offset="100%" stop-color="#FF9C8A" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="oj-amber" cx="40%" cy="35%" r="65%">
+      <stop offset="0%" stop-color="#FFFBEB"/>
+      <stop offset="50%" stop-color="#FDE68A"/>
+      <stop offset="100%" stop-color="#F59E0B"/>
+    </radialGradient>
+    <radialGradient id="oj-amber-halo" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FBBF24" stop-opacity="0.62"/>
+      <stop offset="100%" stop-color="#F59E0B" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <circle cx="64" cy="64" r="60" fill="url(#oj-bg)"/>
+  <circle cx="64" cy="64" r="59" fill="none" stroke="#34D399" stroke-opacity="0.32" stroke-width="1.6"/>
+  <g class="oj-body">
+    <g class="oj-a1">
+      <path d="M47 66 C34 60, 27 47, 30 37 C31 32, 24 31, 23 36" fill="none" stroke="url(#oj-arm-l)" stroke-width="7.6" stroke-linecap="round"/>
+      <path d="M47 66 C34 60, 27 47, 30 37 C31 32, 24 31, 23 36" fill="none" stroke="#F9B49E" stroke-width="1.7" stroke-linecap="round" stroke-dasharray="1 5.5" opacity="0.58" transform="translate(0 1.3)"/>
+      <circle class="oj-glow" cx="27" cy="31" r="11.0" fill="url(#oj-halo)"/>
+      <circle cx="27" cy="31" r="5.8" fill="url(#oj-pearl)"/>
+      <circle cx="25.4" cy="29.4" r="1.5" fill="#FFFFFF" opacity="0.92"/>
+    </g>
+    <g class="oj-a1r"><g transform="translate(128 0) scale(-1 1)">
+      <path d="M47 66 C34 60, 27 47, 30 37 C31 32, 24 31, 23 36" fill="none" stroke="url(#oj-arm-l)" stroke-width="7.6" stroke-linecap="round"/>
+      <path d="M47 66 C34 60, 27 47, 30 37 C31 32, 24 31, 23 36" fill="none" stroke="#F9B49E" stroke-width="1.7" stroke-linecap="round" stroke-dasharray="1 5.5" opacity="0.58" transform="translate(0 1.3)"/>
+      <circle class="oj-glow" cx="27" cy="31" r="11.0" fill="url(#oj-halo)"/>
+      <circle cx="27" cy="31" r="5.8" fill="url(#oj-pearl)"/>
+      <circle cx="25.4" cy="29.4" r="1.5" fill="#FFFFFF" opacity="0.92"/>
+    </g></g>
+    <g class="oj-a2">
+      <path d="M44 71 C27 69, 17 58, 17 49 C17 44, 10 46, 12 52" fill="none" stroke="url(#oj-arm-l)" stroke-width="8.2" stroke-linecap="round"/>
+      <path d="M44 71 C27 69, 17 58, 17 49 C17 44, 10 46, 12 52" fill="none" stroke="#F9B49E" stroke-width="1.9" stroke-linecap="round" stroke-dasharray="1 5.5" opacity="0.58" transform="translate(0 1.3)"/>
+      <circle class="oj-glow" cx="16" cy="49" r="10.6" fill="url(#oj-halo)"/>
+      <circle cx="16" cy="49" r="5.6" fill="url(#oj-pearl)"/>
+      <circle cx="14.4" cy="47.4" r="1.5" fill="#FFFFFF" opacity="0.92"/>
+    </g>
+    <g class="oj-a2r"><g transform="translate(128 0) scale(-1 1)">
+      <path d="M44 71 C27 69, 17 58, 17 49 C17 44, 10 46, 12 52" fill="none" stroke="url(#oj-arm-l)" stroke-width="8.2" stroke-linecap="round"/>
+      <path d="M44 71 C27 69, 17 58, 17 49 C17 44, 10 46, 12 52" fill="none" stroke="#F9B49E" stroke-width="1.9" stroke-linecap="round" stroke-dasharray="1 5.5" opacity="0.58" transform="translate(0 1.3)"/>
+      <circle class="oj-glow" cx="16" cy="49" r="10.6" fill="url(#oj-halo)"/>
+      <circle cx="16" cy="49" r="5.6" fill="url(#oj-pearl)"/>
+      <circle cx="14.4" cy="47.4" r="1.5" fill="#FFFFFF" opacity="0.92"/>
+    </g></g>
+    <g class="oj-a3">
+      <path d="M49 76 C35 83, 22 83, 19 76 C17 72, 23 69, 26 73" fill="none" stroke="url(#oj-arm-l)" stroke-width="8.6" stroke-linecap="round"/>
+      <path d="M49 76 C35 83, 22 83, 19 76 C17 72, 23 69, 26 73" fill="none" stroke="#F9B49E" stroke-width="2.0" stroke-linecap="round" stroke-dasharray="1 5.5" opacity="0.58" transform="translate(0 1.3)"/>
+      <circle class="oj-glow" cx="25" cy="73" r="10.3" fill="url(#oj-halo)"/>
+      <circle cx="25" cy="73" r="5.4" fill="url(#oj-pearl)"/>
+      <circle cx="23.5" cy="71.5" r="1.4" fill="#FFFFFF" opacity="0.92"/>
+    </g>
+    <g class="oj-a3r"><g transform="translate(128 0) scale(-1 1)">
+      <path d="M49 76 C35 83, 22 83, 19 76 C17 72, 23 69, 26 73" fill="none" stroke="url(#oj-arm-l)" stroke-width="8.6" stroke-linecap="round"/>
+      <path d="M49 76 C35 83, 22 83, 19 76 C17 72, 23 69, 26 73" fill="none" stroke="#F9B49E" stroke-width="2.0" stroke-linecap="round" stroke-dasharray="1 5.5" opacity="0.58" transform="translate(0 1.3)"/>
+      <circle class="oj-glow" cx="25" cy="73" r="10.3" fill="url(#oj-halo)"/>
+      <circle cx="25" cy="73" r="5.4" fill="url(#oj-pearl)"/>
+      <circle cx="23.5" cy="71.5" r="1.4" fill="#FFFFFF" opacity="0.92"/>
+    </g></g>
+    <g class="oj-a4">
+      <path d="M56 79 C50 93, 40 100, 35 95 C32 92, 36 86, 40 89" fill="none" stroke="url(#oj-arm-l)" stroke-width="9.2" stroke-linecap="round"/>
+      <path d="M56 79 C50 93, 40 100, 35 95 C32 92, 36 86, 40 89" fill="none" stroke="#F9B49E" stroke-width="2.1" stroke-linecap="round" stroke-dasharray="1 5.5" opacity="0.58" transform="translate(0 1.3)"/>
+      <circle class="oj-glow" cx="40" cy="88" r="10.6" fill="url(#oj-halo)"/>
+      <circle cx="40" cy="88" r="5.6" fill="url(#oj-pearl)"/>
+      <circle cx="38.4" cy="86.4" r="1.5" fill="#FFFFFF" opacity="0.92"/>
+    </g>
+    <g class="oj-a4r"><g transform="translate(128 0) scale(-1 1)">
+      <path d="M56 79 C50 93, 40 100, 35 95 C32 92, 36 86, 40 89" fill="none" stroke="url(#oj-arm-l)" stroke-width="9.2" stroke-linecap="round"/>
+      <path d="M56 79 C50 93, 40 100, 35 95 C32 92, 36 86, 40 89" fill="none" stroke="#F9B49E" stroke-width="2.1" stroke-linecap="round" stroke-dasharray="1 5.5" opacity="0.58" transform="translate(0 1.3)"/>
+      <circle class="oj-glow" cx="40" cy="88" r="10.6" fill="url(#oj-halo)"/>
+      <circle cx="40" cy="88" r="5.6" fill="url(#oj-pearl)"/>
+      <circle cx="38.4" cy="86.4" r="1.5" fill="#FFFFFF" opacity="0.92"/>
+    </g></g>
+    <path d="M64 19 C46 19, 36 33, 37 49 C38 58, 43 65, 45 73 C47 79, 54 83, 64 83 C74 83, 81 79, 83 73 C85 65, 90 58, 91 49 C92 33, 82 19, 64 19 Z" fill="url(#oj-mantle)"/>
+    <ellipse cx="56" cy="36" rx="18" ry="13" fill="url(#oj-sheen)"/>
+    <ellipse cx="47" cy="64" rx="5.2" ry="3.2" fill="url(#oj-blush)"/>
+    <ellipse cx="81" cy="64" rx="5.2" ry="3.2" fill="url(#oj-blush)"/>
+    <g class="oj-stars" stroke="#7CF7E4" stroke-width="0.95" stroke-linecap="round" fill="#7CF7E4">
+      <line x1="48" y1="36" x2="54" y2="30" opacity="0.65"/>
+      <line x1="54" y1="30" x2="60" y2="35" opacity="0.65"/>
+      <line x1="48" y1="36" x2="43" y2="41" opacity="0.55"/>
+      <circle cx="48" cy="36" r="1.9"/>
+      <circle cx="54" cy="30" r="1.4"/>
+      <circle cx="60" cy="35" r="1.25"/>
+      <circle cx="43" cy="41" r="1.35"/>
+      <circle cx="46" cy="29" r="0.85" stroke="none" opacity="0.75"/>
+      <line x1="71" y1="31" x2="78" y2="30" opacity="0.65"/>
+      <line x1="78" y1="30" x2="83" y2="37" opacity="0.65"/>
+      <line x1="83" y1="37" x2="79" y2="42" opacity="0.55"/>
+      <circle cx="71" cy="31" r="1.35"/>
+      <circle cx="78" cy="30" r="1.9"/>
+      <circle cx="83" cy="37" r="1.45"/>
+      <circle cx="79" cy="42" r="1.3"/>
+      <circle cx="85" cy="45" r="0.85" stroke="none" opacity="0.7"/>
+    </g>
+    <path d="M46.5 57.5 Q52.5 50.5 58.5 57.5" fill="none" stroke="#1A1824" stroke-width="3.2" stroke-linecap="round"/>
+    <path d="M69.5 57.5 Q75.5 50.5 81.5 57.5" fill="none" stroke="#1A1824" stroke-width="3.2" stroke-linecap="round"/>
+    <path d="M57 65 Q64 74 71 65 Z" fill="#5E1D12"/>
+    <path d="M60.2 68.5 Q64 72 67.8 68.5" fill="#FF9B85"/>
+  </g>
+  <g class="oj-spark" fill="#FDE68A">
+    <path d="M22 22 L24 27 L29 29 L24 31 L22 36 L20 31 L15 29 L20 27 Z"/>
+    <path d="M104 18 L105.6 22 L109.6 23.6 L105.6 25.2 L104 29.2 L102.4 25.2 L98.4 23.6 L102.4 22 Z" fill="#5EEAD4"/>
+  </g>
+</svg>

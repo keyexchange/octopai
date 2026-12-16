@@ -1,0 +1,238 @@
+// OctopAI v1.0.0 — Reusable UI primitives with strict runtime polarity & honest empty states
+// Author: Prof Ash (ash@keyexchange.com) — Apache-2.0
+
+import { useState, type ReactNode } from 'react';
+import { AlertTriangle, Check, Copy, RefreshCw } from 'lucide-react';
+import {
+  copyToClipboard,
+  evaluatePassword,
+  metricToneClass,
+  ottiMoodSrc,
+  stickerSrc,
+  toneClass,
+  type Tone,
+} from '../lib/format';
+import type { OttiMood, StickerName } from '../lib/types';
+
+interface KpiCardProps {
+  label: string;
+  metricKey: string;
+  display: string;
+  detail?: string;
+  tone?: 'good' | 'warn' | 'bad' | 'neutral';
+  bindColor?: 'pass_rate' | 'delta' | 'lower_is_better';
+  icon?: ReactNode;
+}
+
+export function KpiCard({
+  label,
+  metricKey,
+  display,
+  detail,
+  tone = 'neutral',
+  bindColor,
+  icon,
+}: KpiCardProps) {
+  return (
+    <div className="octo-card p-4 flex flex-col justify-between gap-2">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-semibold text-muted">{label}</span>
+        {icon ? <span className="text-muted">{icon}</span> : null}
+      </div>
+      <div
+        data-metric={metricKey}
+        data-bind-color={bindColor}
+        className={`font-display text-2xl font-bold tabular leading-tight ${metricToneClass(tone)}`}
+      >
+        {display}
+      </div>
+      {detail ? <p className="text-xs text-muted leading-snug">{detail}</p> : null}
+    </div>
+  );
+}
+
+interface StatusPillProps {
+  tone?: Tone;
+  children: ReactNode;
+  className?: string;
+}
+
+export function StatusPill({ tone = 'neutral', children, className = '' }: StatusPillProps) {
+  return <span className={`octo-pill ${toneClass(tone)} ${className}`}>{children}</span>;
+}
+
+interface EmptyStateProps {
+  title: string;
+  description: string;
+  sticker?: StickerName;
+  mood?: OttiMood;
+  action?: ReactNode;
+  compact?: boolean;
+}
+
+export function EmptyState({
+  title,
+  description,
+  sticker,
+  mood = 'cozy',
+  action,
+  compact = false,
+}: EmptyStateProps) {
+  const src = sticker ? stickerSrc(sticker) : ottiMoodSrc(mood);
+  return (
+    <div
+      className={`octo-inset flex flex-col items-center justify-center text-center ${
+        compact ? 'px-4 py-6' : 'px-6 py-10'
+      }`}
+    >
+      <img
+        src={src}
+        alt=""
+        width={compact ? 48 : 64}
+        height={compact ? 48 : 64}
+        className={`${compact ? 'h-12 w-12' : 'h-16 w-16'} mb-3 rounded-2xl`}
+      />
+      <h3 className="text-sm font-bold text-ink">{title}</h3>
+      <p className="mt-1 max-w-md text-xs text-muted leading-relaxed">{description}</p>
+      {action ? <div className="mt-4 flex flex-wrap justify-center gap-2">{action}</div> : null}
+    </div>
+  );
+}
+
+interface ErrorBannerProps {
+  message: string;
+  onRetry?: () => void;
+  title?: string;
+}
+
+export function ErrorBanner({ message, onRetry, title = 'Request failed' }: ErrorBannerProps) {
+  return (
+    <div
+      role="alert"
+      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[color-mix(in_srgb,var(--rose)_38%,transparent)] bg-[var(--rose-soft)] px-4 py-3 text-xs"
+    >
+      <div className="flex items-start gap-2.5 min-w-0">
+        <AlertTriangle className="h-4 w-4 shrink-0 text-[var(--rose)] mt-0.5" />
+        <div className="min-w-0">
+          <span className="font-semibold text-ink">{title}: </span>
+          <span className="text-secondary break-words">{message}</span>
+        </div>
+      </div>
+      {onRetry ? (
+        <button type="button" onClick={onRetry} className="octo-btn octo-btn-sm">
+          <RefreshCw className="h-3.5 w-3.5" />
+          Retry
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+export function LoadingBlock({ label = 'Loading live data…' }: { label?: string }) {
+  return (
+    <div className="octo-card flex items-center justify-center gap-3 p-8 text-sm text-muted">
+      <img src="/brand/svg/otti-thinking.svg" alt="" width={36} height={36} className="h-9 w-9" />
+      <span>{label}</span>
+    </div>
+  );
+}
+
+export function CopyButton({
+  text,
+  label = 'Copy',
+  className = '',
+}: {
+  text: string;
+  label?: string;
+  className?: string;
+}) {
+  const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle');
+
+  const handleCopy = async () => {
+    const ok = await copyToClipboard(text);
+    setState(ok ? 'copied' : 'failed');
+    window.setTimeout(() => setState('idle'), 1800);
+  };
+
+  return (
+    <button
+      type="button"
+      onClick={handleCopy}
+      className={`octo-btn octo-btn-sm ${className}`}
+      aria-label={label}
+    >
+      {state === 'copied' ? (
+        <>
+          <Check className="h-3.5 w-3.5 text-[var(--kelp)]" />
+          Copied
+        </>
+      ) : state === 'failed' ? (
+        <>
+          <Copy className="h-3.5 w-3.5" />
+          Unavailable
+        </>
+      ) : (
+        <>
+          <Copy className="h-3.5 w-3.5" />
+          {label}
+        </>
+      )}
+    </button>
+  );
+}
+
+export function PasswordMeter({ password }: { password: string }) {
+  const info = evaluatePassword(password);
+  const barColor =
+    info.tone === 'good'
+      ? 'var(--kelp)'
+      : info.tone === 'warn'
+        ? 'var(--amber)'
+        : info.tone === 'bad'
+          ? 'var(--rose)'
+          : 'var(--border-strong)';
+
+  return (
+    <div className="mt-2 space-y-1.5" aria-live="polite">
+      <div className="grid grid-cols-4 gap-1.5">
+        {[1, 2, 3, 4].map((seg) => (
+          <div
+            key={seg}
+            className="h-1.5 rounded-full bg-[var(--bg-subtle)] overflow-hidden"
+          >
+            <div
+              className="h-full rounded-full transition-all duration-200"
+              style={{
+                width: info.score >= seg ? '100%' : '0%',
+                backgroundColor: barColor,
+              }}
+            />
+          </div>
+        ))}
+      </div>
+      <div className="flex items-center justify-between gap-2 text-[11px]">
+        <span className="text-muted">{info.hint}</span>
+        {password.length > 0 ? (
+          <span className={`font-semibold ${metricToneClass(info.tone)}`}>{info.label}</span>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+export function JsonBlock({
+  data,
+  maxHeightClass = 'max-h-72',
+}: {
+  data: unknown;
+  maxHeightClass?: string;
+}) {
+  const formatted = typeof data === 'string' ? data : JSON.stringify(data, null, 2);
+  return (
+    <pre
+      className={`octo-inset ${maxHeightClass} overflow-auto p-3 text-xs font-mono text-secondary leading-relaxed whitespace-pre-wrap break-words`}
+    >
+      {formatted}
+    </pre>
+  );
+}

@@ -1,0 +1,31 @@
+[Unit]
+Description=OctopAI Distributed Cognitive Fabric Node
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=octopai
+Group=octopai
+EnvironmentFile=-/etc/octopai/octopai.env
+ExecStart=/usr/local/bin/octopai-node --config /etc/octopai/production.toml
+Restart=on-failure
+RestartSec=3
+WorkingDirectory=/var/lib/octopai
+
+# Hardening
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/octopai
+CapabilityBoundingSet=
+AmbientCapabilities=
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" role="img" aria-labelledby="as-t">
+  <title id="as-t">Saffron — Clearing and Pricing</title>
+  <style>
+    .as-bob { transform-box: fill-box; transform-origin: center; animation: as-f 3.6s ease-in-out infinite; }
+    .as-prop { transform-box: fill-box; transform-origin: center; animation: as-p 2.9s ease-in-out infinite; }
+    .as-eye { transform-box: fill-box; transform-origin: center; animation: as-b 5.2s ease-in-out infinite; }
+    @keyframes as-f { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
+    @keyframes as-p { 0%,100% { transform: translateY(0) scale(0.98); } 50% { transform: translateY(-2.4px) scale(1.04); } }
+    @keyframes as-b { 0%,92%,96%,100% { transform: scaleY(1); } 94% { transform: scaleY(0.14); } }
+    @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+  </style>
+  <defs>
+    <radialGradient id="as-bg" cx="50%" cy="42%" r="62%">
+      <stop offset="0%" stop-color="#F59E0B" stop-opacity="0.28"/>
+      <stop offset="68%" stop-color="#0B192C"/>
+      <stop offset="100%" stop-color="#07101E"/>
+    </radialGradient>
+    <radialGradient id="as-m" cx="40%" cy="28%" r="70%">
+      <stop offset="0%" stop-color="#FDE68A"/>
+      <stop offset="52%" stop-color="#F59E0B"/>
+      <stop offset="100%" stop-color="#B45309"/>
+    </radialGradient>
+  </defs>
+  <circle cx="48" cy="48" r="45" fill="url(#as-bg)"/>
+  <circle cx="48" cy="48" r="44" fill="none" stroke="#F59E0B" stroke-opacity="0.52" stroke-width="1.8"/>
+  <g class="as-bob">
+    <g fill="none" stroke="#F59E0B" stroke-width="6.2" stroke-linecap="round">
+      <path d="M33 60 C23 61, 18 55, 19 49"/>
+      <path d="M36 65 C29 73, 22 75, 19 70"/>
+      <path d="M42 67 C40 76, 36 80, 32 78"/>
+      <path d="M54 67 C56 76, 60 80, 64 78"/>
+      <path d="M60 65 C67 73, 74 75, 77 70"/>
+      <path d="M63 60 C72 59, 75 52, 73 46"/>
+    </g>
+    <g fill="#FEF3C7">
+      <circle cx="19" cy="49" r="2.7"/>
+      <circle cx="19" cy="70" r="2.5"/>
+      <circle cx="32" cy="78" r="2.5"/>
+      <circle cx="64" cy="78" r="2.5"/>
+      <circle cx="77" cy="70" r="2.5"/>
+      <circle cx="73" cy="46" r="2.7"/>
+    </g>
+    <path d="M48 25 C34 25, 27 36, 28 48 C29 56, 33 63, 37 66 C41 69, 55 69, 59 66 C63 63, 67 56, 68 48 C69 36, 62 25, 48 25 Z" fill="url(#as-m)"/>
+    <ellipse cx="41" cy="36" rx="10" ry="6" fill="#FFFFFF" opacity="0.22"/>
+    <circle cx="39" cy="36" r="1.4" fill="#FEF3C7"/>
+    <circle cx="44" cy="33" r="1.1" fill="#FEF3C7"/>
+    <circle cx="55" cy="35" r="1.3" fill="#FEF3C7"/>
+    <g class="as-eye">
+      <circle cx="40.5" cy="50" r="4.8" fill="#FFFFFF"/>
+      <circle cx="41" cy="50.2" r="3.3" fill="#0F172A"/>
+      <circle cx="39.8" cy="48.9" r="1.2" fill="#FFFFFF"/>
+    </g>
+    <g class="as-eye">
+      <circle cx="55.5" cy="50" r="4.8" fill="#FFFFFF"/>
+      <circle cx="55" cy="50.2" r="3.3" fill="#0F172A"/>
+      <circle cx="53.8" cy="48.9" r="1.2" fill="#FFFFFF"/>
+    </g>
+    <path d="M44 57.5 Q48 61.2 52 57.5" fill="none" stroke="#1E1B24" stroke-opacity="0.72" stroke-width="2.1" stroke-linecap="round"/>
+  </g>
+  <g class="as-prop">
+      <circle cx="72" cy="24" r="10.2" fill="#FBBF24" stroke="#FEF3C7" stroke-width="1.6"/>
+      <circle cx="72" cy="24" r="7.2" fill="none" stroke="#92400E" stroke-width="1.2" opacity="0.6"/>
+      <path d="M69 20.5 V27.5 M75 20.5 L70.2 24 L75 27.5" fill="none" stroke="#78350F" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <line x1="16" y1="24" x2="29" y2="24" stroke="#FDE68A" stroke-width="1.8" stroke-linecap="round"/>
+      <path d="M16 24 L13.5 30 H18.5 Z M29 24 L26.5 30 H31.5 Z" fill="#FBBF24" opacity="0.88"/>
+    </g>
+</svg>

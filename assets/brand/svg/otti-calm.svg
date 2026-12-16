@@ -1,0 +1,173 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-labelledby="oc-title">
+  <title id="oc-title">Otti — Calm and Ready</title>
+  <style>
+    .oc-body { transform-box: fill-box; transform-origin: 50% 60%; animation: oc-breathe 4.2s ease-in-out infinite; }
+    .oc-eye { transform-box: fill-box; transform-origin: center; animation: oc-blink 5.6s ease-in-out infinite; }
+    .oc-stars { animation: oc-twinkle 3.4s ease-in-out infinite; }
+    .oc-glow { transform-box: fill-box; transform-origin: center; animation: oc-pulse 3.1s ease-in-out infinite; }
+    .oc-a1 { transform-origin: 47px 67px; animation: oc-sway 3.8s ease-in-out infinite; }
+    .oc-a2 { transform-origin: 45px 72px; animation: oc-sway 4.4s ease-in-out -0.6s infinite; }
+    .oc-a3 { transform-origin: 49px 77px; animation: oc-sway 4.1s ease-in-out -1.2s infinite; }
+    .oc-a4 { transform-origin: 56px 80px; animation: oc-sway 4.6s ease-in-out -1.8s infinite; }
+    .oc-a1r { transform-origin: 81px 67px; animation: oc-sway-r 3.8s ease-in-out -0.3s infinite; }
+    .oc-a2r { transform-origin: 83px 72px; animation: oc-sway-r 4.4s ease-in-out -0.9s infinite; }
+    .oc-a3r { transform-origin: 79px 77px; animation: oc-sway-r 4.1s ease-in-out -1.5s infinite; }
+    .oc-a4r { transform-origin: 72px 80px; animation: oc-sway-r 4.6s ease-in-out -2.1s infinite; }
+    @keyframes oc-breathe { 0%,100% { transform: translateY(0) scale(1,1); } 50% { transform: translateY(-2px) scale(1.018,0.988); } }
+    @keyframes oc-blink { 0%,92%,96%,100% { transform: scaleY(1); } 94% { transform: scaleY(0.12); } }
+    @keyframes oc-twinkle { 0%,100% { opacity: 0.72; } 50% { opacity: 1; } }
+    @keyframes oc-pulse { 0%,100% { opacity: 0.62; transform: scale(0.94); } 50% { opacity: 1; transform: scale(1.1); } }
+    @keyframes oc-sway { 0%,100% { transform: rotate(-2.4deg); } 50% { transform: rotate(2.6deg); } }
+    @keyframes oc-sway-r { 0%,100% { transform: rotate(2.4deg); } 50% { transform: rotate(-2.6deg); } }
+    @media (prefers-reduced-motion: reduce) {
+      * { animation: none !important; }
+    }
+  </style>
+  <defs>
+    <radialGradient id="oc-bg" cx="50%" cy="44%" r="60%">
+      <stop offset="0%" stop-color="#13314A"/>
+      <stop offset="62%" stop-color="#0A1A2C"/>
+      <stop offset="100%" stop-color="#07101E"/>
+    </radialGradient>
+    <radialGradient id="oc-mantle" cx="42%" cy="28%" r="68%">
+      <stop offset="0%" stop-color="#FFA586"/>
+      <stop offset="34%" stop-color="#F27254"/>
+      <stop offset="72%" stop-color="#E0543A"/>
+      <stop offset="100%" stop-color="#B33B27"/>
+    </radialGradient>
+    <linearGradient id="oc-arm-l" x1="100%" y1="20%" x2="0%" y2="85%">
+      <stop offset="0%" stop-color="#EE6A4D"/>
+      <stop offset="60%" stop-color="#DC5037"/>
+      <stop offset="100%" stop-color="#C4412B"/>
+    </linearGradient>
+    <linearGradient id="oc-arm-r" x1="0%" y1="20%" x2="100%" y2="85%">
+      <stop offset="0%" stop-color="#EE6A4D"/>
+      <stop offset="60%" stop-color="#DC5037"/>
+      <stop offset="100%" stop-color="#C4412B"/>
+    </linearGradient>
+    <radialGradient id="oc-pearl" cx="38%" cy="34%" r="65%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="48%" stop-color="#D7FFF7"/>
+      <stop offset="82%" stop-color="#5EEAD4"/>
+      <stop offset="100%" stop-color="#0D9488"/>
+    </radialGradient>
+    <radialGradient id="oc-halo" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#5EEAD4" stop-opacity="0.62"/>
+      <stop offset="55%" stop-color="#2DD4BF" stop-opacity="0.2"/>
+      <stop offset="100%" stop-color="#2DD4BF" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="oc-sheen" cx="36%" cy="22%" r="42%">
+      <stop offset="0%" stop-color="#FFD2BF" stop-opacity="0.58"/>
+      <stop offset="100%" stop-color="#FFD2BF" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="oc-blush" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FF9C8A" stop-opacity="0.65"/>
+      <stop offset="100%" stop-color="#FF9C8A" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="oc-amber" cx="40%" cy="35%" r="65%">
+      <stop offset="0%" stop-color="#FFFBEB"/>
+      <stop offset="50%" stop-color="#FDE68A"/>
+      <stop offset="100%" stop-color="#F59E0B"/>
+    </radialGradient>
+    <radialGradient id="oc-amber-halo" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FBBF24" stop-opacity="0.62"/>
+      <stop offset="100%" stop-color="#F59E0B" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <circle cx="64" cy="64" r="60" fill="url(#oc-bg)"/>
+  <circle cx="64" cy="64" r="59" fill="none" stroke="#2DD4BF" stroke-opacity="0.32" stroke-width="1.6"/>
+  <g class="oc-body">
+    <g class="oc-a1">
+      <path d="M47 67 C35 66, 30 57, 31 48 C32 43, 26 42, 25 47" fill="none" stroke="url(#oc-arm-l)" stroke-width="7.6" stroke-linecap="round"/>
+      <path d="M47 67 C35 66, 30 57, 31 48 C32 43, 26 42, 25 47" fill="none" stroke="#F9B49E" stroke-width="1.7" stroke-linecap="round" stroke-dasharray="1 5.5" opacity="0.58" transform="translate(0 1.3)"/>
+      <circle class="oc-glow" cx="29" cy="43" r="10.6" fill="url(#oc-halo)"/>
+      <circle cx="29" cy="43" r="5.6" fill="url(#oc-pearl)"/>
+      <circle cx="27.4" cy="41.4" r="1.5" fill="#FFFFFF" opacity="0.92"/>
+    </g>
+    <g class="oc-a1r"><g transform="translate(128 0) scale(-1 1)">
+      <path d="M47 67 C35 66, 30 57, 31 48 C32 43, 26 42, 25 47" fill="none" stroke="url(#oc-arm-l)" stroke-width="7.6" stroke-linecap="round"/>
+      <path d="M47 67 C35 66, 30 57, 31 48 C32 43, 26 42, 25 47" fill="none" stroke="#F9B49E" stroke-width="1.7" stroke-linecap="round" stroke-dasharray="1 5.5" opacity="0.58" transform="translate(0 1.3)"/>
+      <circle class="oc-glow" cx="29" cy="43" r="10.6" fill="url(#oc-halo)"/>
+      <circle cx="29" cy="43" r="5.6" fill="url(#oc-pearl)"/>
+      <circle cx="27.4" cy="41.4" r="1.5" fill="#FFFFFF" opacity="0.92"/>
+    </g></g>
+    <g class="oc-a2">
+      <path d="M45 72 C29 74, 21 66, 19 59 C17 54, 11 57, 13 63" fill="none" stroke="url(#oc-arm-l)" stroke-width="8.2" stroke-linecap="round"/>
+      <path d="M45 72 C29 74, 21 66, 19 59 C17 54, 11 57, 13 63" fill="none" stroke="#F9B49E" stroke-width="1.9" stroke-linecap="round" stroke-dasharray="1 5.5" opacity="0.58" transform="translate(0 1.3)"/>
+      <circle class="oc-glow" cx="18" cy="60" r="10.4" fill="url(#oc-halo)"/>
+      <circle cx="18" cy="60" r="5.5" fill="url(#oc-pearl)"/>
+      <circle cx="16.5" cy="58.5" r="1.4" fill="#FFFFFF" opacity="0.92"/>
+    </g>
+    <g class="oc-a2r"><g transform="translate(128 0) scale(-1 1)">
+      <path d="M45 72 C29 74, 21 66, 19 59 C17 54, 11 57, 13 63" fill="none" stroke="url(#oc-arm-l)" stroke-width="8.2" stroke-linecap="round"/>
+      <path d="M45 72 C29 74, 21 66, 19 59 C17 54, 11 57, 13 63" fill="none" stroke="#F9B49E" stroke-width="1.9" stroke-linecap="round" stroke-dasharray="1 5.5" opacity="0.58" transform="translate(0 1.3)"/>
+      <circle class="oc-glow" cx="18" cy="60" r="10.4" fill="url(#oc-halo)"/>
+      <circle cx="18" cy="60" r="5.5" fill="url(#oc-pearl)"/>
+      <circle cx="16.5" cy="58.5" r="1.4" fill="#FFFFFF" opacity="0.92"/>
+    </g></g>
+    <g class="oc-a3">
+      <path d="M49 77 C37 88, 25 91, 20 84 C17 80, 22 76, 26 79" fill="none" stroke="url(#oc-arm-l)" stroke-width="8.6" stroke-linecap="round"/>
+      <path d="M49 77 C37 88, 25 91, 20 84 C17 80, 22 76, 26 79" fill="none" stroke="#F9B49E" stroke-width="2.0" stroke-linecap="round" stroke-dasharray="1 5.5" opacity="0.58" transform="translate(0 1.3)"/>
+      <circle class="oc-glow" cx="25" cy="80" r="10.3" fill="url(#oc-halo)"/>
+      <circle cx="25" cy="80" r="5.4" fill="url(#oc-pearl)"/>
+      <circle cx="23.5" cy="78.5" r="1.4" fill="#FFFFFF" opacity="0.92"/>
+    </g>
+    <g class="oc-a3r"><g transform="translate(128 0) scale(-1 1)">
+      <path d="M49 77 C37 88, 25 91, 20 84 C17 80, 22 76, 26 79" fill="none" stroke="url(#oc-arm-l)" stroke-width="8.6" stroke-linecap="round"/>
+      <path d="M49 77 C37 88, 25 91, 20 84 C17 80, 22 76, 26 79" fill="none" stroke="#F9B49E" stroke-width="2.0" stroke-linecap="round" stroke-dasharray="1 5.5" opacity="0.58" transform="translate(0 1.3)"/>
+      <circle class="oc-glow" cx="25" cy="80" r="10.3" fill="url(#oc-halo)"/>
+      <circle cx="25" cy="80" r="5.4" fill="url(#oc-pearl)"/>
+      <circle cx="23.5" cy="78.5" r="1.4" fill="#FFFFFF" opacity="0.92"/>
+    </g></g>
+    <g class="oc-a4">
+      <path d="M56 80 C52 95, 43 105, 36 101 C32 98, 35 92, 40 93" fill="none" stroke="url(#oc-arm-l)" stroke-width="9.2" stroke-linecap="round"/>
+      <path d="M56 80 C52 95, 43 105, 36 101 C32 98, 35 92, 40 93" fill="none" stroke="#F9B49E" stroke-width="2.1" stroke-linecap="round" stroke-dasharray="1 5.5" opacity="0.58" transform="translate(0 1.3)"/>
+      <circle class="oc-glow" cx="40" cy="92" r="10.6" fill="url(#oc-halo)"/>
+      <circle cx="40" cy="92" r="5.6" fill="url(#oc-pearl)"/>
+      <circle cx="38.4" cy="90.4" r="1.5" fill="#FFFFFF" opacity="0.92"/>
+    </g>
+    <g class="oc-a4r"><g transform="translate(128 0) scale(-1 1)">
+      <path d="M56 80 C52 95, 43 105, 36 101 C32 98, 35 92, 40 93" fill="none" stroke="url(#oc-arm-l)" stroke-width="9.2" stroke-linecap="round"/>
+      <path d="M56 80 C52 95, 43 105, 36 101 C32 98, 35 92, 40 93" fill="none" stroke="#F9B49E" stroke-width="2.1" stroke-linecap="round" stroke-dasharray="1 5.5" opacity="0.58" transform="translate(0 1.3)"/>
+      <circle class="oc-glow" cx="40" cy="92" r="10.6" fill="url(#oc-halo)"/>
+      <circle cx="40" cy="92" r="5.6" fill="url(#oc-pearl)"/>
+      <circle cx="38.4" cy="90.4" r="1.5" fill="#FFFFFF" opacity="0.92"/>
+    </g></g>
+    <path d="M64 19 C46 19, 36 33, 37 49 C38 58, 43 65, 45 73 C47 79, 54 83, 64 83 C74 83, 81 79, 83 73 C85 65, 90 58, 91 49 C92 33, 82 19, 64 19 Z" fill="url(#oc-mantle)"/>
+    <ellipse cx="56" cy="36" rx="18" ry="13" fill="url(#oc-sheen)"/>
+    <ellipse cx="47" cy="64" rx="5.2" ry="3.2" fill="url(#oc-blush)"/>
+    <ellipse cx="81" cy="64" rx="5.2" ry="3.2" fill="url(#oc-blush)"/>
+    <g class="oc-stars" stroke="#7CF7E4" stroke-width="0.95" stroke-linecap="round" fill="#7CF7E4">
+      <line x1="48" y1="36" x2="54" y2="30" opacity="0.65"/>
+      <line x1="54" y1="30" x2="60" y2="35" opacity="0.65"/>
+      <line x1="48" y1="36" x2="43" y2="41" opacity="0.55"/>
+      <circle cx="48" cy="36" r="1.9"/>
+      <circle cx="54" cy="30" r="1.4"/>
+      <circle cx="60" cy="35" r="1.25"/>
+      <circle cx="43" cy="41" r="1.35"/>
+      <circle cx="46" cy="29" r="0.85" stroke="none" opacity="0.75"/>
+      <line x1="71" y1="31" x2="78" y2="30" opacity="0.65"/>
+      <line x1="78" y1="30" x2="83" y2="37" opacity="0.65"/>
+      <line x1="83" y1="37" x2="79" y2="42" opacity="0.55"/>
+      <circle cx="71" cy="31" r="1.35"/>
+      <circle cx="78" cy="30" r="1.9"/>
+      <circle cx="83" cy="37" r="1.45"/>
+      <circle cx="79" cy="42" r="1.3"/>
+      <circle cx="85" cy="45" r="0.85" stroke="none" opacity="0.7"/>
+    </g>
+    <g class="oc-eye">
+      <circle cx="52.5" cy="56.5" r="6.2" fill="#F8FAFC"/>
+      <circle cx="52.8" cy="56.7" r="4.5" fill="#131A26"/>
+      <circle cx="51.2" cy="55.0" r="1.65" fill="#FFFFFF"/>
+      <circle cx="54.2" cy="58.2" r="0.7" fill="#CCFBF1" opacity="0.8"/>
+    </g>
+    <g class="oc-eye">
+      <circle cx="75.5" cy="56.5" r="6.2" fill="#F8FAFC"/>
+      <circle cx="75.2" cy="56.7" r="4.5" fill="#131A26"/>
+      <circle cx="73.6" cy="55.0" r="1.65" fill="#FFFFFF"/>
+      <circle cx="76.6" cy="58.2" r="0.7" fill="#CCFBF1" opacity="0.8"/>
+    </g>
+    <path d="M58.5 66.2 Q64 70.8 69.5 66.2" fill="none" stroke="#5E1D12" stroke-width="2.5" stroke-linecap="round"/>
+  </g>
+  <circle cx="64" cy="64" r="53" fill="none" stroke="#5EEAD4" stroke-opacity="0.14" stroke-width="1" stroke-dasharray="2 6"/>
+</svg>

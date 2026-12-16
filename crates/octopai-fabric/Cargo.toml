@@ -1,0 +1,24 @@
+[package]
+name = "octopai-fabric"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "8-arm cognitive router, Zenoh-style key-expression mesh, MCP 2026-07-28 & A2A 1.0 contracts, SSRF-guarded provider adapters, and 300ms PCM voice-loop analyzer."
+
+[lints]
+workspace = true
+
+[dependencies]
+octopai-bft.workspace = true
+octopai-codec.workspace = true
+octopai-crypto.workspace = true
+octopai-memory.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+url.workspace = true

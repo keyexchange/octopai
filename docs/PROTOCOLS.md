@@ -1,0 +1,215 @@
+# 📡 Protocols & Wire Formats
+
+**Author:** Prof Ash (ash@keyexchange.com) · **Version:** `1.0.0` · **License:** [Apache-2.0](../LICENSE)
+
+> **TL;DR**
+> - **Vertical tool/context wiring:** Stateless **MCP `2026-07-28`** over `POST /mcp` with `MCP-Thread-Id` (MRTR) header echo and 8 built-in tools.
+> - **Horizontal peer delegation:** **A2A `1.0`** via `GET /.well-known/agent-card.json` and `POST /a2a` (opaque-peer task lifecycle).
+> - **Compact payloads:** Lossless **TOON `1.0`** for structured JSON and **Graphlink v2 (`GLK2`)** 26-byte-header binary frames for sparse quantized vector deltas (`f32`, `i8`, `bit1` + optional LZ4 + 8-byte BLAKE3 tag).
+> - **Messaging & voice:** Zenoh-style `*` / `**` key expressions and **16 kHz 16-bit mono PCM** WebSocket framing aligned to the **300 ms** design budget.
+
+---
+
+## 1. MCP `2026-07-28`
+
+OctopAI implements a **stateless JSON-RPC 2.0** Model Context Protocol endpoint at `POST /mcp` (authenticated via session cookie + `X-CSRF-Token`, or `Authorization: Bearer oct_...`).
+
+- **Protocol header:** `MCP-Protocol-Version: 2026-07-28`
+- **Multi-Request Thread Routing (MRTR):** Send `MCP-Thread-Id: <id>` to correlate related stateless calls across retries or load balancers; `octopai-node` echoes the header back.
+- **Supported methods:** `initialize`, `ping`, `tools/list`, `tools/call`, `resources/list`, `resources/read`, `prompts/list`, `prompts/get`.
+
+### Built-In MCP Tools (8)
+
+| Tool Name | Backed By | Purpose |
+|---|---|---|
+| `octopai_route_task` | `octopai-fabric` | Route and execute a task across the 8 arms |
+| `octopai_memory_search` | `octopai-memory` | Hybrid cosine + 1-bit + lexical memory search |
+| `octopai_memory_store` | `octopai-memory` | Store an item in Working, Semantic, or Archival tier |
+| `octopai_toon_encode` | `octopai-codec` | Losslessly encode JSON into TOON with byte/token stats |
+| `octopai_graphlink_delta` | `octopai-codec` | Compute a Graphlink v2 vector or context delta |
+| `octopai_bft_verify` | `octopai-bft` | Verify the BFT chain and signatures from genesis |
+| `octopai_ledger_balance` | `octopai-ledger` | Inspect account balances and double-entry invariant |
+| `octopai_wasm_exec` | `octopai-sandbox` | Run an exported function in a fuel-metered Wasm module |
+
+```bash
+curl -sf -X POST http://127.0.0.1:8080/mcp \
+  -H "Authorization: Bearer $OCTOPAI_API_KEY" \
+  -H "Content-Type: application/json" \
+  -H "MCP-Protocol-Version: 2026-07-28" \
+  -H "MCP-Thread-Id: thread-42" \
+  -d '{
+    "jsonrpc": "2.0",
+    "id": 2,
+    "method": "tools/call",
+    "params": {
+      "name": "octopai_wasm_exec",
+      "arguments": { "module_id": "octo-math", "function": "gcd", "args": [84, 30], "fuel_limit": 10000 }
+    }
+  }'
+```
+
+---
+
+## 2. A2A `1.0`
+
+While MCP connects an agent to **tools and data**, **Agent-to-Agent (A2A `1.0`)** connects **opaque peer agents** without exposing their internal prompts, memory, or tool wiring.
+
+- **Discovery:** `GET /.well-known/agent-card.json` (public) advertises node identity, capabilities, protocol version `1.0`, and endpoint URL.
+- **Endpoint:** `POST /a2a` (JSON-RPC 2.0, authenticated).
+- **Methods:** `message/send`, `tasks/get`, `tasks/cancel`, `agent/authenticatedExtendedCard`.
+
+```mermaid
+stateDiagram-v2
+  [*] --> submitted: message/send
+  submitted --> working: Routed to arm
+  working --> completed: Artifact + signature
+  working --> failed: Execution / quorum error
+  submitted --> canceled: tasks/cancel
+  working --> canceled: tasks/cancel
+  completed --> [*]
+  failed --> [*]
+  canceled --> [*]
+```
+
+```bash
+curl -sf -X POST http://127.0.0.1:8080/a2a \
+  -H "Authorization: Bearer $OCTOPAI_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "jsonrpc": "2.0",
+    "id": "req-1",
+    "method": "message/send",
+    "params": {
+      "message": {
+        "role": "user",
+        "parts": [{ "kind": "text", "text": "Summarize BFT quorum rules for 8 arms." }]
+      }
+    }
+  }'
+```
+
+---
+
+## 3. TOON `1.0` (Token-Oriented Object Notation)
+
+Implemented in `crates/octopai-codec`, TOON is a lossless, 2-space indentation-based encoding of any JSON value. It folds arrays of uniform, primitive-valued objects into a single header plus comma-separated rows, eliminating repeated key names and braces.
+
+### Grammar Summary
+
+| JSON Construct | TOON `1.0` Syntax |
+|---|---|
+| Empty object | `{}` (or `key: {}`) |
+| Key-value primitive | `key: value` |
+| Nested object | `key:` followed by 2-space indented entries |
+| Empty array | `key[0]:` (or `[0]:` at root) |
+| Primitive array | `key[N]: v1,v2,v3` |
+| Uniform object array (primitive values, safe keys) | `key[N]{col1,col2}:` followed by 2-space indented CSV rows |
+| Mixed / nested array | `key[N]:` followed by 2-space indented `- ` items |
+
+- **Safe unquoted keys:** Non-empty ASCII alphanumeric plus `_`, `-`, `.`, not starting with `-`. Other keys use standard JSON string quoting.
+- **String quoting:** Strings are JSON-quoted when empty, padded with whitespace, equal to `true`/`false`/`null`/`-`, parseable as a number, starting with `- `, `[`, or `{`, or containing `"`, `\`, `:`, control characters, or `,` (inside CSV rows).
+
+### Example
+
+JSON:
+```json
+{
+  "fabric": "keyexchange-local",
+  "arms": [
+    { "id": "arm-coral", "tier": "core", "cost": 1200 },
+    { "id": "arm-nori", "tier": "edge", "cost": 600 },
+    { "id": "arm-pearl", "tier": "edge", "cost": 350 }
+  ]
+}
+```
+
+TOON:
+```text
+fabric: keyexchange-local
+arms[3]{id,tier,cost}:
+  arm-coral,core,1200
+  arm-nori,edge,600
+  arm-pearl,edge,350
+```
+
+Try live byte-size comparisons on your own JSON in the [Interactive Docs SPA](site/index.html#charts) or via `POST /api/v1/codec/toon/encode`.
+
+---
+
+## 4. Graphlink v2 (`GLK2`) Binary Frame Layout
+
+Implemented in `crates/octopai-codec` (`graphlink_compress` / `graphlink_decompress`), Graphlink v2 transmits only the **semantic delta** `d[i] = current[i] - baseline[i]` where `|d[i]| > epsilon` (up to `MAX_VECTOR_DIMS = 65,536`, all values finite). If `max_keep_ratio` in `[0.0, 1.0]` is provided and more than `floor(dims * ratio)` entries survive, it keeps the largest `|d[i]|` values and re-sorts by index.
+
+### Exact 26-Byte Header + Payload (Before Base64)
+
+```text
+ 0       4    5    6       10      14      18              26
+ +-------+----+----+-------+-------+-------+---------------+------------------+
+ | GLK2  |mode|flag| dims  | kept  | scale | blake3[0..8]  | payload (var)    |
+ | 4 B   |1 B |1 B |u32 LE |u32 LE |f32 LE | 8 B tag       | LEB128 + deltas  |
+ +-------+----+----+-------+-------+-------+---------------+------------------+
+```
+
+| Offset | Size | Field | Encoding |
+|---|---|---|---|
+| `0..4` | 4 B | `magic` | ASCII `GLK2` (`0x47 0x4C 0x4B 0x32`) |
+| `4` | 1 B | `mode` | `0` = `f32`, `1` = `i8`, `2` = `bit1` |
+| `5` | 1 B | `flags` | Bit `0` = `1` if `payload` is LZ4-compressed (`lz4_flex::compress_prepend_size`); set **only** when LZ4 shrinks `raw_payload` |
+| `6..10` | 4 B | `dims` | `u32` little-endian (`1..=65536`) |
+| `10..14` | 4 B | `kept_count` | `u32` little-endian (`0..=dims`) |
+| `14..18` | 4 B | `scale` | `f32` little-endian (see quantization table) |
+| `18..26` | 8 B | `tag` | First 8 bytes of `BLAKE3(header[0..18] \|\| payload)` |
+| `26..` | var | `payload` | Gap-encoded unsigned LEB128 indices (`idx - prev_idx`), followed by quantized delta values |
+
+### Quantization Modes
+
+| Mode | Tag | `scale` Formula | Delta Payload Size (`k = kept_count`) | Trade-Off |
+|---|---|---|---|---|
+| `f32` | `0` | `1.0` | `4 × k` bytes | Exact IEEE-754 on kept dims; largest wire size |
+| `i8` | `1` | `max(\|d\|) / 127.0` | `1 × k` bytes (clamped `-127..=127`) | 4× smaller values than `f32`; low quantization error |
+| `bit1` | `2` | `mean(\|d\|)` (optimal L2 1-bit sign scale) | `ceil(k / 8)` bytes (LSB-first; `1` if `d >= 0.0`) | Smallest values (32× vs `f32`); highest distortion |
+
+**Uncompressed frame-size formula (upper bound before optional LZ4):**
+
+`bytes = 26 + sum(leb128_len(gap_j)) + value_bytes(mode, k)`
+
+Because LZ4 is only enabled when `lz4.len() < raw_payload.len()`, the encoded packet is never larger than `26 + raw_payload.len()`. On decode, `graphlink_decompress` checks the `GLK2` magic, verifies the 8-byte BLAKE3 tag, caps declared LZ4 output at `MAX_VECTOR_DIMS * 12` bytes (decompression-bomb guard), and reconstructs `baseline + delta`.
+
+---
+
+## 5. Zenoh-Style Key Expressions
+
+The built-in WAL-backed mesh (`/api/v1/mesh/publish`, `/api/v1/mesh/events`) uses slash-separated key expressions:
+
+| Pattern | Matches | Does Not Match |
+|---|---|---|
+| `octopai/fabric/status` | Exact topic only | `octopai/fabric/status/v2` |
+| `octopai/arms/*/health` | `octopai/arms/arm-coral/health` | `octopai/arms/a/b/health` |
+| `octopai/**` | `octopai/bft`, `octopai/arms/arm-nori/tick` | `other/topic` |
+
+Events are persisted to SQLite WAL and pushed immediately to connected `GET /api/v1/events` SSE subscribers.
+
+---
+
+## 6. 16 kHz PCM WebSocket Voice-Loop Framing
+
+`GET /api/v1/voice/ws` upgrades an authenticated session-cookie request to a full-duplex WebSocket supporting two client frame types:
+
+1. **Binary audio frame:** Raw **16 kHz, 16-bit signed little-endian, mono PCM** (`32,000 bytes/sec`, so a `20 ms` chunk is `320` samples = `640` bytes). The server computes and streams back real **RMS energy**, **frame duration (ms)**, and **zero-crossing rate (ZCR) VAD** activity.
+2. **JSON turn frame:** `{ "type": "turn", "transcript": "...", "stt_ms": 120 }` (where `stt_ms` is optional, supplied by your external STT engine). The server routes the turn, measures actual routing/reasoning time, and compares against the Blueprint **300 ms design budget**:
+
+```mermaid
+flowchart LR
+  STT["1. Ingestion & STT: 150 ms (50.0%)"] --> RSN["2. Intent & Reasoning: 50 ms (16.7%)"]
+  RSN --> TTS["3. Generation & TTS: 100 ms (33.3%)"]
+  TTS --> TOT["Total Design Budget: 300 ms"]
+```
+
+> **Note:** `octopai-node` `v1.0.0` does not bundle a neural STT or TTS model. Pair `/api/v1/voice/ws` with an external STT/TTS service (or browser Web Speech) for spoken audio; native Kyutai/Kokoro/Pulse/Lightning adapters and WebRTC are `PLANNED` for `v1.1.x`.
+
+<details>
+<summary><strong>Deep Dive: Local 256-d Context-Delta Encoder</strong></summary>
+
+`POST /api/v1/codec/graphlink/context-delta` embeds `previous_text` and `current_text` using `octopai-codec`'s deterministic `EMBED_DIMS = 256` local encoder (`embed_text_local`), runs `graphlink_compress` on the pair, and computes a segment-level diff (`added_segments`, `removed_count`, `unchanged_count`, `text_raw_bytes`, `text_delta_bytes`, `text_saved_pct`, and `semantic_drift`). Because it is deterministic and local, it runs offline with zero external API charges; live external embedding and Qdrant collection sync are planned for a later release.
+
+</details>

@@ -1,0 +1,747 @@
+// OctopAI v1.0.0 — Cognitive Task Router Studio View
+// Author: Prof Ash (ash@keyexchange.com) — Apache-2.0
+
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { Compass, Eye, Search, Send, ShieldCheck } from 'lucide-react';
+import {
+  CopyButton,
+  EmptyState,
+  ErrorBanner,
+  JsonBlock,
+  StatusPill,
+} from '../components/Primitives';
+import type { NotifyFn } from '../components/ToastHost';
+import { api, errorMessage } from '../lib/api';
+import {
+  armAvatarSrc,
+  clampPct,
+  formatDateTime,
+  formatKexCompact,
+  formatMs,
+  formatPct,
+  hasRole,
+  parseKexToUkex,
+  shortHash,
+} from '../lib/format';
+import {
+  CAPABILITY_OPTIONS,
+  ROUTER_PROMPT_EXAMPLES,
+  ROUTING_STRATEGIES,
+} from '../lib/presets';
+import type {
+  CandidateScore,
+  LedgerEntry,
+  Mandate,
+  OttiMood,
+  ProviderRecord,
+  RoutingStrategy,
+  TaskRecord,
+  UserRole,
+} from '../lib/types';
+
+interface RouterViewProps {
+  userRole: UserRole;
+  initialCapability?: string;
+  onPulseArm: (armId: string) => void;
+  onMoodFlash: (mood: OttiMood) => void;
+  onRefreshStatus: () => Promise<void> | void;
+  notify: NotifyFn;
+}
+
+const SCORE_PARTS = [
+  { key: 'trust_component', label: 'Trust', color: '#10B981' },
+  { key: 'latency_component', label: 'Speed', color: '#06B6D4' },
+  { key: 'cost_component', label: 'Cost', color: '#F59E0B' },
+  { key: 'capability_component', label: 'Capability', color: '#F06449' },
+  { key: 'locality_component', label: 'Locality', color: '#6366F1' },
+] as const;
+
+const WATERFALL_STAGES = [
+  { key: 'route_ms', label: 'Route', color: '#06B6D4' },
+  { key: 'memory_ms', label: 'Memory', color: '#10B981' },
+  { key: 'execute_ms', label: 'Execute', color: '#F06449' },
+  { key: 'bft_ms', label: 'BFT', color: '#6366F1' },
+  { key: 'settle_ms', label: 'Settle', color: '#F59E0B' },
+] as const;
+
+export function RouterView({
+  userRole,
+  initialCapability = '',
+  onPulseArm,
+  onMoodFlash,
+  onRefreshStatus,
+  notify,
+}: RouterViewProps) {
+  const [promptText, setPromptText] = useState('');
+  const [capability, setCapability] = useState(initialCapability);
+  const [strategy, setStrategy] = useState<RoutingStrategy>('balanced');
+  const [requireBft, setRequireBft] = useState(true);
+  const [compressPayload, setCompressPayload] = useState(true);
+  const [maxBudgetKex, setMaxBudgetKex] = useState('0.05');
+  const [mandateId, setMandateId] = useState('');
+  const [providerId, setProviderId] = useState('');
+  const [contextRaw, setContextRaw] = useState('');
+
+  const [mandates, setMandates] = useState<Mandate[]>([]);
+  const [providers, setProviders] = useState<ProviderRecord[]>([]);
+  const [previewCandidates, setPreviewCandidates] = useState<CandidateScore[]>([]);
+  const [inferredCap, setInferredCap] = useState<string | null>(null);
+  const [previewBusy, setPreviewBusy] = useState(false);
+
+  const [activeTask, setActiveTask] = useState<TaskRecord | null>(null);
+  const [activeSettlement, setActiveSettlement] = useState<LedgerEntry | null>(null);
+  const [resultTab, setResultTab] = useState<'output' | 'toon' | 'provenance'>('output');
+  const [tasks, setTasks] = useState<TaskRecord[]>([]);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [dispatching, setDispatching] = useState(false);
+  const [errMsg, setErrMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (initialCapability) setCapability(initialCapability);
+  }, [initialCapability]);
+
+  const loadData = useCallback(async () => {
+    const [taskRes, ledgerRes, provRes] = await Promise.allSettled([
+      api.listTasks(50),
+      api.getLedgerOverview(),
+      api.listProviders(),
+    ]);
+    if (taskRes.status === 'fulfilled') {
+      setTasks(taskRes.value.tasks ?? []);
+    } else {
+      setErrMsg(errorMessage(taskRes.reason));
+    }
+    if (ledgerRes.status === 'fulfilled') {
+      setMandates(
+        (ledgerRes.value.mandates ?? []).filter(
+          (m) => !m.revoked && (!m.status || m.status === 'active'),
+        ),
+      );
+    }
+    if (provRes.status === 'fulfilled') {
+      setProviders(
+        provRes.value.filter(
+          (p) => p.kind === 'openai_compat' || p.kind === 'anthropic' || p.kind === 'gemini',
+        ),
+      );
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadData();
+  }, [loadData]);
+
+  const canRoute = hasRole(userRole, 'agent');
+
+  const handlePreview = async () => {
+    if (!promptText.trim()) {
+      setErrMsg('Enter a prompt first to preview arm scores.');
+      return;
+    }
+    setErrMsg(null);
+    setPreviewBusy(true);
+    try {
+      const res = await api.previewRoute({
+        prompt: promptText.trim(),
+        ...(capability ? { capability } : {}),
+        strategy,
+      });
+      setInferredCap(res.inferred_capability);
+      setPreviewCandidates(res.candidates ?? []);
+    } catch (err) {
+      setErrMsg(errorMessage(err));
+    } finally {
+      setPreviewBusy(false);
+    }
+  };
+
+  const handleDispatch = async (e: FormEvent) => {
+    e.preventDefault();
+    setErrMsg(null);
+    if (!promptText.trim()) {
+      setErrMsg('Please enter a prompt to route.');
+      return;
+    }
+    const budgetUkex = parseKexToUkex(maxBudgetKex);
+    if (budgetUkex === null || budgetUkex <= 0) {
+      setErrMsg('Enter a valid positive KEX budget (up to 6 decimal places).');
+      return;
+    }
+    let parsedContext: unknown | null = null;
+    if (contextRaw.trim()) {
+      try {
+        parsedContext = JSON.parse(contextRaw);
+      } catch {
+        setErrMsg('Optional JSON context is not valid JSON.');
+        return;
+      }
+    }
+
+    setDispatching(true);
+    onMoodFlash('thinking');
+    try {
+      const res = await api.routeTask({
+        prompt: promptText.trim(),
+        ...(capability ? { capability } : {}),
+        strategy,
+        require_bft: requireBft,
+        compress_payload: compressPayload,
+        max_budget_ukex: budgetUkex,
+        mandate_id: mandateId || null,
+        preferred_provider_id: providerId || null,
+        context_json: parsedContext,
+      });
+      setActiveTask(res.task);
+      setActiveSettlement(res.settlement);
+      setPreviewCandidates(res.candidates ?? []);
+      setInferredCap(res.task.capability);
+      setResultTab('output');
+      onPulseArm(res.task.selected_arm_id);
+      onMoodFlash(res.task.status === 'completed' ? 'joy' : 'alert');
+      notify({
+        title:
+          res.task.status === 'completed'
+            ? `Completed on ${res.task.selected_arm_name}`
+            : `Task ended: ${res.task.status.replace('_', ' ')}`,
+        message: `${formatMs(res.task.latency_ms)} · ${formatKexCompact(res.task.cost_ukex)}`,
+        tone: res.task.status === 'completed' ? 'good' : 'bad',
+        sticker: res.task.status === 'completed' ? 'routed' : 'slashed',
+      });
+      await Promise.all([loadData(), Promise.resolve(onRefreshStatus())]);
+    } catch (err) {
+      onMoodFlash('alert');
+      setErrMsg(errorMessage(err));
+    } finally {
+      setDispatching(false);
+    }
+  };
+
+  const inspectTask = async (id: string) => {
+    try {
+      const detail = await api.getTask(id);
+      setActiveTask(detail.task);
+      setActiveSettlement(null);
+      if (detail.candidates?.length) setPreviewCandidates(detail.candidates);
+      setResultTab('output');
+    } catch (err) {
+      notify({ title: 'Could not load task', message: errorMessage(err), tone: 'bad' });
+    }
+  };
+
+  const filteredTasks = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return tasks;
+    return tasks.filter(
+      (t) =>
+        t.prompt.toLowerCase().includes(q) ||
+        t.selected_arm_name.toLowerCase().includes(q) ||
+        t.capability.toLowerCase().includes(q) ||
+        t.id.toLowerCase().includes(q),
+    );
+  }, [tasks, searchQuery]);
+
+  const maxCandidateScore = Math.max(
+    1,
+    ...previewCandidates.map((c) => Math.max(c.total_score, 0.001)),
+  );
+
+  const isLocalKernel = activeTask?.execution_engine.startsWith('local-kernel') ?? false;
+  const stageTotal = activeTask
+    ? Math.max(
+        0.001,
+        WATERFALL_STAGES.reduce((acc, s) => acc + Math.max(0, activeTask.stage_timings_ms[s.key] ?? 0), 0),
+      )
+    : 1;
+
+  return (
+    <div className="space-y-5 octo-view-enter">
+      {errMsg ? <ErrorBanner message={errMsg} /> : null}
+
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+        {/* Composer */}
+        <form onSubmit={handleDispatch} className="octo-card p-5 xl:col-span-6 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-bold text-ink">Task composer</h2>
+              <p className="text-xs text-muted">
+                Dry-run scores cost nothing; dispatching reserves a 2-phase KEX escrow.
+              </p>
+            </div>
+            <Compass className="h-5 w-5 text-teal shrink-0" />
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-semibold text-muted">Example input:</span>
+              {ROUTER_PROMPT_EXAMPLES.map((ex) => (
+                <button
+                  key={ex.label}
+                  type="button"
+                  onClick={() => {
+                    setPromptText(ex.prompt);
+                    setCapability(ex.capability);
+                  }}
+                  className="octo-pill hover:border-[var(--border-strong)] transition"
+                >
+                  {ex.label}
+                </button>
+              ))}
+            </div>
+            <label htmlFor="router-prompt" className="octo-label pt-1">
+              Prompt
+            </label>
+            <textarea
+              id="router-prompt"
+              className="octo-textarea"
+              rows={3}
+              value={promptText}
+              onChange={(e) => setPromptText(e.target.value)}
+              placeholder="Describe the task to route across the eight arms…"
+            />
+          </div>
+
+          {/* 5 routing strategy pills */}
+          <div>
+            <span className="octo-label">Routing strategy</span>
+            <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Routing strategy">
+              {ROUTING_STRATEGIES.map((s) => {
+                const active = strategy === s.id;
+                return (
+                  <button
+                    key={s.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    title={s.hint}
+                    onClick={() => setStrategy(s.id)}
+                    className={`octo-btn octo-btn-sm ${active ? 'octo-btn-teal' : ''}`}
+                  >
+                    {s.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label htmlFor="router-cap" className="octo-label">
+                Capability
+              </label>
+              <select
+                id="router-cap"
+                className="octo-select"
+                value={capability}
+                onChange={(e) => setCapability(e.target.value)}
+              >
+                {CAPABILITY_OPTIONS.map((opt) => (
+                  <option key={opt.id || 'auto'} value={opt.id}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="router-budget" className="octo-label">
+                Max budget (KEX)
+              </label>
+              <input
+                id="router-budget"
+                type="text"
+                inputMode="decimal"
+                className="octo-input font-mono"
+                value={maxBudgetKex}
+                onChange={(e) => setMaxBudgetKex(e.target.value)}
+              />
+            </div>
+            <div>
+              <label htmlFor="router-mandate" className="octo-label">
+                AP2 mandate (optional)
+              </label>
+              <select
+                id="router-mandate"
+                className="octo-select"
+                value={mandateId}
+                onChange={(e) => setMandateId(e.target.value)}
+              >
+                <option value="">No mandate</option>
+                {mandates.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.label} ({formatKexCompact(m.max_total_ukex - m.spent_ukex)} left)
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="router-provider" className="octo-label">
+                Model provider (optional)
+              </label>
+              <select
+                id="router-provider"
+                className="octo-select"
+                value={providerId}
+                onChange={(e) => setProviderId(e.target.value)}
+              >
+                <option value="">Local cognitive kernel (default)</option>
+                {providers.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name} ({p.kind})
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-4 text-xs">
+            <label className="inline-flex items-center gap-2 cursor-pointer text-secondary">
+              <input
+                type="checkbox"
+                checked={requireBft}
+                onChange={(e) => setRequireBft(e.target.checked)}
+                className="accent-[var(--teal)] h-4 w-4"
+              />
+              Require BFT consensus
+            </label>
+            <label className="inline-flex items-center gap-2 cursor-pointer text-secondary">
+              <input
+                type="checkbox"
+                checked={compressPayload}
+                onChange={(e) => setCompressPayload(e.target.checked)}
+                className="accent-[var(--teal)] h-4 w-4"
+              />
+              Compress with TOON + Graphlink
+            </label>
+          </div>
+
+          <div>
+            <label htmlFor="router-context" className="octo-label">
+              JSON context (optional)
+            </label>
+            <textarea
+              id="router-context"
+              className="octo-textarea font-mono text-xs !min-h-[60px]"
+              rows={2}
+              value={contextRaw}
+              onChange={(e) => setContextRaw(e.target.value)}
+              placeholder='{"region": "edge-west", "priority": "normal"}'
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5 pt-1">
+            <button
+              type="button"
+              className="octo-btn octo-btn-teal"
+              disabled={previewBusy || !promptText.trim()}
+              onClick={() => void handlePreview()}
+            >
+              <Eye className="h-4 w-4" />
+              {previewBusy ? 'Scoring…' : 'Preview route'}
+            </button>
+            <button
+              type="submit"
+              className="octo-btn octo-btn-primary flex-1"
+              disabled={!canRoute || dispatching}
+            >
+              <Send className="h-4 w-4" />
+              {dispatching ? 'Dispatching…' : 'Route & Execute Task'}
+            </button>
+          </div>
+          {!canRoute ? (
+            <p className="text-[11px] text-muted">
+              Dispatching tasks requires the agent, operator, or admin role.
+            </p>
+          ) : null}
+        </form>
+
+        {/* Live Route Preview */}
+        <section className="octo-card p-5 xl:col-span-6 flex flex-col gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-bold text-ink">Arm score breakdown</h2>
+              <p className="text-xs text-muted">
+                {inferredCap
+                  ? `Scored for capability: ${inferredCap} · strategy: ${strategy.replace('_', ' ')}`
+                  : 'Preview a route or dispatch a task to compare all arms.'}
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2 text-[11px] text-muted">
+              {SCORE_PARTS.map((p) => (
+                <span key={p.key} className="inline-flex items-center gap-1">
+                  <span className="h-2 w-2 rounded-xs" style={{ backgroundColor: p.color }} />
+                  {p.label}
+                </span>
+              ))}
+            </div>
+          </div>
+
+          {previewCandidates.length === 0 ? (
+            <div className="flex-1 flex items-center">
+              <div className="w-full">
+                <EmptyState
+                  compact
+                  sticker="routed"
+                  title="No route scored yet"
+                  description="Click Preview route to run a zero-cost dry-run across trust, speed, cost, capability, and locality."
+                />
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {previewCandidates.map((c, idx) => (
+                <div
+                  key={c.arm_id}
+                  className={`octo-inset p-2.5 ${!c.eligible ? 'opacity-60' : ''}`}
+                >
+                  <div className="flex items-center justify-between gap-2 text-xs mb-1.5">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <img
+                        src={armAvatarSrc(c.arm_id)}
+                        alt=""
+                        className="h-6 w-6 rounded-full shrink-0"
+                      />
+                      <span className="font-semibold text-ink truncate">{c.arm_name}</span>
+                      {idx === 0 && c.eligible ? (
+                        <StatusPill tone="good">Top pick</StatusPill>
+                      ) : null}
+                      {!c.eligible ? (
+                        <StatusPill tone="bad">{c.exclusion_reason || 'Excluded'}</StatusPill>
+                      ) : null}
+                    </div>
+                    <span className="font-mono font-bold text-ink tabular">
+                      {c.total_score.toFixed(3)}
+                    </span>
+                  </div>
+                  <div className="h-2.5 w-full rounded-full bg-[var(--bg-subtle)] overflow-hidden flex">
+                    {SCORE_PARTS.map((part) => {
+                      const seg = Math.max(0, c[part.key] ?? 0);
+                      const widthPct = clampPct((seg / maxCandidateScore) * 100);
+                      return (
+                        <div
+                          key={part.key}
+                          title={`${part.label}: ${seg.toFixed(3)}`}
+                          style={{ width: `${widthPct}%`, backgroundColor: part.color }}
+                        />
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      </div>
+
+      {/* Active Task Result */}
+      {activeTask ? (
+        <section className="octo-card p-5 space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <img
+                src={armAvatarSrc(activeTask.selected_arm_id)}
+                alt={activeTask.selected_arm_name}
+                className="h-12 w-12 rounded-2xl"
+              />
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-base font-bold text-ink">{activeTask.selected_arm_name}</h2>
+                  <StatusPill tone={activeTask.status === 'completed' ? 'good' : 'bad'}>
+                    {activeTask.status.replace('_', ' ')}
+                  </StatusPill>
+                  <StatusPill tone={isLocalKernel ? 'info' : 'coral'}>
+                    {isLocalKernel ? 'Local kernel' : 'External provider'} · {activeTask.execution_engine}
+                  </StatusPill>
+                  {activeTask.bft_height !== null ? (
+                    <StatusPill tone="indigo">
+                      <ShieldCheck className="h-3 w-3" />
+                      BFT #{activeTask.bft_height}
+                    </StatusPill>
+                  ) : null}
+                  {activeTask.compression_saved_pct !== null ? (
+                    <StatusPill tone="neutral">
+                      Saved {formatPct(activeTask.compression_saved_pct)}
+                    </StatusPill>
+                  ) : null}
+                </div>
+                <p className="mt-0.5 text-xs text-muted font-mono">
+                  {activeTask.id} · {formatMs(activeTask.latency_ms)} · {formatKexCompact(activeTask.cost_ukex)}
+                </p>
+              </div>
+            </div>
+
+            <div className="octo-tabs" role="tablist">
+              {(['output', 'toon', 'provenance'] as const).map((tab) => (
+                <button
+                  key={tab}
+                  type="button"
+                  role="tab"
+                  aria-selected={resultTab === tab}
+                  className="octo-tab capitalize"
+                  onClick={() => setResultTab(tab)}
+                >
+                  {tab === 'toon' ? 'TOON' : tab}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* 5-stage waterfall bar */}
+          <div className="octo-inset p-3 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-semibold text-secondary">Stage waterfall</span>
+              <span className="font-mono text-muted tabular">
+                Total {formatMs(activeTask.latency_ms)}
+              </span>
+            </div>
+            <div className="h-3 w-full rounded-full overflow-hidden flex bg-[var(--bg-subtle)]">
+              {WATERFALL_STAGES.map((st) => {
+                const ms = Math.max(0, activeTask.stage_timings_ms[st.key] ?? 0);
+                return (
+                  <div
+                    key={st.key}
+                    title={`${st.label}: ${formatMs(ms)}`}
+                    style={{
+                      width: `${clampPct((ms / stageTotal) * 100)}%`,
+                      backgroundColor: st.color,
+                    }}
+                  />
+                );
+              })}
+            </div>
+            <div className="flex flex-wrap gap-3 text-[11px] font-mono text-muted">
+              {WATERFALL_STAGES.map((st) => (
+                <span key={st.key} className="inline-flex items-center gap-1">
+                  <span className="h-2 w-2 rounded-xs" style={{ backgroundColor: st.color }} />
+                  {st.label} {formatMs(activeTask.stage_timings_ms[st.key])}
+                </span>
+              ))}
+            </div>
+          </div>
+
+          {resultTab === 'output' ? (
+            <div className="octo-inset p-4 text-sm text-ink whitespace-pre-wrap leading-relaxed">
+              {activeTask.output_text || 'No text output returned.'}
+            </div>
+          ) : resultTab === 'toon' ? (
+            <div className="space-y-2">
+              <div className="flex justify-end">
+                <CopyButton text={activeTask.output_toon} label="Copy TOON" />
+              </div>
+              <JsonBlock data={activeTask.output_toon || 'No TOON payload produced.'} />
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2 text-xs">
+              <div className="octo-inset p-3 space-y-1">
+                <div className="text-muted">Provenance hash (BLAKE3)</div>
+                <div className="font-mono text-ink break-all">{activeTask.provenance_hash}</div>
+              </div>
+              <div className="octo-inset p-3 space-y-1">
+                <div className="text-muted">ML-DSA-65 fingerprint</div>
+                <div className="font-mono text-ink break-all">{activeTask.pq_sig_fingerprint}</div>
+              </div>
+              <div className="octo-inset p-3 space-y-1 md:col-span-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-muted">Ed25519 signature</span>
+                  <CopyButton text={activeTask.ed25519_sig} label="Copy sig" />
+                </div>
+                <div className="font-mono text-ink break-all">{activeTask.ed25519_sig}</div>
+              </div>
+              {activeTask.bft_commit_hash ? (
+                <div className="octo-inset p-3 space-y-1 md:col-span-2">
+                  <div className="text-muted">BFT commit hash (height #{activeTask.bft_height})</div>
+                  <div className="font-mono text-ink break-all">{activeTask.bft_commit_hash}</div>
+                </div>
+              ) : null}
+              {activeSettlement ? (
+                <div className="md:col-span-2 space-y-1">
+                  <div className="text-muted font-semibold">Settlement receipt</div>
+                  <JsonBlock data={activeSettlement} maxHeightClass="max-h-44" />
+                </div>
+              ) : null}
+            </div>
+          )}
+        </section>
+      ) : null}
+
+      {/* Task History */}
+      <section className="octo-card p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-bold text-ink">Task history</h2>
+            <p className="text-xs text-muted">Click any task to inspect its output and signatures.</p>
+          </div>
+          <div className="relative w-full sm:w-64">
+            <Search className="h-3.5 w-3.5 text-muted absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Filter tasks…"
+              aria-label="Filter tasks"
+              className="octo-input !pl-8"
+            />
+          </div>
+        </div>
+
+        {filteredTasks.length === 0 ? (
+          <EmptyState
+            compact
+            mood="cozy"
+            title={tasks.length === 0 ? 'No runs yet' : 'No matching tasks'}
+            description={
+              tasks.length === 0
+                ? 'Routed tasks and their signed receipts will appear here.'
+                : 'Try clearing your search filter.'
+            }
+          />
+        ) : (
+          <div className="octo-table-wrap">
+            <table className="octo-table">
+              <thead>
+                <tr>
+                  <th>Prompt</th>
+                  <th>Arm</th>
+                  <th>Engine</th>
+                  <th>Status</th>
+                  <th>Latency</th>
+                  <th>Cost</th>
+                  <th>BFT</th>
+                  <th>Time</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredTasks.map((t) => (
+                  <tr
+                    key={t.id}
+                    onClick={() => void inspectTask(t.id)}
+                    className="cursor-pointer"
+                  >
+                    <td className="max-w-xs truncate font-medium text-ink" title={t.prompt}>
+                      {t.prompt}
+                    </td>
+                    <td className="whitespace-nowrap">{t.selected_arm_name}</td>
+                    <td className="font-mono text-xs text-muted whitespace-nowrap">
+                      {shortHash(t.execution_engine, 20, 4)}
+                    </td>
+                    <td>
+                      <StatusPill tone={t.status === 'completed' ? 'good' : 'bad'}>
+                        {t.status.replace('_', ' ')}
+                      </StatusPill>
+                    </td>
+                    <td className="font-mono tabular whitespace-nowrap">{formatMs(t.latency_ms)}</td>
+                    <td className="font-mono tabular whitespace-nowrap">
+                      {formatKexCompact(t.cost_ukex)}
+                    </td>
+                    <td className="font-mono tabular whitespace-nowrap">
+                      {t.bft_height !== null ? `#${t.bft_height}` : '—'}
+                    </td>
+                    <td className="text-muted whitespace-nowrap">{formatDateTime(t.created_at)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
