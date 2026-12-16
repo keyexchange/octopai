@@ -1,5 +1,5 @@
-# OctopAI v1.0.0 — Build, Test & Run Targets
-# Author: Prof Ash (ash@keyexchange.com)
+# OctopAI v1.0.1 — Build, Test & Run Targets
+# Author: Prof Ash (ash@keyexchange.org)
 
 VERSION := $(shell cat VERSION)
 CONTAINER_RT ?= $(shell command -v podman 2>/dev/null || command -v docker 2>/dev/null)

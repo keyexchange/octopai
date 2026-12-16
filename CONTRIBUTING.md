@@ -1,6 +1,6 @@
 # 🤝 Contributing to OctopAI
 
-**Author:** Prof Ash (ash@keyexchange.com) · **Version:** `1.0.0` · **License:** [Apache-2.0](LICENSE)
+**Author:** Prof Ash (ash@keyexchange.org) · **Version:** `1.0.1` · **License:** [Apache-2.0](LICENSE)
 
 > **TL;DR**
 > - Fork https://github.com/keyexchange/octopai, keep changes focused, and add tests for every behavior change.

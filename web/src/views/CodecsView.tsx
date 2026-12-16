@@ -1,5 +1,5 @@
-// OctopAI v1.0.0 — TOON & Graphlink v2 Codecs Workbench
-// Author: Prof Ash (ash@keyexchange.com) — Apache-2.0
+// OctopAI v1.0.1 — TOON & Graphlink v2 Codecs Workbench
+// Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
 
 import { useCallback, useEffect, useState } from 'react';
 import { ArrowLeftRight, Minimize2, Sparkles } from 'lucide-react';
@@ -17,6 +17,7 @@ import {
   formatBytes,
   formatPct,
   formatUs,
+  hasRole,
   parseNumberVector,
   shortHash,
 } from '../lib/format';
@@ -32,13 +33,16 @@ import type {
   GraphlinkCompressResponse,
   GraphlinkMode,
   ToonEncodeResponse,
+  UserRole,
 } from '../lib/types';
 
 interface CodecsViewProps {
+  userRole: UserRole;
   notify: NotifyFn;
 }
 
-export function CodecsView({ notify }: CodecsViewProps) {
+export function CodecsView({ userRole, notify }: CodecsViewProps) {
+  const canOperate = hasRole(userRole, 'operator');
   const [tab, setTab] = useState<'toon' | 'graphlink'>('toon');
   const [glSub, setGlSub] = useState<'context' | 'vector'>('context');
   const [errMsg, setErrMsg] = useState<string | null>(null);
@@ -145,7 +149,7 @@ export function CodecsView({ notify }: CodecsViewProps) {
       notify({
         title: 'Context delta computed',
         message: `Text saved ${formatPct(res.text_saved_pct)} · drift ${res.semantic_drift.toFixed(4)}`,
-        tone: 'good',
+        tone: res.text_saved_pct >= 0 ? 'good' : 'warn',
         sticker: 'compressed',
       });
       await loadHistory();
@@ -249,11 +253,11 @@ export function CodecsView({ notify }: CodecsViewProps) {
                 </button>
               ))}
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 className="octo-btn octo-btn-primary octo-btn-sm"
-                disabled={busy}
+                disabled={busy || !canOperate}
                 onClick={() => void handleEncodeToon()}
               >
                 <Minimize2 className="h-3.5 w-3.5" />
@@ -262,7 +266,7 @@ export function CodecsView({ notify }: CodecsViewProps) {
               <button
                 type="button"
                 className="octo-btn octo-btn-teal octo-btn-sm"
-                disabled={busy}
+                disabled={busy || !canOperate}
                 onClick={() => void handleDecodeToon()}
               >
                 <ArrowLeftRight className="h-3.5 w-3.5" />
@@ -270,6 +274,9 @@ export function CodecsView({ notify }: CodecsViewProps) {
               </button>
             </div>
           </div>
+          {!canOperate ? (
+            <p className="text-[11px] text-muted">Requires operator or admin role.</p>
+          ) : null}
 
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             <div>
@@ -315,7 +322,8 @@ export function CodecsView({ notify }: CodecsViewProps) {
                 </div>
                 <div className="octo-meter">
                   <div
-                    className="octo-meter-fill bg-[var(--teal)]"
+                    data-bind-color="delta"
+                    className={`octo-meter-fill ${toonStats.bytes_saved_pct >= 0 ? 'bg-[var(--teal)]' : 'bg-[var(--rose)]'}`}
                     style={{ width: `${clampPct(toonStats.bytes_saved_pct)}%` }}
                   />
                 </div>
@@ -336,7 +344,8 @@ export function CodecsView({ notify }: CodecsViewProps) {
                 </div>
                 <div className="octo-meter">
                   <div
-                    className="octo-meter-fill bg-[var(--coral)]"
+                    data-bind-color="delta"
+                    className={`octo-meter-fill ${toonStats.tokens_saved_pct >= 0 ? 'bg-[var(--teal)]' : 'bg-[var(--rose)]'}`}
                     style={{ width: `${clampPct(toonStats.tokens_saved_pct)}%` }}
                   />
                 </div>
@@ -443,12 +452,15 @@ export function CodecsView({ notify }: CodecsViewProps) {
               <button
                 type="button"
                 className="octo-btn octo-btn-primary"
-                disabled={busy}
+                disabled={busy || !canOperate}
                 onClick={() => void handleContextDelta()}
               >
                 <Sparkles className="h-4 w-4" />
                 Compute Context Delta
               </button>
+              {!canOperate ? (
+                <p className="text-[11px] text-muted">Requires operator or admin role.</p>
+              ) : null}
 
               {ctxRes ? (
                 <div className="space-y-3">
@@ -556,12 +568,15 @@ export function CodecsView({ notify }: CodecsViewProps) {
               <button
                 type="button"
                 className="octo-btn octo-btn-primary"
-                disabled={busy}
+                disabled={busy || !canOperate}
                 onClick={() => void handleVectorDelta()}
               >
                 <Minimize2 className="h-4 w-4" />
                 Compress Vector Delta
               </button>
+              {!canOperate ? (
+                <p className="text-[11px] text-muted">Requires operator or admin role.</p>
+              ) : null}
 
               {vecRes ? (
                 <div className="space-y-3 text-xs">

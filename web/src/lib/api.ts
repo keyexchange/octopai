@@ -1,5 +1,5 @@
-// OctopAI v1.0.0 — Strict GET/POST API client with in-memory CSRF & HttpOnly cookies
-// Author: Prof Ash (ash@keyexchange.com) — Apache-2.0
+// OctopAI v1.0.1 — Strict GET/POST API client with in-memory CSRF & HttpOnly cookies
+// Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
 
 import type {
   ApiErrorEnvelope,
@@ -266,8 +266,17 @@ export const api = {
       clearCsrfToken();
     }
   },
-  changePassword: (input: { current_password: string; new_password: string }) =>
-    requestPost<{ ok?: boolean }>('/api/v1/auth/password', input),
+  async changePassword(input: {
+    current_password: string;
+    new_password: string;
+  }): Promise<{ ok?: boolean; user?: UserProfile; csrf_token?: string }> {
+    const res = await requestPost<{ ok?: boolean; user?: UserProfile; csrf_token?: string }>(
+      '/api/v1/auth/password',
+      input,
+    );
+    if (res.csrf_token) setCsrfToken(res.csrf_token);
+    return res;
+  },
   async listApiKeys(): Promise<ApiKeyRecord[]> {
     const raw = await requestGet<unknown>('/api/v1/auth/api-keys');
     return unwrapList<ApiKeyRecord>(raw, ['api_keys', 'keys', 'items']);
@@ -427,7 +436,11 @@ export const api = {
       };
     }
     if (!res.ok) {
-      throw toApiError(res.status, body, `Access request failed (${res.status}).`);
+      const err = toApiError(res.status, body, `Access request failed (${res.status}).`);
+      if (res.status === 401 && onUnauthorizedHandler) {
+        onUnauthorizedHandler();
+      }
+      throw err;
     }
     return { kind: 'granted', data: body as ProductAccessGranted };
   },

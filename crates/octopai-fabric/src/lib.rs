@@ -15,7 +15,7 @@ use octopai_memory::MemorySearchHit;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::time::Duration;
 use thiserror::Error;
 use url::Url;
@@ -23,7 +23,7 @@ use url::Url;
 pub const MCP_PROTOCOL_VERSION: &str = "2026-07-28";
 pub const A2A_PROTOCOL_VERSION: &str = "1.0";
 pub const OCTOPAI_VERSION: &str = env!("CARGO_PKG_VERSION");
-pub const OCTOPAI_AUTHOR: &str = "Prof Ash (ash@keyexchange.com)";
+pub const OCTOPAI_AUTHOR: &str = "Prof Ash (ash@keyexchange.org)";
 
 #[derive(Debug, Error)]
 pub enum FabricError {
@@ -560,6 +560,10 @@ pub fn validate_upstream_url(raw: &str, allow_private: bool) -> Result<Url, Fabr
         .host_str()
         .ok_or_else(|| FabricError::BlockedUrl("missing host".into()))?
         .to_lowercase();
+    let host_norm = host.trim_end_matches('.');
+    if host_norm.is_empty() {
+        return Err(FabricError::BlockedUrl("missing host".into()));
+    }
     const BLOCKED_HOSTS: &[&str] = &[
         "metadata.google.internal",
         "metadata.goog",
@@ -568,15 +572,17 @@ pub fn validate_upstream_url(raw: &str, allow_private: bool) -> Result<Url, Fabr
         "100.100.100.200",
         "fd00:ec2::254",
     ];
-    if BLOCKED_HOSTS.contains(&host.as_str()) || host.ends_with(".internal") {
+    if BLOCKED_HOSTS.contains(&host_norm) || host_norm.ends_with(".internal") {
         return Err(FabricError::BlockedUrl(
             "cloud metadata and internal hosts are blocked".into(),
         ));
     }
-    if let Ok(ip) = host.trim_matches(['[', ']']).parse::<IpAddr>() {
+    if let Ok(ip) = host_norm.trim_matches(['[', ']']).parse::<IpAddr>() {
         check_ip_allowed(ip, allow_private)?;
     } else if !allow_private
-        && (host == "localhost" || host.ends_with(".localhost") || host.ends_with(".local"))
+        && (host_norm == "localhost"
+            || host_norm.ends_with(".localhost")
+            || host_norm.ends_with(".local"))
     {
         return Err(FabricError::BlockedUrl(
             "loopback/local hostnames require allow_private_upstreams=true".into(),
@@ -585,8 +591,11 @@ pub fn validate_upstream_url(raw: &str, allow_private: bool) -> Result<Url, Fabr
     Ok(url)
 }
 
-/// Resolve DNS for an already-validated URL and verify every resolved IP passes SSRF checks.
-pub async fn resolve_and_check_url(raw: &str, allow_private: bool) -> Result<Url, FabricError> {
+/// Resolve DNS for an already-validated URL and return both the URL and all verified socket addresses.
+pub async fn resolve_and_check_addrs(
+    raw: &str,
+    allow_private: bool,
+) -> Result<(Url, Vec<SocketAddr>), FabricError> {
     let url = validate_upstream_url(raw, allow_private)?;
     let host = url
         .host_str()
@@ -596,33 +605,94 @@ pub async fn resolve_and_check_url(raw: &str, allow_private: bool) -> Result<Url
     let port = url.port_or_known_default().unwrap_or(443);
     if let Ok(ip) = host.parse::<IpAddr>() {
         check_ip_allowed(ip, allow_private)?;
-        return Ok(url);
+        return Ok((url, vec![SocketAddr::new(ip, port)]));
     }
-    let addrs = tokio::net::lookup_host((host.as_str(), port))
+    let addrs: Vec<SocketAddr> = tokio::net::lookup_host((host.as_str(), port))
         .await
-        .map_err(|e| FabricError::BlockedUrl(format!("DNS lookup failed: {e}")))?;
-    let mut count = 0usize;
-    for addr in addrs {
-        count += 1;
-        check_ip_allowed(addr.ip(), allow_private)?;
-    }
-    if count == 0 {
+        .map_err(|e| FabricError::BlockedUrl(format!("DNS lookup failed: {e}")))?
+        .collect();
+    if addrs.is_empty() {
         return Err(FabricError::BlockedUrl(
             "host resolved to no addresses".into(),
         ));
     }
+    for addr in &addrs {
+        check_ip_allowed(addr.ip(), allow_private)?;
+    }
+    Ok((url, addrs))
+}
+
+/// Resolve DNS for an already-validated URL and verify every resolved IP passes SSRF checks.
+pub async fn resolve_and_check_url(raw: &str, allow_private: bool) -> Result<Url, FabricError> {
+    let (url, _) = resolve_and_check_addrs(raw, allow_private).await?;
     Ok(url)
+}
+
+/// Resolve DNS, verify every resolved IP passes SSRF checks, and build a pinned `reqwest::Client`
+/// bound to those exact IP addresses (eliminating DNS-rebinding TOCTOU) with redirects disabled.
+pub async fn resolve_and_pin_client(
+    raw: &str,
+    allow_private: bool,
+    timeout: Duration,
+) -> Result<(Url, reqwest::Client), FabricError> {
+    let (url, addrs) = resolve_and_check_addrs(raw, allow_private).await?;
+    let host = url
+        .host_str()
+        .unwrap_or_default()
+        .trim_matches(['[', ']'])
+        .to_string();
+    let mut builder = reqwest::Client::builder()
+        .timeout(timeout)
+        .redirect(reqwest::redirect::Policy::none())
+        .user_agent(format!("OctopAI/{OCTOPAI_VERSION}"));
+    if host.parse::<IpAddr>().is_err() {
+        builder = builder.resolve_to_addrs(&host, &addrs);
+    }
+    let client = builder
+        .build()
+        .map_err(|e| FabricError::Upstream(format!("failed to build HTTP client: {e}")))?;
+    Ok((url, client))
+}
+
+/// Validate a model identifier interpolated into an upstream URL path (prevents path/query injection).
+pub fn validate_model_id(model: &str) -> Result<&str, FabricError> {
+    let m = model.trim();
+    if m.is_empty()
+        || m.len() > 128
+        || m.contains("..")
+        || !m
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+    {
+        return Err(FabricError::Upstream(
+            "model identifier must be 1..=128 ASCII letters, digits, '.', '_', or '-' (no '..')"
+                .into(),
+        ));
+    }
+    Ok(m)
 }
 
 pub fn check_ip_allowed(ip: IpAddr, allow_private: bool) -> Result<(), FabricError> {
     match ip {
         IpAddr::V4(v4) => {
-            if v4.is_link_local() || v4.is_multicast() || v4.is_broadcast() || v4.is_unspecified() {
+            let oct = v4.octets();
+            // Always block cloud metadata (169.254/16 via is_link_local, 100.100.100.200),
+            // 0.0.0.0/8, multicast, broadcast, unspecified, documentation, benchmarking, reserved.
+            if oct[0] == 0
+                || oct == [100, 100, 100, 200]
+                || v4.is_link_local()
+                || v4.is_multicast()
+                || v4.is_broadcast()
+                || v4.is_unspecified()
+                || v4.is_documentation()
+                || (oct[0] == 198 && (oct[1] == 18 || oct[1] == 19))
+                || oct[0] >= 240
+            {
                 return Err(FabricError::BlockedUrl(
-                    "link-local, multicast, or unspecified IPv4 is blocked".into(),
+                    "link-local, cloud metadata, multicast, documentation, reserved, or unspecified IPv4 is blocked"
+                        .into(),
                 ));
             }
-            let oct = v4.octets();
             // Block CGNAT 100.64.0.0/10 unless private explicitly enabled; always block 169.254/16
             if !allow_private
                 && (v4.is_private()
@@ -635,22 +705,78 @@ pub fn check_ip_allowed(ip: IpAddr, allow_private: bool) -> Result<(), FabricErr
             }
         }
         IpAddr::V6(v6) => {
-            if v6.is_multicast() || v6.is_unspecified() {
+            // Check IPv4-mapped (::ffff:a.b.c.d) and deprecated IPv4-compatible (::a.b.c.d) first.
+            // Note: `::1` (loopback) and `::` (unspecified) are handled explicitly below.
+            if !v6.is_loopback() && !v6.is_unspecified() {
+                if let Some(v4) = v6.to_ipv4_mapped().or_else(|| v6.to_ipv4()) {
+                    return check_ip_allowed(IpAddr::V4(v4), allow_private);
+                }
+            }
+            let segs = v6.segments();
+            // Always block AWS IPv6 IMDS (fd00:ec2::254) even when allow_private=true
+            if segs == [0xfd00, 0x0ec2, 0, 0, 0, 0, 0, 0x0254] {
                 return Err(FabricError::BlockedUrl(
-                    "multicast/unspecified IPv6 is blocked".into(),
+                    "cloud metadata IPv6 address is blocked".into(),
                 ));
             }
-            let seg0 = v6.segments()[0];
-            if (seg0 & 0xffc0) == 0xfe80 {
+            // NAT64 well-known prefix 64:ff9b::/96 embeds IPv4 in the final 32 bits
+            if segs[0] == 0x0064
+                && segs[1] == 0xff9b
+                && segs[2] == 0
+                && segs[3] == 0
+                && segs[4] == 0
+                && segs[5] == 0
+            {
+                let embedded = Ipv4Addr::new(
+                    (segs[6] >> 8) as u8,
+                    (segs[6] & 0xff) as u8,
+                    (segs[7] >> 8) as u8,
+                    (segs[7] & 0xff) as u8,
+                );
+                return check_ip_allowed(IpAddr::V4(embedded), allow_private);
+            }
+            // 6to4 prefix 2002::/16 embeds IPv4 in segs[1..=2]
+            if segs[0] == 0x2002 {
+                let embedded = Ipv4Addr::new(
+                    (segs[1] >> 8) as u8,
+                    (segs[1] & 0xff) as u8,
+                    (segs[2] >> 8) as u8,
+                    (segs[2] & 0xff) as u8,
+                );
+                return check_ip_allowed(IpAddr::V4(embedded), allow_private);
+            }
+            // Teredo prefix 2001:0000::/32 embeds server IPv4 in segs[2..=3] and XOR-obfuscated client IPv4 in segs[6..=7]
+            if segs[0] == 0x2001 && segs[1] == 0x0000 {
+                let server_v4 = Ipv4Addr::new(
+                    (segs[2] >> 8) as u8,
+                    (segs[2] & 0xff) as u8,
+                    (segs[3] >> 8) as u8,
+                    (segs[3] & 0xff) as u8,
+                );
+                let c6 = !segs[6];
+                let c7 = !segs[7];
+                let client_v4 = Ipv4Addr::new(
+                    (c6 >> 8) as u8,
+                    (c6 & 0xff) as u8,
+                    (c7 >> 8) as u8,
+                    (c7 & 0xff) as u8,
+                );
+                check_ip_allowed(IpAddr::V4(server_v4), allow_private)?;
+                return check_ip_allowed(IpAddr::V4(client_v4), allow_private);
+            }
+            if v6.is_multicast() || v6.is_unspecified() || (segs[0] == 0x2001 && segs[1] == 0x0db8)
+            {
+                return Err(FabricError::BlockedUrl(
+                    "multicast, documentation, or unspecified IPv6 is blocked".into(),
+                ));
+            }
+            if (segs[0] & 0xffc0) == 0xfe80 {
                 return Err(FabricError::BlockedUrl("link-local IPv6 is blocked".into()));
             }
-            if !allow_private && (v6.is_loopback() || (seg0 & 0xfe00) == 0xfc00) {
+            if !allow_private && (v6.is_loopback() || (segs[0] & 0xfe00) == 0xfc00) {
                 return Err(FabricError::BlockedUrl(
                     "private/loopback IPv6 is blocked".into(),
                 ));
-            }
-            if let Some(mapped) = v6.to_ipv4_mapped() {
-                return check_ip_allowed(IpAddr::V4(mapped), allow_private);
             }
         }
     }
@@ -660,7 +786,7 @@ pub fn check_ip_allowed(ip: IpAddr, allow_private: bool) -> Result<(), FabricErr
 /// Call a configured external LLM provider (`openai_compat`, `anthropic`, `gemini`).
 #[allow(clippy::too_many_arguments)]
 pub async fn call_llm_provider(
-    client: &reqwest::Client,
+    _client: &reqwest::Client,
     kind: &str,
     base_url: &str,
     model: &str,
@@ -669,7 +795,8 @@ pub async fn call_llm_provider(
     user_prompt: &str,
     allow_private: bool,
 ) -> Result<String, FabricError> {
-    let base = resolve_and_check_url(base_url, allow_private).await?;
+    let (base, client) =
+        resolve_and_pin_client(base_url, allow_private, Duration::from_secs(30)).await?;
     let base_str = base.as_str().trim_end_matches('/');
     match kind {
         "openai_compat" => {
@@ -745,8 +872,9 @@ pub async fn call_llm_provider(
             let key = api_key.filter(|s| !s.is_empty()).ok_or_else(|| {
                 FabricError::Upstream("Gemini provider requires an API key".into())
             })?;
+            let safe_model = validate_model_id(model)?;
             // Send API key in header (never in URL query parameters).
-            let endpoint = format!("{base_str}/v1beta/models/{model}:generateContent");
+            let endpoint = format!("{base_str}/v1beta/models/{safe_model}:generateContent");
             let resp = client
                 .post(&endpoint)
                 .timeout(Duration::from_secs(30))
@@ -1201,6 +1329,50 @@ mod tests {
         assert!(validate_upstream_url("https://10.0.0.1/api", false).is_err());
         assert!(validate_upstream_url("https://[::1]/api", false).is_err());
         assert!(validate_upstream_url("https://[fe80::1]/api", true).is_err());
+        // Regression: 0.0.0.0/8, CGNAT, documentation, decimal/hex/octal IPv4, IPv4-mapped/compat IPv6,
+        // NAT64, ULA, and trailing-dot metadata/localhost FQDNs
+        assert!(validate_upstream_url("https://0.1.2.3/api", true).is_err());
+        assert!(validate_upstream_url("https://100.64.0.1/api", false).is_err());
+        assert!(validate_upstream_url("https://192.0.2.1/api", true).is_err());
+        assert!(validate_upstream_url("https://240.0.0.1/api", true).is_err());
+        assert!(validate_upstream_url("https://2130706433/api", false).is_err());
+        assert!(validate_upstream_url("https://0x7f000001/api", false).is_err());
+        assert!(validate_upstream_url("https://0177.0.0.1/api", false).is_err());
+        assert!(validate_upstream_url("https://[::ffff:127.0.0.1]/api", false).is_err());
+        assert!(validate_upstream_url("https://[::ffff:169.254.169.254]/api", true).is_err());
+        assert!(validate_upstream_url("https://[::127.0.0.1]/api", false).is_err());
+        assert!(validate_upstream_url("https://[64:ff9b::169.254.169.254]/api", true).is_err());
+        assert!(validate_upstream_url("https://[fc00::1]/api", false).is_err());
+        assert!(validate_upstream_url("https://[2001:db8::1]/api", true).is_err());
+        let trailing_meta = ["https://metadata.", "google", ".internal./"].concat();
+        assert!(validate_upstream_url(&trailing_meta, true).is_err());
+        assert!(validate_upstream_url("https://localhost./api", false).is_err());
+
+        // Regression N1: 6to4 (2002::/16), Teredo (2001::/32), and DNS-resolved cloud metadata IPs
+        // (100.100.100.200, fd00:ec2::254) blocked even when allow_private=true.
+        assert!(validate_upstream_url("https://[2002:7f00:0001::1]/api", false).is_err());
+        assert!(validate_upstream_url("https://[2002:a9fe:a9fe::1]/api", true).is_err());
+        // Teredo with obfuscated 127.0.0.1 (~0x7f00 = 0x80ff, ~0x0001 = 0xfffe)
+        assert!(validate_upstream_url(
+            "https://[2001:0000:4136:e378:8000:63bf:80ff:fffe]/api",
+            false
+        )
+        .is_err());
+        // Teredo with obfuscated 169.254.169.254 (~0xa9fe = 0x5601)
+        assert!(validate_upstream_url(
+            "https://[2001:0000:4136:e378:8000:63bf:5601:5601]/api",
+            true
+        )
+        .is_err());
+        assert!(check_ip_allowed(IpAddr::V4(Ipv4Addr::new(100, 100, 100, 200)), true).is_err());
+        assert!(check_ip_allowed("fd00:ec2::254".parse().unwrap(), true).is_err());
+
+        // Regression: Gemini model path-injection validation
+        assert!(validate_model_id("gemini-2.5-flash").is_ok());
+        assert!(validate_model_id("../other").is_err());
+        assert!(validate_model_id("gemini-2.5-flash?alt=media").is_err());
+        assert!(validate_model_id("models/evil#frag").is_err());
+        assert!(validate_model_id("").is_err());
     }
 
     #[test]

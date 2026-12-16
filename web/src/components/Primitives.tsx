@@ -1,5 +1,5 @@
-// OctopAI v1.0.0 — Reusable UI primitives with strict runtime polarity & honest empty states
-// Author: Prof Ash (ash@keyexchange.com) — Apache-2.0
+// OctopAI v1.0.1 — Reusable UI primitives with strict runtime polarity & honest empty states
+// Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
 
 import { useState, type ReactNode } from 'react';
 import { AlertTriangle, Check, Copy, RefreshCw } from 'lucide-react';

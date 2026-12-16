@@ -4,7 +4,7 @@ metadata:
   name: octopai
   labels:
     app.kubernetes.io/name: octopai
-    app.kubernetes.io/version: "1.0.0"
+    app.kubernetes.io/version: "1.0.1"
 spec:
   serviceName: octopai
   replicas: 1
@@ -16,6 +16,7 @@ spec:
       labels:
         app.kubernetes.io/name: octopai
     spec:
+      automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
@@ -25,7 +26,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: octopai-node
-          image: octopai:1.0.0
+          image: octopai:1.0.1
           ports:
             - name: https
               containerPort: 8443
@@ -48,6 +49,13 @@ spec:
             readOnlyRootFilesystem: true
             capabilities:
               drop: ["ALL"]
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "256Mi"
+            limits:
+              cpu: "2"
+              memory: "1Gi"
           livenessProbe:
             httpGet:
               path: /healthz

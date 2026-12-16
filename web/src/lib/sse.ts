@@ -1,5 +1,5 @@
-// OctopAI v1.0.0 — SSE event parser & summary formatter
-// Author: Prof Ash (ash@keyexchange.com) — Apache-2.0
+// OctopAI v1.0.1 — SSE event parser & summary formatter
+// Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
 
 import type { LiveStreamItem, SseEventKind } from './types';
 

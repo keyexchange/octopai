@@ -1,11 +1,11 @@
 # 📦 Installation & Operations Guide
 
-**Author:** Prof Ash (ash@keyexchange.com) · **Version:** `1.0.0` · **License:** [Apache-2.0](../LICENSE)
+**Author:** Prof Ash (ash@keyexchange.org) · **Version:** `1.0.1` · **License:** [Apache-2.0](../LICENSE)
 
 > **TL;DR**
 > - **Fastest local start:** Build `web/` with `npm`, build `octopai-node` with `cargo build --release --workspace`, and run `./target/release/octopai-node --config config/local_mesh.toml`.
 > - **Production must-haves:** Set a 32-byte `OCTOPAI_MASTER_KEY`, enable TLS 1.3 (`OCTOPAI_TLS_CERT` and `OCTOPAI_TLS_KEY`), use a persistent volume for SQLite WAL, and complete first-run admin setup immediately.
-> - **Zero mandatory dependencies:** External LLMs are optional HTTP adapters; peer nodes support registry and status probing; Qdrant and Zenoh REST are registration-only in `v1.0.0` (live sync/forwarding planned).
+> - **Zero mandatory dependencies:** External LLMs are optional HTTP adapters; peer nodes support registry and status probing; Qdrant and Zenoh REST are registration-only in `v1.0.1` (live sync/forwarding planned).
 
 ---
 
@@ -13,7 +13,7 @@
 
 ```mermaid
 flowchart LR
-  START["Deploy OctopAI v1.0.0"] --> A["Local Dev: Cargo + Node"]
+  START["Deploy OctopAI v1.0.1"] --> A["Local Dev: Cargo + Node"]
   START --> B["Single Host: Binary + systemd"]
   START --> C["Containers: Docker / Podman + Compose"]
   START --> D["Cluster: Kubernetes StatefulSet"]
@@ -81,7 +81,7 @@ Both **Docker** and **Podman** work with the repository's `Containerfile` and `c
 
 ```bash
 # Build image
-docker build -f Containerfile -t octopai:1.0.0 .
+docker build -f Containerfile -t octopai:1.0.1 .
 
 # Generate a persistent master key (store in your secret manager)
 export OCTOPAI_MASTER_KEY="$(openssl rand -hex 32)"
@@ -91,13 +91,13 @@ docker run -d --name octopai-alpha \
   -p 127.0.0.1:8080:8080 \
   -e OCTOPAI_MASTER_KEY \
   -v octopai-alpha-data:/var/lib/octopai \
-  octopai:1.0.0
+  octopai:1.0.1
 
 # Check readiness
 curl -sf http://127.0.0.1:8080/readyz
 ```
 
-For rootless Podman, swap `docker` for `podman` (and `podman compose` for `docker compose`).
+For rootless Podman, swap `docker` for `podman` (and `podman compose` for `docker compose`). The `Containerfile` defaults to `OCTOPAI_ENV=production`, and its `HEALTHCHECK` derives the port from `OCTOPAI_BIND` and probes `https://` automatically when `OCTOPAI_TLS_CERT` is set.
 
 ### Multi-Node Mesh with Compose
 
@@ -109,7 +109,7 @@ docker compose -f compose.yaml up -d
 docker compose -f compose.yaml ps
 docker compose -f compose.yaml logs -f
 
-# Optional: start with the adapters profile (Qdrant + Ollama)
+# Optional: start with the adapters profile (pinned qdrant:v1.13.4 + ollama:0.6.2)
 docker compose -f compose.yaml --profile adapters up -d
 ```
 
@@ -117,7 +117,7 @@ docker compose -f compose.yaml --profile adapters up -d
 
 ## 4. TLS 1.3 Setup (`rustls`)
 
-When `OCTOPAI_TLS_CERT` and `OCTOPAI_TLS_KEY` are set (PEM format), `octopai-node` enables **TLS 1.3** via `rustls` and upgrades session and CSRF cookies to `__Host-octopai_session` and `__Host-octopai_csrf` with the `Secure` flag.
+When `OCTOPAI_TLS_CERT` and `OCTOPAI_TLS_KEY` are set (PEM format), `octopai-node` enables **TLS 1.3** via `rustls` and upgrades session and CSRF cookies to `__Host-octopai_session` and `__Host-octopai_csrf` with the `Secure` flag. Startup fails closed if only one of `tls.cert_path` or `tls.key_path` is set.
 
 ### Local Testing with a Private CA (Never Commit Keys)
 
@@ -166,7 +166,7 @@ In production, issue certificates from ACME / Let's Encrypt or your internal PKI
 | Default `node.bind` | `127.0.0.1:8080` (plain HTTP on loopback) | `127.0.0.1:8443` (TLS 1.3) |
 | `node.data_dir` | `./data` | `/var/lib/octopai` |
 | Static dirs | `./web/dist`, `./docs/site`, `./assets/brand` | `/opt/octopai/web`, `/opt/octopai/docs`, `/opt/octopai/brand` |
-| `OCTOPAI_MASTER_KEY` | Optional (ephemeral CSPRNG with warning if unset) | **Required** (64 hex chars = 32 bytes; fails closed if unset) |
+| `OCTOPAI_MASTER_KEY` | Optional (persists random `<data_dir>/.dev_master_key` `0600` with warning if unset) | **Required** (64 hex chars = 32 bytes; fails closed if unset) |
 | TLS 1.3 | Off unless cert/key provided | `/etc/octopai/tls/tls.crt` & `tls.key` (or `OCTOPAI_TLS_*`) |
 | Session TTL / idle | `28800` s (8 h) / `3600` s (1 h) | `14400` s (4 h) / `1800` s (30 min) |
 | Rate limits (API / auth) | `240` / `30` req/min | `180` / `15` req/min |
@@ -194,10 +194,13 @@ Environment variables override matching values from the TOML config file (check 
 | `OCTOPAI_ALLOW_PRIVATE_UPSTREAMS` | No | `false` | Set `true` to allow SSRF guard to reach loopback/RFC1918 upstreams (e.g., local Ollama, Qdrant, LAN peers) |
 | `OCTOPAI_ALLOWED_ORIGINS` | No | `https://127.0.0.1:8443` | Comma-separated allow-listed CORS origins (never `*`) |
 | `OCTOPAI_ALLOW_PUBLIC_REGISTRATION` | No | `true` (prod: `false`) | Overrides `security.allow_public_registration` |
+| `OCTOPAI_FORCE_SECURE_COOKIES` | No | `false` (prod: `true`) | Forces `__Host-` + `Secure` cookies and HSTS even behind a TLS-terminating reverse proxy |
 | `OCTOPAI_RATE_LIMIT_PER_MINUTE` | No | `240` (prod: `180`) | Overrides `security.rate_limit_per_minute` |
+| `OCTOPAI_AUTH_RATE_LIMIT_PER_MINUTE` | No | `30` (prod: `15`) | Overrides `security.auth_rate_limit_per_minute` |
 | `OCTOPAI_WEB_DIR` | No | `web/dist` | Path to compiled Studio UI static files |
 | `OCTOPAI_DOCS_DIR` | No | `docs/site` | Path to interactive Docs SPA |
 | `OCTOPAI_BRAND_DIR` | No | `assets/brand` | Path to brand assets served under `/brand/*` |
+| `OCTOPAI_URL` | No (`octopai-cli`) | `http://127.0.0.1:8080` | Base URL used by `octopai-cli` (alternative to `--url`) |
 | `RUST_LOG` | No | `info,octopai=info` | Structured log verbosity filter |
 
 ---
@@ -206,11 +209,11 @@ Environment variables override matching values from the TOML config file (check 
 
 ### systemd Service (Linux)
 
-Create a dedicated `octopai` user, put `OCTOPAI_MASTER_KEY` in `/etc/octopai/octopai.env` (`chmod 0600`), and install `deploy/octopai.service` (or adapt the `/opt/octopai` example below):
+Create a dedicated `octopai` user, copy `octopai-node` to `/usr/local/bin/octopai-node` and `config/production.toml` to `/etc/octopai/production.toml`, put `OCTOPAI_MASTER_KEY` in `/etc/octopai/octopai.env` (`chmod 0600`), and install `deploy/octopai.service` to `/etc/systemd/system/octopai.service`:
 
 ```ini
 [Unit]
-Description=OctopAI Cognitive Fabric Node (v1.0.0)
+Description=OctopAI Distributed Cognitive Fabric Node
 After=network-online.target
 Wants=network-online.target
 
@@ -218,17 +221,32 @@ Wants=network-online.target
 Type=simple
 User=octopai
 Group=octopai
-WorkingDirectory=/opt/octopai
-EnvironmentFile=/etc/octopai/octopai.env
-ExecStart=/opt/octopai/bin/octopai-node --config /opt/octopai/config/production.toml
+EnvironmentFile=-/etc/octopai/octopai.env
+ExecStart=/usr/local/bin/octopai-node --config /etc/octopai/production.toml
 Restart=on-failure
 RestartSec=3
-NoNewPrivileges=true
-PrivateTmp=true
+WorkingDirectory=/var/lib/octopai
+
+# Hardening
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
 ProtectSystem=strict
-ProtectHome=true
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
 ReadWritePaths=/var/lib/octopai
-LimitNOFILE=65536
+CapabilityBoundingSet=
+AmbientCapabilities=
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+SystemCallArchitectures=native
+UMask=0077
 
 [Install]
 WantedBy=multi-user.target
@@ -236,8 +254,8 @@ WantedBy=multi-user.target
 
 ```bash
 sudo systemctl daemon-reload
-sudo systemctl enable --now octopai-node
-sudo journalctl -u octopai-node -f
+sudo systemctl enable --now octopai
+sudo journalctl -u octopai -f
 ```
 
 ### Kubernetes (StatefulSet)
@@ -248,7 +266,7 @@ Because each node owns a SQLite WAL database, signing keys, and a distinct `node
 - Mount TLS certs from a `kubernetes.io/tls` `Secret` into `/etc/octopai/tls` (`readOnly: true`).
 - Wire `livenessProbe` to `GET /healthz` and `readinessProbe` to `GET /readyz`.
 - Scrape `GET /metrics` from an internal Prometheus `ServiceMonitor`.
-- Set `securityContext`: `runAsNonRoot: true`, `readOnlyRootFilesystem: true`, `allowPrivilegeEscalation: false`, `capabilities.drop: ["ALL"]`.
+- Set `automountServiceAccountToken: false`, container `resources` (requests `250m` CPU / `256Mi` memory; limits `2` CPU / `1Gi` memory), and `securityContext`: `runAsNonRoot: true`, `readOnlyRootFilesystem: true`, `allowPrivilegeEscalation: false`, `capabilities.drop: ["ALL"]`.
 - Apply `deploy/kubernetes.yaml` as a starting manifest, and see the deep-dive below for Linux Firecracker / KVM host isolation notes.
 
 ---
@@ -268,8 +286,8 @@ OctopAI runs standalone without any of these services. Register optional adapter
 | **OpenAI** | `openai_compat` | `https://api.openai.com/v1` | Requires `api_key` |
 | **Anthropic** | `anthropic` | `https://api.anthropic.com` | Requires `api_key` |
 | **Gemini API** | `gemini` | `https://generativelanguage.googleapis.com` | Requires `api_key` |
-| **Qdrant** | `qdrant` | `http://127.0.0.1:6333` | Registration only in `v1.0.0` (live vector sync is `PLANNED`) |
-| **Zenoh REST plugin** | `zenoh_rest` | `http://127.0.0.1:8001` | Registration only in `v1.0.0` (live REST forwarding is `PLANNED`) |
+| **Qdrant** | `qdrant` | `http://127.0.0.1:6333` | Registration only in `v1.0.1` (live vector sync is `PLANNED`) |
+| **Zenoh REST plugin** | `zenoh_rest` | `http://127.0.0.1:8001` | Registration only in `v1.0.1` (live REST forwarding is `PLANNED`) |
 
 Example registration using an `admin` Bearer key:
 
@@ -319,7 +337,7 @@ Store a backup of `OCTOPAI_MASTER_KEY` separately in your secrets manager. Witho
 <summary><strong>Deep Dive: Running Inside a Firecracker MicroVM or Air-Gapped Network</strong></summary>
 
 - **Air-gapped operation:** Neither `octopai-node`, the Studio UI, nor `docs/site/` loads any external CDN scripts, fonts, or telemetry beacons. Build the container image (or vendor Cargo/npm dependencies) on a connected host, transfer the image archive, and run with zero outbound internet access.
-- **Firecracker / KVM isolation:** `octopai-node` does not launch Firecracker microVMs itself in `v1.0.0` (`PLANNED` for `v1.3.x`). On Linux bare metal with `/dev/kvm`, place each `octopai-node` binary and its SQLite volume inside its own Firecracker microVM (or Incus/Proxmox VM) to combine `wasmi` software isolation with hardware virtualization.
+- **Firecracker / KVM isolation:** `octopai-node` does not launch Firecracker microVMs itself in `v1.0.1` (`PLANNED` for `v1.3.x`). On Linux bare metal with `/dev/kvm`, place each `octopai-node` binary and its SQLite volume inside its own Firecracker microVM (or Incus/Proxmox VM) to combine `wasmi` software isolation with hardware virtualization.
 - **Reverse proxy note:** If terminating TLS at Caddy, Nginx, or Envoy, enable WebSocket upgrades for `/api/v1/voice/ws`, disable response buffering (`proxy_buffering off`) for the SSE stream `/api/v1/events`, and keep `octopai-node` bound to `127.0.0.1`.
 
 </details>

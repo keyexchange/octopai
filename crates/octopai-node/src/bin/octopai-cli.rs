@@ -1,5 +1,5 @@
 //! `octopai-cli` — Command-line client and offline codec/key utility for OctopAI.
-//! Author: Prof Ash (ash@keyexchange.com)
+//! Author: Prof Ash (ash@keyexchange.org)
 
 #![forbid(unsafe_code)]
 
@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 #[command(
     name = "octopai-cli",
     version = OCTOPAI_VERSION,
-    author = "Prof Ash <ash@keyexchange.com>",
+    author = "Prof Ash <ash@keyexchange.org>",
     about = "Inspect, route, verify, and encode payloads on an OctopAI cognitive fabric"
 )]
 struct Cli {

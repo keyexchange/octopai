@@ -1,5 +1,5 @@
-// OctopAI v1.0.0 — Theme preference helper (only UI preference in localStorage)
-// Author: Prof Ash (ash@keyexchange.com) — Apache-2.0
+// OctopAI v1.0.1 — Theme preference helper (only UI preference in localStorage)
+// Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
 
 export type ThemeMode = 'dark' | 'light';
 

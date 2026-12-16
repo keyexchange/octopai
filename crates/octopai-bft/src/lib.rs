@@ -104,7 +104,7 @@ pub fn compute_quorum(total_validators: usize, healthy: usize, quarantined: usiz
     let required = if total_validators == 0 {
         0
     } else {
-        (2 * total_validators) / 3 + 1
+        ((2 * (total_validators as u128)) / 3 + 1) as usize
     };
     QuorumInfo {
         n: total_validators,
@@ -136,6 +136,46 @@ pub fn vote_sign_bytes(height: u64, view: u32, phase: VotePhase, block_hash: &st
         phase.as_str()
     )
     .into_bytes()
+}
+
+pub fn compute_validator_set_hash(validators: &BTreeMap<String, String>) -> String {
+    let mut parts: Vec<String> = Vec::with_capacity(validators.len());
+    for (id, pk) in validators {
+        parts.push(format!("{id}={pk}"));
+    }
+    let joined = parts.join("\n");
+    blake3_domain_hex(
+        "octopai.bft.valset.v1",
+        &[&(validators.len() as u64).to_le_bytes(), joined.as_bytes()],
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn compute_block_hash_v2(
+    height: u64,
+    prev_hash: &str,
+    proposer_id: &str,
+    topic: &str,
+    payload_hash: &str,
+    view: u32,
+    timestamp: &str,
+    validator_count: usize,
+    validator_set_hash: &str,
+) -> String {
+    blake3_domain_hex(
+        "octopai.bft.block.v2",
+        &[
+            &height.to_le_bytes(),
+            prev_hash.as_bytes(),
+            proposer_id.as_bytes(),
+            topic.as_bytes(),
+            payload_hash.as_bytes(),
+            &view.to_le_bytes(),
+            timestamp.as_bytes(),
+            &(validator_count as u64).to_le_bytes(),
+            validator_set_hash.as_bytes(),
+        ],
+    )
 }
 
 pub fn compute_block_hash(
@@ -189,6 +229,10 @@ pub struct BftBlock {
     pub payload_hash: String,
     pub validator_count: usize,
     pub quorum_required: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub validator_set_hash: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub validator_ids: Option<Vec<String>>,
     pub precommits: Vec<SignedVote>,
     pub pq_sig_b64: String,
     pub pq_sig_fingerprint: String,
@@ -287,8 +331,14 @@ pub fn run_consensus_round(
         break;
     }
 
+    let valset_map: BTreeMap<String, String> = validators
+        .iter()
+        .map(|v| (v.id.clone(), v.identity.public_key_hex()))
+        .collect();
+    let valset_hash = compute_validator_set_hash(&valset_map);
+    let valset_ids: Vec<String> = valset_map.keys().cloned().collect();
     let proposer_id = validators[proposer_idx].id.clone();
-    let proposed_hash = compute_block_hash(
+    let proposed_hash = compute_block_hash_v2(
         height,
         prev_hash,
         &proposer_id,
@@ -296,6 +346,8 @@ pub fn run_consensus_round(
         &payload_hash,
         chosen_view,
         &timestamp,
+        n,
+        &valset_hash,
     );
     let conflicting_hash = blake3_domain_hex(
         "octopai.bft.conflict.v1",
@@ -413,6 +465,8 @@ pub fn run_consensus_round(
             payload_hash,
             validator_count: n,
             quorum_required: quorum.required,
+            validator_set_hash: Some(valset_hash),
+            validator_ids: Some(valset_ids),
             precommits: precommits.iter().filter(|v| v.valid).cloned().collect(),
             pq_sig_b64: hybrid.ml_dsa_65_sig_b64,
             pq_sig_fingerprint: hybrid.pq_sig_fingerprint,
@@ -607,6 +661,14 @@ pub fn verify_chain(
     let mut expected_prev = GENESIS_HASH.to_string();
     let mut sigs_verified = 0usize;
 
+    if !blocks.is_empty() && known_validators.len() < 4 {
+        issues.push(format!(
+            "insufficient known validators for BFT: {} < 4",
+            known_validators.len()
+        ));
+    }
+    let min_bft_quorum = compute_quorum(4, 4, 0).required;
+
     for (idx, blk) in blocks.iter().enumerate() {
         let expected_h = (idx as u64) + 1;
         if blk.height != expected_h {
@@ -618,15 +680,96 @@ pub fn verify_chain(
         if blk.prev_hash != expected_prev {
             issues.push(format!("block {} prev_hash mismatch", blk.height));
         }
-        let recomputed = compute_block_hash(
-            blk.height,
-            &blk.prev_hash,
-            &blk.proposer_id,
-            &blk.topic,
-            &blk.payload_hash,
-            blk.view,
-            &blk.timestamp,
-        );
+        let (recomputed, expected_quorum, bound_members): (String, usize, Option<BTreeSet<&str>>) =
+            if let Some(ref vset_hash) = blk.validator_set_hash {
+                let h = compute_block_hash_v2(
+                    blk.height,
+                    &blk.prev_hash,
+                    &blk.proposer_id,
+                    &blk.topic,
+                    &blk.payload_hash,
+                    blk.view,
+                    &blk.timestamp,
+                    blk.validator_count,
+                    vset_hash,
+                );
+                if blk.validator_count < 4 {
+                    issues.push(format!(
+                        "block {} bound validator_count {} < 4",
+                        blk.height, blk.validator_count
+                    ));
+                }
+                let mut members = BTreeSet::new();
+                let mut subset_map = BTreeMap::new();
+                match blk.validator_ids.as_ref() {
+                    Some(ids) => {
+                        if ids.len() != blk.validator_count {
+                            issues.push(format!(
+                                "block {} validator_ids length {} != validator_count {}",
+                                blk.height,
+                                ids.len(),
+                                blk.validator_count
+                            ));
+                        }
+                        for id in ids {
+                            if !members.insert(id.as_str()) {
+                                issues.push(format!(
+                                    "block {} duplicate validator_id {}",
+                                    blk.height, id
+                                ));
+                                continue;
+                            }
+                            if let Some(pk) = known_validators.get(id) {
+                                subset_map.insert(id.clone(), pk.clone());
+                            } else {
+                                issues.push(format!(
+                                    "block {} bound validator {} not in known_validators",
+                                    blk.height, id
+                                ));
+                            }
+                        }
+                        let recomputed_vset = compute_validator_set_hash(&subset_map);
+                        if recomputed_vset != *vset_hash {
+                            issues
+                                .push(format!("block {} validator_set_hash mismatch", blk.height));
+                        }
+                    }
+                    None => {
+                        issues.push(format!(
+                            "block {} missing validator_ids for bound validator_set_hash",
+                            blk.height
+                        ));
+                    }
+                }
+                let exp_q =
+                    compute_quorum(blk.validator_count.max(4), blk.validator_count.max(4), 0)
+                        .required
+                        .max(min_bft_quorum);
+                (h, exp_q, Some(members))
+            } else {
+                // Legacy v1 block without bound validator_set_hash: verify v1 hash and
+                // enforce quorum derived from stored validator_count, never below compute_quorum(4).
+                let h = compute_block_hash(
+                    blk.height,
+                    &blk.prev_hash,
+                    &blk.proposer_id,
+                    &blk.topic,
+                    &blk.payload_hash,
+                    blk.view,
+                    &blk.timestamp,
+                );
+                if blk.validator_count < 4 {
+                    issues.push(format!(
+                        "block {} legacy validator_count {} < 4",
+                        blk.height, blk.validator_count
+                    ));
+                }
+                let exp_q =
+                    compute_quorum(blk.validator_count.max(4), blk.validator_count.max(4), 0)
+                        .required
+                        .max(min_bft_quorum);
+                (h, exp_q, None)
+            };
         if recomputed != blk.block_hash {
             issues.push(format!("block {} hash mismatch", blk.height));
         }
@@ -642,6 +785,15 @@ pub fn verify_chain(
                 ));
                 continue;
             }
+            if let Some(ref members) = bound_members {
+                if !members.contains(vote.validator_id.as_str()) {
+                    issues.push(format!(
+                        "block {} precommit from validator {} outside bound set",
+                        blk.height, vote.validator_id
+                    ));
+                    continue;
+                }
+            }
             let Some(expected_pk) = known_validators.get(&vote.validator_id) else {
                 issues.push(format!(
                     "block {} unknown validator {}",
@@ -649,6 +801,17 @@ pub fn verify_chain(
                 ));
                 continue;
             };
+            if vote.height != blk.height
+                || vote.view != blk.view
+                || vote.phase != VotePhase::Precommit
+                || vote.block_hash != blk.block_hash
+            {
+                issues.push(format!(
+                    "block {} mismatched precommit metadata from {}",
+                    blk.height, vote.validator_id
+                ));
+                continue;
+            }
             if verify_ed25519_hex(expected_pk, &msg, &vote.signature_hex).is_ok() {
                 valid_votes += 1;
                 sigs_verified += 1;
@@ -659,10 +822,17 @@ pub fn verify_chain(
                 ));
             }
         }
-        if valid_votes < blk.quorum_required {
+        let min_required = expected_quorum.max(blk.quorum_required);
+        if blk.quorum_required < expected_quorum {
             issues.push(format!(
-                "block {} quorum shortfall: {valid_votes} < {}",
-                blk.height, blk.quorum_required
+                "block {} forged quorum_required {} < expected {}",
+                blk.height, blk.quorum_required, expected_quorum
+            ));
+        }
+        if valid_votes < min_required {
+            issues.push(format!(
+                "block {} quorum shortfall: {valid_votes} < {min_required}",
+                blk.height
             ));
         }
         if verify_ed25519_hex(
@@ -729,6 +899,12 @@ mod tests {
             let q = compute_quorum(n, n, 0);
             assert!(2 * q.required - n > q.f, "n={n}");
         }
+        // Extreme validator counts must not overflow usize in 2 * n.
+        let high = 1usize << (usize::BITS - 1);
+        let q_high = compute_quorum(high, high, 0);
+        assert_eq!(q_high.required as u128, (2 * (high as u128)) / 3 + 1);
+        let q_max = compute_quorum(usize::MAX, usize::MAX, 0);
+        assert_eq!(q_max.required as u128, (2 * (usize::MAX as u128)) / 3 + 1);
     }
 
     #[test]
@@ -804,5 +980,166 @@ mod tests {
         assert!(!out.committed);
         assert_eq!(FaultMode::parse("equivocate"), Some(FaultMode::Equivocate));
         assert_eq!(FaultMode::parse("bogus"), None);
+    }
+
+    #[test]
+    fn regression_verify_chain_rejects_forged_quorum_and_replayed_prevote() {
+        let node = HybridIdentity::generate().unwrap();
+        let vals = make_validators(8);
+        let known: BTreeMap<String, String> = vals
+            .iter()
+            .map(|v| (v.id.clone(), v.identity.public_key_hex()))
+            .collect();
+        let out =
+            run_consensus_round(1, GENESIS_HASH, "task.commit", "payload", &vals, &node).unwrap();
+        let blk = out.block.unwrap();
+
+        // 1. Forging quorum_required=0 and stripping precommits must fail verification
+        let mut forged = blk.clone();
+        forged.quorum_required = 0;
+        forged.precommits.clear();
+        let rep = verify_chain(
+            &[forged],
+            &known,
+            &node.ed25519.public_key_hex(),
+            &node.pq_public_key_b64(),
+        );
+        assert!(!rep.valid, "forged quorum_required=0 must be rejected");
+        assert!(rep.issues.iter().any(|i| i.contains("quorum")));
+
+        // 2. Mutating vote metadata (view/phase/height) while keeping a valid precommit signature
+        //    for the block's message must still be rejected by the metadata guard.
+        let mut bad_meta = blk.clone();
+        bad_meta.precommits.truncate(6); // exactly quorum
+        bad_meta.precommits[0].view = blk.view + 1;
+        bad_meta.precommits[0].phase = VotePhase::Prevote;
+        bad_meta.precommits[0].height = blk.height + 1;
+        let rep2 = verify_chain(
+            &[bad_meta],
+            &known,
+            &node.ed25519.public_key_hex(),
+            &node.pq_public_key_b64(),
+        );
+        assert!(
+            !rep2.valid,
+            "mismatched vote metadata with valid sig must be rejected"
+        );
+        assert!(
+            rep2.issues
+                .iter()
+                .any(|i| i.contains("mismatched precommit metadata")),
+            "expected metadata mismatch issue, got: {:?}",
+            rep2.issues
+        );
+
+        // 3. Adding a 9th known validator after committing with 8 must keep historical blocks valid
+        let mut expanded_known = known.clone();
+        let extra = Ed25519Identity::generate();
+        expanded_known.insert("arm-8".into(), extra.public_key_hex());
+        let rep3 = verify_chain(
+            std::slice::from_ref(&blk),
+            &expanded_known,
+            &node.ed25519.public_key_hex(),
+            &node.pq_public_key_b64(),
+        );
+        assert!(
+            rep3.valid,
+            "adding a 9th validator after commit must keep historical block valid: {:?}",
+            rep3.issues
+        );
+
+        // 4. Forging a lower validator_count / quorum_required on a bound v2 block must fail
+        let mut forged_bound = blk.clone();
+        forged_bound.validator_count = 4;
+        forged_bound.quorum_required = 3;
+        forged_bound.precommits.truncate(3);
+        let rep4 = verify_chain(
+            &[forged_bound],
+            &known,
+            &node.ed25519.public_key_hex(),
+            &node.pq_public_key_b64(),
+        );
+        assert!(
+            !rep4.valid,
+            "forged lower bound validator_count/quorum_required must fail"
+        );
+        assert!(
+            rep4.issues.iter().any(|i| i.contains("hash mismatch")),
+            "expected bound header hash mismatch, got: {:?}",
+            rep4.issues
+        );
+
+        // 5. Legacy v1 block (no validator_set_hash / validator_ids in JSON) loads & verifies,
+        //    and rejects forged quorum below compute_quorum(4).
+        let legacy_hash = compute_block_hash(
+            1,
+            GENESIS_HASH,
+            &vals[0].id,
+            "legacy.topic",
+            &blake3_hex(b"legacy"),
+            0,
+            "2026-12-15T00:00:00Z",
+        );
+        let legacy_msg = vote_sign_bytes(1, 0, VotePhase::Precommit, &legacy_hash);
+        let legacy_precommits: Vec<SignedVote> = vals
+            .iter()
+            .take(6)
+            .map(|v| SignedVote {
+                validator_id: v.id.clone(),
+                validator_name: v.name.clone(),
+                pubkey_hex: v.identity.public_key_hex(),
+                height: 1,
+                view: 0,
+                phase: VotePhase::Precommit,
+                block_hash: legacy_hash.clone(),
+                signature_hex: v.identity.sign_hex(&legacy_msg),
+                valid: true,
+                outcome: "accepted".into(),
+            })
+            .collect();
+        let legacy_sig = node.sign(legacy_hash.as_bytes()).unwrap();
+        let legacy_json = serde_json::json!({
+            "height": 1,
+            "view": 0,
+            "prev_hash": GENESIS_HASH,
+            "block_hash": legacy_hash,
+            "proposer_id": vals[0].id,
+            "topic": "legacy.topic",
+            "payload_preview": "legacy",
+            "payload_hash": blake3_hex(b"legacy"),
+            "validator_count": 8,
+            "quorum_required": 6,
+            "precommits": legacy_precommits,
+            "pq_sig_b64": legacy_sig.ml_dsa_65_sig_b64,
+            "pq_sig_fingerprint": legacy_sig.pq_sig_fingerprint,
+            "ed25519_checkpoint_sig": legacy_sig.ed25519_sig_hex,
+            "timestamp": "2026-12-15T00:00:00Z"
+        });
+        let legacy_blk: BftBlock = serde_json::from_value(legacy_json).unwrap();
+        assert!(legacy_blk.validator_set_hash.is_none());
+        let rep5 = verify_chain(
+            std::slice::from_ref(&legacy_blk),
+            &expanded_known,
+            &node.ed25519.public_key_hex(),
+            &node.pq_public_key_b64(),
+        );
+        assert!(
+            rep5.valid,
+            "intact legacy v1 block must verify: {:?}",
+            rep5.issues
+        );
+        let mut forged_legacy = legacy_blk;
+        forged_legacy.quorum_required = 2;
+        forged_legacy.precommits.truncate(2);
+        let rep6 = verify_chain(
+            &[forged_legacy],
+            &expanded_known,
+            &node.ed25519.public_key_hex(),
+            &node.pq_public_key_b64(),
+        );
+        assert!(
+            !rep6.valid,
+            "legacy v1 block with forged quorum < compute_quorum(4) must fail"
+        );
     }
 }

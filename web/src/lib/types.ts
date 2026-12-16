@@ -1,5 +1,5 @@
-// OctopAI v1.0.0 — Canonical API & Domain Types
-// Author: Prof Ash (ash@keyexchange.com) — Apache-2.0
+// OctopAI v1.0.1 — Canonical API & Domain Types
+// Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
 
 export type UserRole = 'admin' | 'operator' | 'agent' | 'viewer';
 
@@ -260,11 +260,17 @@ export interface TaskDetailResponse {
 // BFT Consensus
 export interface BftVote {
   validator_id?: string;
+  validator_name?: string;
   arm_id?: string;
+  pubkey_hex?: string;
+  height?: number;
+  view?: number;
   phase?: string;
   block_hash?: string | null;
   valid?: boolean;
   signature?: string;
+  signature_hex?: string;
+  outcome?: string;
   status?: string;
   reason?: string | null;
 }
@@ -454,9 +460,11 @@ export interface MemoryItem {
   tier: MemoryTier;
   tags: string[];
   salience: number;
+  token_count?: number;
   est_tokens?: number;
   tokens?: number;
   raw_bytes?: number;
+  stored_bytes?: number;
   compressed_bytes?: number;
   saved_bytes?: number;
   access_count?: number;
@@ -610,9 +618,12 @@ export interface LedgerInvariant {
   balanced: boolean;
   total_debits_ukex: string | number;
   total_credits_ukex: string | number;
+  net_account_sum_ukex?: string;
   entries_count: number;
   head_hash: string;
   chain_valid: boolean;
+  signatures_verified?: number;
+  issues?: string[];
 }
 
 export interface LedgerOverviewResponse {
@@ -682,9 +693,18 @@ export interface PurchaseReceipt {
   product_id?: string;
   buyer_account_id?: string;
   amount_ukex?: number;
+  amount_kex?: string;
+  producer_net_ukex?: number;
   royalty_ukex?: number;
-  royalties?: Array<{ product_id?: string; account_id?: string; amount_ukex?: number }>;
+  royalties?: Array<{
+    parent_id?: string;
+    product_id?: string;
+    account_id?: string;
+    amount_ukex?: number;
+    entry_id?: string;
+  }>;
   entry_id?: string;
+  entry_hash?: string;
   signature?: string;
   created_at?: string;
   [key: string]: unknown;
@@ -761,6 +781,9 @@ export interface PeerNode {
   url: string;
   node_id?: string | null;
   node_did?: string | null;
+  last_node_id?: string | null;
+  last_did?: string | null;
+  last_bft_height?: number | null;
   status?: string;
   last_latency_ms?: number | null;
   latency_ms?: number | null;
@@ -814,6 +837,13 @@ export interface VoiceProbeResponse {
   vad_active?: boolean;
   zero_crossing_rate?: number;
   frame_duration_ms?: number;
+  analysis?: {
+    rms?: number;
+    vad_active?: boolean;
+    zero_crossing_rate?: number;
+    frame_duration_ms?: number;
+    [key: string]: unknown;
+  };
   type?: string;
   [key: string]: unknown;
 }

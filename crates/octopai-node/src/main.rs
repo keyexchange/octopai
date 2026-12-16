@@ -1,5 +1,5 @@
 //! `octopai-node` — Production OctopAI Cognitive Fabric server.
-//! Author: Prof Ash (ash@keyexchange.com)
+//! Author: Prof Ash (ash@keyexchange.org)
 
 #![forbid(unsafe_code)]
 
@@ -27,7 +27,7 @@ use tracing_subscriber::EnvFilter;
 #[command(
     name = "octopai-node",
     version = OCTOPAI_VERSION,
-    author = "Prof Ash <ash@keyexchange.com>",
+    author = "Prof Ash <ash@keyexchange.org>",
     about = "OctopAI distributed BFT cognitive routing fabric node"
 )]
 struct Cli {
@@ -139,6 +139,7 @@ async fn main() -> Result<()> {
     if let Some(k) = cli.tls_key {
         cfg.tls.key_path = Some(k);
     }
+    cfg.validate()?;
 
     let secret_box = cfg.resolve_master_key()?;
     let db_path = cfg.node.data_dir.join("octopai.db");

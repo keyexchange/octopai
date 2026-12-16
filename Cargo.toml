@@ -12,10 +12,10 @@ members = [
 ]
 
 [workspace.package]
-version = "1.0.0"
+version = "1.0.1"
 edition = "2021"
 rust-version = "1.82"
-authors = ["Prof Ash <ash@keyexchange.com>"]
+authors = ["Prof Ash <ash@keyexchange.org>"]
 license = "Apache-2.0"
 repository = "https://github.com/keyexchange/octopai"
 
@@ -26,13 +26,13 @@ unsafe_code = "forbid"
 all = { level = "warn", priority = -1 }
 
 [workspace.dependencies]
-octopai-crypto = { path = "crates/octopai-crypto", version = "1.0.0" }
-octopai-codec = { path = "crates/octopai-codec", version = "1.0.0" }
-octopai-bft = { path = "crates/octopai-bft", version = "1.0.0" }
-octopai-ledger = { path = "crates/octopai-ledger", version = "1.0.0" }
-octopai-memory = { path = "crates/octopai-memory", version = "1.0.0" }
-octopai-sandbox = { path = "crates/octopai-sandbox", version = "1.0.0" }
-octopai-fabric = { path = "crates/octopai-fabric", version = "1.0.0" }
+octopai-crypto = { path = "crates/octopai-crypto", version = "1.0.1" }
+octopai-codec = { path = "crates/octopai-codec", version = "1.0.1" }
+octopai-bft = { path = "crates/octopai-bft", version = "1.0.1" }
+octopai-ledger = { path = "crates/octopai-ledger", version = "1.0.1" }
+octopai-memory = { path = "crates/octopai-memory", version = "1.0.1" }
+octopai-sandbox = { path = "crates/octopai-sandbox", version = "1.0.1" }
+octopai-fabric = { path = "crates/octopai-fabric", version = "1.0.1" }
 
 aes-gcm = "0.10"
 anyhow = "1"

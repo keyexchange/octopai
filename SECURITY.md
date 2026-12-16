@@ -1,12 +1,12 @@
 # 🔒 Security Policy & Threat Model
 
-**Author:** Prof Ash (ash@keyexchange.com) · **Version:** `1.0.0` · **License:** [Apache-2.0](LICENSE)
+**Author:** Prof Ash (ash@keyexchange.org) · **Version:** `1.0.1` · **License:** [Apache-2.0](LICENSE)
 
 > **TL;DR**
-> - **Report vulnerabilities privately** to `ash@keyexchange.com` with subject `[SECURITY] OctopAI`. Do not file public GitHub issues for unpatched flaws.
+> - **Report vulnerabilities privately** to `ash@keyexchange.org` with subject `[SECURITY] OctopAI`. Do not file public GitHub issues for unpatched flaws.
 > - **Supported version:** `1.0.x` receives security fixes.
 > - **Core defenses:** `#![forbid(unsafe_code)]` across all 8 Rust crates, hybrid Ed25519 + FIPS 204 ML-DSA-65 signatures, Argon2id passwords, AES-256-GCM encrypted provider keys, `rustls` TLS 1.3, strict CSP, CSRF tokens, RBAC + workspace isolation, SSRF guards, and a zero-import fuel-metered `wasmi` sandbox.
-> - **Known limits in `v1.0.0`:** OAuth2/OIDC SSO, WebAuthn MFA, live HIBP password lookups, and native Firecracker microVM orchestration are `PLANNED`, not yet built in.
+> - **Known limits in `v1.0.1`:** OAuth2/OIDC SSO, WebAuthn MFA, live HIBP password lookups, and native Firecracker microVM orchestration are `PLANNED`, not yet built in.
 
 ---
 
@@ -21,7 +21,7 @@
 
 ## Reporting a Vulnerability
 
-1. Email **ash@keyexchange.com** with the subject line `[SECURITY] OctopAI: <short summary>`.
+1. Email **ash@keyexchange.org** with the subject line `[SECURITY] OctopAI: <short summary>`.
 2. Include the affected version, component or endpoint, impact assessment, and minimal reproduction steps. Omit any real user data or live credentials.
 3. **Target response timeline:**
    - Initial acknowledgment: within **48 hours** (business days).
@@ -42,7 +42,7 @@ flowchart TB
   WASM["wasmi Sandbox (0 host imports, fuel + page cap)"]
   DB["SQLite WAL (Parameterized SQL + AES-256-GCM secrets)"]
   SSRF["SSRF Guard (blocks metadata & private IPs by default)"]
-  EXT["Optional External LLMs / MCP / Qdrant / Zenoh / Peers"]
+  EXT["Optional External LLMs & Probed Peers (MCP/Qdrant/Zenoh reg. only)"]
 
   CLIENT --> TLS --> AUTH --> CORE
   CORE --> WASM
@@ -50,12 +50,12 @@ flowchart TB
   CORE --> SSRF --> EXT
 ```
 
-| Threat | Boundary | Mitigation in `v1.0.0` | Status |
+| Threat | Boundary | Mitigation in `v1.0.1` | Status |
 |---|---|---|---|
 | Memory corruption / UB | Rust runtime | `#![forbid(unsafe_code)]` in all 8 workspace crates; zero `build.rs` scripts | `IMPLEMENTED` |
-| Credential stuffing / weak passwords | `/api/v1/auth/*` | Argon2id (unique 16-byte CSPRNG salt), 12–256 char policy, common-password rejection, per-IP and per-principal rate limiting | `IMPLEMENTED` |
+| Credential stuffing / weak passwords | `/api/v1/auth/*` | Argon2id (19 MiB, t=2, p=1, unique 16-byte CSPRNG salt), 12–256 char policy, common-password rejection, per-client rate limiting (separate auth and API buckets) | `IMPLEMENTED` |
 | Session hijacking & fixation | Browser cookies | Opaque CSPRNG tokens stored BLAKE3-hashed in SQLite; rotated on login; `HttpOnly`, `SameSite=Lax`, `Path=/`, and `__Host-` + `Secure` over HTTPS; inactivity + absolute expiry; logout invalidates **all** active sessions for the user | `IMPLEMENTED` |
-| Cross-site request forgery (CSRF) | Cookie-auth writes | `GET /api/v1/auth/csrf` sets `HttpOnly` cookie and returns token in JSON; `X-CSRF-Token` required on every cookie-authenticated `POST` (including setup, login, register, logout, password change, upload) | `IMPLEMENTED` |
+| Cross-site request forgery (CSRF) & CSWSH | Cookie-auth writes & WS | `GET /api/v1/auth/csrf` sets `HttpOnly` cookie and returns token in JSON; `X-CSRF-Token` required on every cookie-authenticated `POST`; cookie-authenticated `GET /api/v1/voice/ws` upgrades validate `Origin` against the allow-list (`403` on cross-origin) | `IMPLEMENTED` |
 | Cross-site scripting (XSS) | Studio UI & Docs SPA | Strict CSP (`default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`); zero `unsafe-inline`/`unsafe-eval` for scripts, zero `innerHTML`, `outerHTML`, `document.write`, `insertAdjacentHTML`, `eval`, or inline scripts | `IMPLEMENTED` |
 | Clickjacking & MIME sniffing | HTTP headers | `X-Frame-Options: DENY`, `frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Permissions-Policy`, `Cache-Control: no-store` on API responses | `IMPLEMENTED` |
 | SQL injection & error leaks | SQLite WAL | 100% parameterized queries; generic `{ "error": { "code", "message" } }` responses with no SQL or stack traces | `IMPLEMENTED` |
@@ -63,8 +63,8 @@ flowchart TB
 | Path traversal | Static file serving | Canonical path-boundary verification for `/docs/*`, `/brand/*`, and `/*`; dotfiles and paths outside root are rejected | `IMPLEMENTED` |
 | Runaway or malicious Wasm | `/api/v1/sandbox/*` | Magic-byte check (`\0asm\x01\0\0\0`), 256 KiB cap, `wasmi` validation, zero host imports, strict fuel limit and linear-memory page cap | `IMPLEMENTED` |
 | Byzantine / equivocating arm | BFT consensus | Ed25519 signature check on every vote, `>2/3` quorum (`6/8`), equivocation proof, automatic stake slashing to `acct:slash-pool`, quarantine | `IMPLEMENTED` |
-| Double-spend / replay / overspend | Ledger, `x402`, AP2 | Atomic `i128` double-entry writes, 2-phase escrow, single-use `x402` nonces with expiry, signed AP2 per-tx/total/category/TTL caps | `IMPLEMENTED` |
-| SSRF to cloud metadata / LAN | Outbound adapters | Scheme allow-list (`http`/`https`), blocks `169.254.0.0/16`, `fe80::/10`, `::1`, and private ranges unless `OCTOPAI_ALLOW_PRIVATE_UPSTREAMS=true` | `IMPLEMENTED` |
+| Double-spend / overspend | Ledger, `x402`, AP2 | Atomic `i128` double-entry writes, journal-replay balance verification, 2-phase escrow, Ed25519-signed `x402` receipts bound to `(product_id, buyer_account, entry_hash)` and verified against recorded `purchases` (with `402` challenge nonce & 10-minute expiry), signed AP2 per-tx/total/category/TTL caps | `IMPLEMENTED` |
+| SSRF & DNS rebinding | Outbound adapters | Scheme allow-list (`http`/`https`), pins validated DNS answers for the outbound request (`resolve_to_addrs`), blocks redirects, trailing-dot FQDNs, `0.0.0.0/8`, `169.254.0.0/16`, `fe80::/10`, `::1`, IPv4-compatible IPv6, NAT64 `64:ff9b::/96`, documentation/benchmarking/reserved, and private ranges unless `OCTOPAI_ALLOW_PRIVATE_UPSTREAMS=true`; Gemini `model` IDs restricted to `[A-Za-z0-9._-]` (1–128 chars, no `..`) | `IMPLEMENTED` |
 | Secret exposure at rest / in logs | Providers & audit | Provider API keys sealed with AES-256-GCM under `OCTOPAI_MASTER_KEY`; `GET` returns only `has_api_key` and `key_hint`; secrets excluded from `/api/v1/audit` and logs | `IMPLEMENTED` |
 | Harvest-now-decrypt/forge-later | Provenance & anchors | Hybrid Ed25519 + FIPS 204 ML-DSA-65 signatures on finalized BFT blocks, task provenance, products, and Merkle anchors | `IMPLEMENTED` |
 | Hardware-level microVM isolation | Host OS | Optional Firecracker microVM / KVM orchestration (operators can deploy `octopai-node` inside a VM today) | `PLANNED` |
@@ -76,12 +76,12 @@ flowchart TB
 
 | Purpose | Algorithm | Notes |
 |---|---|---|
-| Classical signatures & `did:key` | **Ed25519** | Per-node and per-arm keys; every BFT vote, ledger entry, and task record |
+| Classical signatures & `did:key` | **Ed25519 (strict)** | Per-node and per-arm keys using strict verification (`verify_strict`); every BFT vote, ledger entry, and task record |
 | Post-quantum signatures | **ML-DSA-65 (FIPS 204)** | Paired with Ed25519 for hybrid checkpoint, provenance, and anchor signatures |
 | Hashing, chains & key digests | **BLAKE3** | Ledger chain, Merkle trees, Graphlink v2 integrity, session & API-key hashing |
 | Password hashing | **Argon2id** | Memory-hard KDF with unique 16-byte OS-CSPRNG salt per user |
 | Secrets at rest | **AES-256-GCM** | Authenticated encryption for external provider API keys; unique nonce per seal |
-| Transport security | **TLS 1.3 (`rustls`)** | Enabled via `OCTOPAI_TLS_CERT` and `OCTOPAI_TLS_KEY` |
+| Transport security | **TLS 1.3 (`rustls`)** | Enabled via `OCTOPAI_TLS_CERT` and `OCTOPAI_TLS_KEY` (startup fails closed if only one is set) |
 | Token comparison | **Constant-time equality** | Used when verifying BLAKE3-hashed `oct_...` Bearer API keys and session tokens |
 | Randomness | **OS CSPRNG** | Used for keys, salts, session tokens, CSRF tokens, and `x402` nonces |
 
@@ -93,7 +93,7 @@ flowchart TB
 - **Machine-to-machine (M2M) auth:** Pass `Authorization: Bearer oct_...`. API keys are shown once at creation, cannot exceed the creator's role, and skip the CSRF header only when no session cookie is attached.
 - **Immediate revocation:** `POST /api/v1/admin/users/{id}/deactivate` invalidates all active sessions and API keys for that user immediately. `POST /api/v1/auth/password` invalidates other active sessions.
 - **Strict HTTP methods:** Only `GET`, `HEAD`, `POST`, and `OPTIONS` are accepted. `TRACE`, `PUT`, and `DELETE` are rejected with `405 Method Not Allowed`.
-- **Master key:** Production fails closed if `OCTOPAI_MASTER_KEY` is unset. In local development without it, the node generates an ephemeral CSPRNG key and prints a loud warning (sealed provider keys will not survive a restart).
+- **Master key:** Production fails closed if `OCTOPAI_MASTER_KEY` is unset. In local development without it, the node generates a random 32-byte CSPRNG key, saves it to `<data_dir>/.dev_master_key` (`0600`) so local restarts can reopen sealed keys, and logs a warning.
 
 ---
 
@@ -102,7 +102,7 @@ flowchart TB
 - [ ] Generate a 32-byte random `OCTOPAI_MASTER_KEY` and store it in your secrets manager (never in a repo or container image layer).
 - [ ] Enable TLS 1.3 with `OCTOPAI_TLS_CERT` and `OCTOPAI_TLS_KEY` so cookies receive `__Host-` and `Secure`.
 - [ ] Complete `POST /api/v1/auth/setup` immediately on first boot over a private network (it returns `409 Conflict` once the first admin exists).
-- [ ] Keep `OCTOPAI_ALLOW_PRIVATE_UPSTREAMS=false` unless you intentionally connect to local Ollama, `llama.cpp`, Qdrant, Zenoh, or private-LAN peer nodes.
+- [ ] Keep `OCTOPAI_ALLOW_PRIVATE_UPSTREAMS=false` unless you intentionally connect to local Ollama, `llama.cpp`, or private-LAN peer nodes (or need to register private-LAN `qdrant`/`zenoh_rest`/MCP URLs, which are registration-only in `v1.0.1`).
 - [ ] Restrict CORS to exact trusted origins (never `*`).
 - [ ] Run the container or systemd service as an unprivileged user with a read-only root filesystem and a dedicated writable volume for SQLite WAL.
 - [ ] Place `/metrics` and `/api/v1/admin/*` behind network ACLs or an internal ingress when exposing a node to untrusted networks.

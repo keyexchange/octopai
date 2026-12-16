@@ -1,8 +1,9 @@
-// OctopAI v1.0.0 — Cmd/Ctrl+K Quick Command Palette
-// Author: Prof Ash (ash@keyexchange.com) — Apache-2.0
+// OctopAI v1.0.1 — Cmd/Ctrl+K Quick Command Palette
+// Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, BookOpen, Moon, RefreshCw, Search, Sun } from 'lucide-react';
+import { useDialogFocusTrap } from './Modal';
 import { NAV_ITEMS } from '../lib/presets';
 import type { ThemeMode } from '../lib/theme';
 import type { ViewId } from '../lib/types';
@@ -37,13 +38,18 @@ export function CommandPalette({
   const [query, setQuery] = useState('');
   const [activeIdx, setActiveIdx] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+
+  useDialogFocusTrap(open, dialogRef, onClose, false);
 
   useEffect(() => {
     if (open) {
       setQuery('');
       setActiveIdx(0);
-      window.setTimeout(() => inputRef.current?.focus(), 10);
+      const timer = window.setTimeout(() => inputRef.current?.focus(), 10);
+      return () => window.clearTimeout(timer);
     }
+    return undefined;
   }, [open]);
 
   const entries = useMemo<PaletteEntry[]>(() => {
@@ -115,9 +121,11 @@ export function CommandPalette({
       }}
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-label="Quick command palette"
+        tabIndex={-1}
         className="octo-float octo-modal-enter w-full max-w-lg overflow-hidden"
         onKeyDown={(e) => {
           if (e.key === 'Escape') {

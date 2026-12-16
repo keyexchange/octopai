@@ -1,5 +1,5 @@
-// OctopAI v1.0.0 — KeyExchange Ledger, AP2 Mandates, x402 & Marketplace View
-// Author: Prof Ash (ash@keyexchange.com) — Apache-2.0
+// OctopAI v1.0.1 — KeyExchange Ledger, AP2 Mandates, x402 & Marketplace View
+// Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
 
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import {
@@ -30,6 +30,7 @@ import {
   formatKexCompact,
   hasRole,
   parseKexToUkex,
+  pluralize,
   productPriceUkex,
   shortHash,
 } from '../lib/format';
@@ -108,6 +109,13 @@ export function ExchangeView({ user, arms, onRefreshStatus, notify }: ExchangeVi
 
   const canAgent = hasRole(user.role, 'agent');
   const canOperator = hasRole(user.role, 'operator');
+
+  useEffect(() => {
+    const wallet = user.wallet_id || 'acct:operator';
+    setBuyerAccount(wallet);
+    setTxFrom(wallet);
+    setMAccount(wallet);
+  }, [user.wallet_id]);
 
   const load = useCallback(async () => {
     try {
@@ -355,7 +363,7 @@ export function ExchangeView({ user, arms, onRefreshStatus, notify }: ExchangeVi
         {inv ? (
           <StatusPill tone={inv.balanced && inv.chain_valid ? 'good' : 'bad'}>
             {inv.balanced && inv.chain_valid ? 'Balanced & chain valid' : 'Invariant alert'} ·{' '}
-            {inv.entries_count} entries
+            {pluralize(inv.entries_count, 'entry', 'entries')}
           </StatusPill>
         ) : null}
       </div>
@@ -446,7 +454,7 @@ export function ExchangeView({ user, arms, onRefreshStatus, notify }: ExchangeVi
                         <span className="octo-pill">{prod.compute_tokens} tok</span>
                         {parents.length > 0 ? (
                           <StatusPill tone="indigo">
-                            {parents.length} parent{parents.length === 1 ? '' : 's'} · 5% royalty
+                            {pluralize(parents.length, 'parent')} · 5% royalty
                           </StatusPill>
                         ) : null}
                       </div>
@@ -539,7 +547,15 @@ export function ExchangeView({ user, arms, onRefreshStatus, notify }: ExchangeVi
                             {formatKexCompact(es.amount_ukex)}
                           </td>
                           <td>
-                            <StatusPill tone={es.status === 'committed' ? 'good' : 'info'}>
+                            <StatusPill
+                              tone={
+                                es.status === 'committed'
+                                  ? 'good'
+                                  : es.status === 'voided'
+                                    ? 'warn'
+                                    : 'info'
+                              }
+                            >
                               {es.status}
                             </StatusPill>
                           </td>
@@ -643,6 +659,7 @@ export function ExchangeView({ user, arms, onRefreshStatus, notify }: ExchangeVi
               <div className="space-y-3">
                 {ledger?.mandates.map((m) => {
                   const isRevoked = Boolean(m.revoked || m.status === 'revoked');
+                  const isExpired = m.status === 'expired';
                   const usedPct = clampPct((m.spent_ukex / Math.max(1, m.max_total_ukex)) * 100);
                   return (
                     <div key={m.id} className="octo-inset p-4 space-y-2 text-xs">
@@ -652,10 +669,10 @@ export function ExchangeView({ user, arms, onRefreshStatus, notify }: ExchangeVi
                           <div className="font-mono text-muted">{m.account_id} · per-tx {formatKex(m.max_per_tx_ukex)}</div>
                         </div>
                         <div className="flex items-center gap-2">
-                          <StatusPill tone={isRevoked ? 'bad' : 'good'}>
-                            {isRevoked ? 'Revoked' : m.status || 'Active'}
+                          <StatusPill tone={isRevoked ? 'bad' : isExpired ? 'warn' : 'good'}>
+                            {isRevoked ? 'Revoked' : isExpired ? 'Expired' : m.status || 'Active'}
                           </StatusPill>
-                          {!isRevoked && canOperator ? (
+                          {!isRevoked && !isExpired && canOperator ? (
                             <button type="button" className="octo-btn octo-btn-danger octo-btn-sm" onClick={() => setRevokeTarget(m)}>
                               Revoke
                             </button>

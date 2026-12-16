@@ -971,13 +971,23 @@ pub fn graphlink_decompress(baseline: &[f32], packet: &[u8]) -> Result<Vec<f32>,
         return Err(CodecError::ChecksumMismatch);
     }
 
+    let delta_bytes = match mode {
+        QuantMode::F32 => kept.saturating_mul(4),
+        QuantMode::I8 => kept,
+        QuantMode::Bit1 => kept.div_ceil(8),
+    };
+    let max_payload = kept
+        .saturating_mul(5)
+        .saturating_add(delta_bytes)
+        .min(MAX_VECTOR_DIMS * 12);
+
     let raw = if flags & 1 == 1 {
         // Guard against decompression bombs
         if body.len() < 4 {
             return Err(CodecError::InvalidPacket("truncated LZ4 payload".into()));
         }
         let declared = u32::from_le_bytes(body[..4].try_into().unwrap()) as usize;
-        if declared > MAX_VECTOR_DIMS * 12 {
+        if declared > max_payload {
             return Err(CodecError::InvalidPacket(
                 "decompressed size exceeds limit".into(),
             ));
@@ -991,8 +1001,13 @@ pub fn graphlink_decompress(baseline: &[f32], packet: &[u8]) -> Result<Vec<f32>,
     let mut cursor = 0usize;
     let mut indices = Vec::with_capacity(kept);
     let mut prev = 0usize;
-    for _ in 0..kept {
+    for k in 0..kept {
         let gap = read_varint(&raw, &mut cursor)? as usize;
+        if k > 0 && gap == 0 {
+            return Err(CodecError::InvalidPacket(
+                "non-monotonic duplicate index".into(),
+            ));
+        }
         let idx = prev
             .checked_add(gap)
             .ok_or_else(|| CodecError::InvalidPacket("index overflow".into()))?;
@@ -1011,6 +1026,9 @@ pub fn graphlink_decompress(baseline: &[f32], packet: &[u8]) -> Result<Vec<f32>,
             }
             for &idx in &indices {
                 let d = f32::from_le_bytes(raw[cursor..cursor + 4].try_into().unwrap());
+                if !d.is_finite() {
+                    return Err(CodecError::InvalidPacket("non-finite f32 delta".into()));
+                }
                 cursor += 4;
                 out[idx] += d;
             }
@@ -1056,6 +1074,9 @@ fn read_varint(buf: &[u8], cursor: &mut usize) -> Result<u32, CodecError> {
         }
         let b = buf[*cursor];
         *cursor += 1;
+        if shift == 28 && b > 0x0f {
+            return Err(CodecError::InvalidPacket("varint overflows u32".into()));
+        }
         result |= ((b & 0x7f) as u32) << shift;
         if b & 0x80 == 0 {
             return Ok(result);
@@ -1333,5 +1354,68 @@ mod tests {
             b"hello octopai hello octopai hello octopai"
         );
         assert!(lz4_decompress(&c, 4).is_err());
+    }
+
+    #[test]
+    fn regression_graphlink_rejects_duplicate_indices_varint_overflow_and_nonfinite_f32() {
+        let build_raw_pkt =
+            |mode: u8, dims: u32, kept: u32, scale: f32, payload: &[u8]| -> Vec<u8> {
+                let mut header = Vec::with_capacity(18);
+                header.extend_from_slice(GRAPHLINK_MAGIC);
+                header.push(mode);
+                header.push(0u8); // uncompressed
+                header.extend_from_slice(&dims.to_le_bytes());
+                header.extend_from_slice(&kept.to_le_bytes());
+                header.extend_from_slice(&scale.to_le_bytes());
+                let mut check = header.clone();
+                check.extend_from_slice(payload);
+                let digest = blake3_bytes(&check);
+                let mut pkt = header;
+                pkt.extend_from_slice(&digest[..8]);
+                pkt.extend_from_slice(payload);
+                pkt
+            };
+
+        // 1. Duplicate index (gap == 0 for second entry) must be rejected
+        let dup_payload = [0u8, 0u8, 1u8, 2u8]; // idx=0, gap=0 (dup idx=0), i8 deltas 1, 2
+        let dup_pkt = build_raw_pkt(1, 4, 2, 1.0, &dup_payload);
+        assert!(matches!(
+            graphlink_decompress(&[0.0; 4], &dup_pkt),
+            Err(CodecError::InvalidPacket(_))
+        ));
+
+        // 2. LEB128 u32 overflow at shift=28 (5th byte 0x10 > 0x0f) must be rejected
+        let mut cursor = 0usize;
+        assert!(read_varint(&[0x80, 0x80, 0x80, 0x80, 0x10], &mut cursor).is_err());
+
+        // 3. Non-finite f32 delta (NaN) must be rejected
+        let mut nan_payload = vec![0u8];
+        nan_payload.extend_from_slice(&f32::NAN.to_le_bytes());
+        let nan_pkt = build_raw_pkt(0, 4, 1, 1.0, &nan_payload);
+        assert!(matches!(
+            graphlink_decompress(&[0.0; 4], &nan_pkt),
+            Err(CodecError::InvalidPacket(_))
+        ));
+
+        // 4. TOON conformance edge cases: spaces, numeric strings, keywords, unicode, non-uniform arrays
+        let edge = json!({
+            "spaces": " leading and trailing ",
+            "empty": "",
+            "num_str": "-0.5",
+            "sci_str": "1e5",
+            "nan_str": "NaN",
+            "kw_true": "true",
+            "kw_null": "null",
+            "braces": "{}",
+            "dash": "- item",
+            "unicode": "OctopAI 🐙 日本語 — café",
+            "key[0]": "bracket-key",
+            "non_uniform": [{"a": 1}, {"a": 2, "b": 3}],
+            "nested_empty": [[], {}, []]
+        });
+        let encoded = encode_toon(&edge);
+        assert_eq!(decode_toon(&encoded).unwrap(), edge);
+        // Non-uniform array must NOT fold to tabular syntax
+        assert!(!encoded.contains("non_uniform[2]{"));
     }
 }

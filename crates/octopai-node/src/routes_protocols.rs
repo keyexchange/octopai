@@ -21,8 +21,8 @@ use octopai_bft::verify_chain;
 use octopai_codec::{context_delta, encode_toon_report, QuantMode};
 use octopai_fabric::{
     analyze_pcm16_frame, build_agent_card, infer_capability, key_expr_matches, mcp_builtin_catalog,
-    resolve_and_check_url, score_arms, validate_key_expr, validate_upstream_url, RoutingStrategy,
-    MCP_PROTOCOL_VERSION, OCTOPAI_VERSION,
+    resolve_and_pin_client, score_arms, validate_key_expr, validate_model_id,
+    validate_upstream_url, RoutingStrategy, MCP_PROTOCOL_VERSION, OCTOPAI_VERSION,
 };
 use octopai_ledger::verify_ledger;
 use octopai_memory::{search_memories, MemoryTier};
@@ -595,8 +595,8 @@ pub async fn a2a_endpoint(
             }
             v["status"]["state"] = json!("canceled");
             let _ = conn.execute(
-                "UPDATE a2a_tasks SET status = 'canceled', task_json = ?1 WHERE id = ?2",
-                params![v.to_string(), tid],
+                "UPDATE a2a_tasks SET status = 'canceled', task_json = ?1 WHERE id = ?2 AND workspace_id = ?3",
+                params![v.to_string(), tid, user.workspace_id],
             );
             Ok(Json(rpc_ok(id, v)))
         }
@@ -704,13 +704,16 @@ pub async fn probe_peer(
         .map_err(|e| ApiError::internal("peer_g", e))?
         .ok_or_else(|| ApiError::not_found("Peer not found."))?
     };
-    let checked = resolve_and_check_url(&peer_url, state.config.security.allow_private_upstreams)
-        .await
-        .map_err(|e| ApiError::bad_request(e.to_string()))?;
+    let (checked, pinned_client) = resolve_and_pin_client(
+        &peer_url,
+        state.config.security.allow_private_upstreams,
+        Duration::from_secs(5),
+    )
+    .await
+    .map_err(|e| ApiError::bad_request(e.to_string()))?;
     let base = checked.as_str().trim_end_matches('/');
     let start = Instant::now();
-    let status_res = state
-        .http_client
+    let status_res = pinned_client
         .get(format!("{base}/api/v1/status"))
         .timeout(Duration::from_secs(5))
         .send()
@@ -834,6 +837,9 @@ pub async fn create_provider(
         None => (None, None),
     };
     let model = req.model.unwrap_or_default().trim().to_string();
+    if req.kind == "gemini" {
+        validate_model_id(&model).map_err(|e| ApiError::bad_request(e.to_string()))?;
+    }
     let now = Utc::now().to_rfc3339();
     let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
     conn.execute(
@@ -951,7 +957,7 @@ pub async fn voice_probe(
     headers: HeaderMap,
     Json(req): Json<VoiceProbeReq>,
 ) -> ApiResult<Json<Value>> {
-    let _user = authenticate(&state, &headers, Role::Viewer, true)?;
+    let _user = authenticate(&state, &headers, Role::Operator, true)?;
     let t = req.transcript.trim();
     if t.is_empty() || t.len() > 4000 {
         return Err(ApiError::bad_request(
@@ -964,9 +970,30 @@ pub async fn voice_probe(
 pub async fn voice_ws(
     State(state): State<SharedState>,
     headers: HeaderMap,
-    ws: WebSocketUpgrade,
+    ws: Result<WebSocketUpgrade, axum::extract::ws::rejection::WebSocketUpgradeRejection>,
 ) -> ApiResult<Response> {
-    let _user = authenticate(&state, &headers, Role::Viewer, false)?;
+    let user = authenticate(&state, &headers, Role::Viewer, false)?;
+    // Enforce Origin allow-list on cookie-authenticated WebSocket upgrades to prevent CSWSH.
+    if !user.via_bearer {
+        if let Some(orig) = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()) {
+            let allowed = state
+                .config
+                .security
+                .allowed_origins
+                .iter()
+                .any(|a| a == orig)
+                || orig == state.config.effective_public_url();
+            if !allowed {
+                return Err(ApiError::forbidden(
+                    "Cross-origin WebSocket upgrade is not permitted.",
+                ));
+            }
+        }
+    }
+    let ws = match ws {
+        Ok(up) => up,
+        Err(rej) => return Ok(rej.into_response()),
+    };
     Ok(ws
         .max_message_size(256 * 1024)
         .on_upgrade(move |socket| handle_voice_socket(state, socket)))

@@ -148,6 +148,8 @@ pub fn verify_ledger(
     let mut total_credits: i128 = 0;
     let mut expected_prev = LEDGER_GENESIS_HASH.to_string();
     let mut sigs_verified = 0usize;
+    let mut replayed_balances: std::collections::BTreeMap<&str, i128> =
+        std::collections::BTreeMap::new();
 
     for (idx, e) in entries.iter().enumerate() {
         let expected_seq = (idx as i64) + 1;
@@ -168,6 +170,12 @@ pub fn verify_ledger(
         }
         total_debits += e.amount_ukex as i128;
         total_credits += e.amount_ukex as i128;
+        *replayed_balances
+            .entry(e.debit_account.as_str())
+            .or_insert(0) -= e.amount_ukex as i128;
+        *replayed_balances
+            .entry(e.credit_account.as_str())
+            .or_insert(0) += e.amount_ukex as i128;
         if e.prev_hash != expected_prev {
             issues.push(format!("entry {} prev_hash mismatch", e.seq));
         }
@@ -200,11 +208,27 @@ pub fn verify_ledger(
             "account balances do not sum to zero (net={net_sum} ukex)"
         ));
     }
+    let mut account_map: std::collections::BTreeMap<&str, i128> = std::collections::BTreeMap::new();
     for a in accounts {
+        account_map.insert(a.id.as_str(), a.balance_ukex as i128);
         if !a.allow_negative && a.balance_ukex < 0 {
             issues.push(format!(
                 "account {} has negative balance {}",
                 a.id, a.balance_ukex
+            ));
+        }
+        let expected_bal = replayed_balances.get(a.id.as_str()).copied().unwrap_or(0);
+        if a.balance_ukex as i128 != expected_bal {
+            issues.push(format!(
+                "account {} balance {} does not match journal replay {}",
+                a.id, a.balance_ukex, expected_bal
+            ));
+        }
+    }
+    for (acct_id, bal) in &replayed_balances {
+        if !account_map.contains_key(acct_id) && *bal != 0 {
+            issues.push(format!(
+                "journal references missing account {acct_id} with non-zero balance {bal}"
             ));
         }
     }
@@ -277,6 +301,14 @@ pub fn check_mandate(
             "mandate is {}",
             mandate.status
         )));
+    }
+    if !(1..=MAX_SAFE_AMOUNT_UKEX).contains(&amount_ukex) {
+        return Err(LedgerError::InvalidAmount);
+    }
+    if mandate.max_total_ukex <= 0 || mandate.max_per_tx_ukex <= 0 || mandate.spent_ukex < 0 {
+        return Err(LedgerError::MandateRejected(
+            "mandate has invalid bounds".into(),
+        ));
     }
     if mandate.account_id != account_id {
         return Err(LedgerError::MandateRejected(
@@ -616,5 +648,122 @@ mod tests {
             Some(("acct:op".into(), "hash123".into()))
         );
         assert!(verify_payment_token(&id.public_key_hex(), &tok, "prod_2").is_none());
+    }
+
+    #[test]
+    fn regression_ledger_replay_tampering_mandate_nonpositive_and_royalty_conservation() {
+        let id = HybridIdentity::generate().unwrap();
+        let now = Utc::now().to_rfc3339();
+        let h1 = compute_entry_hash(
+            1,
+            "tx_1",
+            "acct:reserve",
+            "acct:op",
+            10_000_000,
+            "genesis",
+            "init",
+            LEDGER_GENESIS_HASH,
+            &now,
+        );
+        let entry = LedgerEntry {
+            seq: 1,
+            id: "tx_1".into(),
+            debit_account: "acct:reserve".into(),
+            credit_account: "acct:op".into(),
+            amount_ukex: 10_000_000,
+            amount_kex: format_kex(10_000_000),
+            kind: "genesis".into(),
+            memo: "init".into(),
+            ref_id: None,
+            mandate_id: None,
+            prev_hash: LEDGER_GENESIS_HASH.into(),
+            entry_hash: h1.clone(),
+            signature_hex: id.ed25519.sign_hex(h1.as_bytes()),
+            created_at: now.clone(),
+        };
+        // Balanced net_sum == 0, but account balances tampered relative to journal
+        let tampered_accts = vec![
+            Account {
+                id: "acct:reserve".into(),
+                label: "Reserve".into(),
+                kind: "reserve".into(),
+                workspace_id: "ws_default".into(),
+                balance_ukex: -11_000_000,
+                balance_kex: format_kex(-11_000_000),
+                allow_negative: true,
+                updated_at: now.clone(),
+            },
+            Account {
+                id: "acct:op".into(),
+                label: "Operator".into(),
+                kind: "operator".into(),
+                workspace_id: "ws_default".into(),
+                balance_ukex: 11_000_000,
+                balance_kex: format_kex(11_000_000),
+                allow_negative: false,
+                updated_at: now,
+            },
+        ];
+        let inv = verify_ledger(&tampered_accts, &[entry], &id.ed25519.public_key_hex());
+        assert!(
+            !inv.chain_valid,
+            "direct account balance tampering must fail verify_ledger"
+        );
+        assert!(inv.issues.iter().any(|i| i.contains("journal replay")));
+
+        // Mandate rejects non-positive amounts
+        let now_dt = Utc::now();
+        let exp = (now_dt + Duration::hours(1)).to_rfc3339();
+        let cats = vec!["*".to_string()];
+        let sig = id.ed25519.sign_hex(&mandate_sign_bytes(
+            "m2", "acct:op", 10_000, 4_000, &cats, &exp,
+        ));
+        let m = Mandate {
+            id: "m2".into(),
+            workspace_id: "ws_default".into(),
+            label: "Cap".into(),
+            account_id: "acct:op".into(),
+            max_total_ukex: 10_000,
+            max_per_tx_ukex: 4_000,
+            spent_ukex: 0,
+            remaining_ukex: 10_000,
+            allowed_categories: cats,
+            status: "active".into(),
+            expires_at: exp,
+            signature_hex: sig,
+            created_at: now_dt.to_rfc3339(),
+        };
+        assert_eq!(
+            check_mandate(
+                &m,
+                "acct:op",
+                0,
+                "transfer",
+                &id.ed25519.public_key_hex(),
+                now_dt
+            ),
+            Err(LedgerError::InvalidAmount)
+        );
+        assert_eq!(
+            check_mandate(
+                &m,
+                "acct:op",
+                -500,
+                "transfer",
+                &id.ed25519.public_key_hex(),
+                now_dt
+            ),
+            Err(LedgerError::InvalidAmount)
+        );
+
+        // Royalty conservation across prime amounts and parent counts 0..=17
+        for total in [1i64, 19, 100, 999, 10_003, MAX_SAFE_AMOUNT_UKEX] {
+            for parents in 0..=17 {
+                let (net, shares) = split_royalties(total, parents);
+                assert_eq!(shares.len(), parents);
+                let sum: i128 = (net as i128) + shares.iter().map(|&s| s as i128).sum::<i128>();
+                assert_eq!(sum, total as i128, "total={total}, parents={parents}");
+            }
+        }
     }
 }

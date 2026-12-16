@@ -1,5 +1,5 @@
-// OctopAI v1.0.0 — Slide-over Arm Inspector Drawer
-// Author: Prof Ash (ash@keyexchange.com) — Apache-2.0
+// OctopAI v1.0.1 — Slide-over Arm Inspector Drawer
+// Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
 
 import { useEffect, useState } from 'react';
 import { RotateCcw, ShieldAlert, Zap } from 'lucide-react';

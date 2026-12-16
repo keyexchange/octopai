@@ -519,8 +519,36 @@ pub fn post_ledger_entry(
     ref_id: Option<&str>,
     mandate_id: Option<&str>,
 ) -> Result<LedgerEntry, anyhow::Error> {
-    validate_transfer(debit_account, credit_account, amount_ukex)?;
     let tx = conn.unchecked_transaction()?;
+    let entry = post_ledger_entry_in_tx(
+        &tx,
+        signer,
+        debit_account,
+        credit_account,
+        amount_ukex,
+        kind,
+        memo,
+        ref_id,
+        mandate_id,
+    )?;
+    tx.commit()?;
+    Ok(entry)
+}
+
+/// Post a double-entry ledger transfer within an already-open SQLite transaction.
+#[allow(clippy::too_many_arguments)]
+pub fn post_ledger_entry_in_tx(
+    tx: &Connection,
+    signer: &Ed25519Identity,
+    debit_account: &str,
+    credit_account: &str,
+    amount_ukex: i64,
+    kind: &str,
+    memo: &str,
+    ref_id: Option<&str>,
+    mandate_id: Option<&str>,
+) -> Result<LedgerEntry, anyhow::Error> {
+    validate_transfer(debit_account, credit_account, amount_ukex)?;
     let (from_bal, from_allow_neg): (i64, i64) = tx
         .query_row(
             "SELECT balance_ukex, allow_negative FROM accounts WHERE id = ?1",
@@ -601,7 +629,6 @@ pub fn post_ledger_entry(
             now
         ],
     )?;
-    tx.commit()?;
 
     Ok(LedgerEntry {
         seq,

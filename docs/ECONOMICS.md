@@ -1,12 +1,12 @@
 # ⚖️ KeyExchange.org Economics & Settlement
 
-**Author:** Prof Ash (ash@keyexchange.com) · **Version:** `1.0.0` · **License:** [Apache-2.0](../LICENSE)
+**Author:** Prof Ash (ash@keyexchange.org) · **Version:** `1.0.1` · **License:** [Apache-2.0](../LICENSE)
 
 > **TL;DR**
 > - OctopAI treats **accounting and provenance as core infrastructure**, not an afterthought. Every task, marketplace purchase, royalty, and BFT slash settles on an exact-integer **double-entry ledger** in **micro-KEX** (`1 KEX = 1,000,000 ukex`).
 > - **2-phase escrow** protects buyers from paying for failed or unfinalized work; **AP2 mandates** cap what autonomous agents may spend; **HTTP `402` (`x402`)** enables machine-to-machine purchases with zero human checkout.
 > - **Value-Add Products** link into a signed provenance DAG and automatically share a **5% combined royalty pool** with parent producers on every sale.
-> - **Scope clarity:** In `v1.0.0`, KEX is a node-local accounting unit with hybrid-signed **Merkle anchor export** (`GET /api/v1/ledger/anchor`). It does not embed a public blockchain node; automated Substrate/Polkadot-SDK parachain relaying is `PLANNED` (`v1.3.x`).
+> - **Scope clarity:** In `v1.0.1`, KEX is a node-local accounting unit with hybrid-signed **Merkle anchor export** (`GET /api/v1/ledger/anchor`). It does not embed a public blockchain node; automated Substrate/Polkadot-SDK parachain relaying is `PLANNED` (`v1.3.x`).
 
 ---
 
@@ -43,7 +43,7 @@ When autonomous agents compose work across teams, edge devices, and organization
 
 | Account | Initial Balance | Notes |
 |---|---|---|
-| `acct:genesis-reserve` / `acct:treasury` | Offsetting system issuance | Balances all minted genesis credits so net sum is `0` |
+| `acct:genesis-reserve` | Offsetting system issuance | Balances all minted genesis credits so net sum is `0` |
 | `acct:operator` | `100,000,000` ukex (`100.00 KEX`) | Funded via signed genesis journal entry |
 | `acct:arm-<slug>` (×8) | `25,000,000` ukex (`25.00 KEX`) each | Plus `10,000,000` ukex (`10.00 KEX`) bonded BFT stake per arm |
 | `acct:escrow` | `0` ukex | Holds pending 2-phase task and settlement locks |
@@ -102,7 +102,7 @@ sequenceDiagram
   N-->>B: 200 OK { product, content, receipt }
 ```
 
-Each `402` challenge uses `scheme: "kex-exact"`, `network: "keyexchange-fabric"`, a fresh `nonce`, and an `expires_at` timestamp to prevent replay.
+Each `402` challenge uses `scheme: "kex-exact"`, `network` set to the node's configured `fabric_name` (for example `"keyexchange-local"`), a 16-byte CSPRNG `nonce`, and a 10-minute `expires_at` timestamp. Completed purchases return an Ed25519-signed `payment_token` bound to `(product_id, buyer_account_id, entry_hash)` (server-side single-use nonce tracking on `/purchase` is not yet enforced in `v1.0.1`).
 
 ---
 
@@ -154,7 +154,7 @@ Try your own inputs in the interactive calculator inside the [Docs SPA](site/ind
 
 ## 8. BFT Stake, Slashing & External Merkle Anchoring
 
-- **Stake & slashing:** Each canonical arm bonds `10,000,000` ukex (`10.00 KEX`). Proven BFT equivocation (two conflicting Ed25519-signed votes in the same height/round/phase) slashes `min(2_000_000, stake_ukex)` (`2.00 KEX`) into `acct:slash-pool` and quarantines the arm.
+- **Stake & slashing:** Each canonical arm bonds `10,000,000` ukex (`10.00 KEX`). Proven BFT equivocation (two conflicting Ed25519-signed votes in the same `(height, view, phase)`) slashes `min(2_000_000, stake_ukex)` (`2.00 KEX`) into `acct:slash-pool` and quarantines the arm.
 - **Substrate / Polkadot-SDK Merkle anchor export:** `GET /api/v1/ledger/anchor` hashes the ledger journal into a **BLAKE3 Merkle root** and signs the checkpoint with **both Ed25519 and FIPS 204 ML-DSA-65**. Operators can archive that JSON checkpoint, publish it to a transparency log, or submit it to an external Substrate/Polkadot-SDK pallet once the `v1.3.x` relayer ships.
 
 | Economic Component | Status | Notes |
@@ -171,6 +171,6 @@ Try your own inputs in the interactive calculator inside the [Docs SPA](site/ind
 <details>
 <summary><strong>Deep Dive: Note for Investors &amp; Compliance Teams</strong></summary>
 
-OctopAI `v1.0.0` is open-source **Apache-2.0** software. Nothing in this repository is a token sale, investment contract, or custody service. Inside an enterprise deployment, KEX works as an internal **chargeback and metering unit** (like cloud compute credits) with cryptographic auditability, bounded agent budgets, and verifiable lineage. External settlement adapters (such as a Substrate parachain or regulated payment rail) remain strictly opt-in and operator-governed.
+OctopAI `v1.0.1` is open-source **Apache-2.0** software. Nothing in this repository is a token sale, investment contract, or custody service. Inside an enterprise deployment, KEX works as an internal **chargeback and metering unit** (like cloud compute credits) with cryptographic auditability, bounded agent budgets, and verifiable lineage. External settlement adapters (such as a Substrate parachain or regulated payment rail) remain strictly opt-in and operator-governed.
 
 </details>

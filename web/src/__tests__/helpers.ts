@@ -20,8 +20,8 @@ export const TEST_USER: UserProfile = {
 
 export const TEST_STATUS: NodeStatus = {
   name: 'OctopAI',
-  version: '1.0.0',
-  author: 'Prof Ash (ash@keyexchange.com)',
+  version: '1.0.1',
+  author: 'Prof Ash (ash@keyexchange.org)',
   node_id: 'node-alpha',
   node_did: 'did:key:z6MkoctopaiNodeAlpha1234567890',
   fabric_name: 'keyexchange-local',

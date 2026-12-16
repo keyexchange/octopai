@@ -1,5 +1,5 @@
-// OctopAI v1.0.0 — Studio Entrypoint
-// Author: Prof Ash (ash@keyexchange.com) — Apache-2.0
+// OctopAI v1.0.1 — Studio Entrypoint
+// Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
 
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';

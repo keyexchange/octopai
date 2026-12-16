@@ -1,6 +1,6 @@
 # 🛠️ Developer Guide
 
-**Author:** Prof Ash (ash@keyexchange.com) · **Version:** `1.0.0` · **License:** [Apache-2.0](../LICENSE)
+**Author:** Prof Ash (ash@keyexchange.org) · **Version:** `1.0.1` · **License:** [Apache-2.0](../LICENSE)
 
 > **TL;DR**
 > - OctopAI is an **8-crate Rust workspace** (`#![forbid(unsafe_code)]`, zero `build.rs`) paired with a **React 19 + Vite + Tailwind CSS v4 + TypeScript** Studio (`web/`) and a zero-dependency **Docs SPA** (`docs/site/`).
@@ -229,7 +229,10 @@ npm --prefix web audit --audit-level=high
 node --check docs/site/data.js
 node --check docs/site/app.js
 
-# 5. Optional: Rust coverage (with cargo-llvm-cov installed)
+# 5. CLI smoke check (reads OCTOPAI_URL, default http://127.0.0.1:8080, and optional OCTOPAI_API_KEY)
+OCTOPAI_URL=http://127.0.0.1:8080 ./target/release/octopai-cli status
+
+# 6. Optional: Rust coverage (with cargo-llvm-cov installed)
 cargo llvm-cov --workspace --summary-only
 ```
 
@@ -240,7 +243,7 @@ cargo llvm-cov --workspace --summary-only
 | **Unit & Property** | TOON lossless round-trip; Graphlink v2 `f32`/`i8`/`bit1` decode & BLAKE3 check; `i128` ledger `sum(debits) == sum(credits)` and overflow rejection; 5% royalty rounding |
 | **Consensus** | `n = 8, f = 2, q = 6` commit with 0/1/2 faults; safe stall on 3 faults; equivocation proof + slash + quarantine; view change; genesis-to-head verify |
 | **Sandbox** | Built-in kernel outputs; `octo-spin-guard` deterministic `out_of_fuel`; memory-page cap; bad magic & host-import rejection; `> 256 KiB` rejection |
-| **Security** | Auth bypass, RBAC & cross-workspace IDOR, CSRF enforcement, method allow-list (`405` on `TRACE`/`PUT`/`DELETE`), rate limiting, SSRF blocking, path traversal, `x402` replay, AP2 mandate caps |
+| **Security** | Auth bypass, RBAC & cross-workspace IDOR, CSRF enforcement, CSWSH `403` on voice WS, method allow-list (`405` on `TRACE`/`PUT`/`DELETE`), rate limiting, DNS-pinned SSRF blocking, Gemini model ID validation, strict Ed25519, path traversal, `x402` purchase-verified payment tokens, AP2 mandate caps |
 | **Integration & E2E** | Two independent `octopai-node` instances over TLS 1.3 on `127.0.0.1` (distinct `node_id`/`node_did`); Playwright checks on Studio and Docs SPA (dark & light) |
 
 ---

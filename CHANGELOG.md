@@ -1,12 +1,51 @@
 # 📋 Changelog
 
-**Author:** Prof Ash (ash@keyexchange.com) · **Version:** `1.0.0` · **License:** [Apache-2.0](LICENSE)
+**Author:** Prof Ash (ash@keyexchange.org) · **Version:** `1.0.1` · **License:** [Apache-2.0](LICENSE)
 
 All notable changes to **OctopAI** are recorded in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html).
 
 > **TL;DR**
+> - **`1.0.1` (2026-12-17)** is a security, correctness, UI accessibility, documentation, and deployment hardening patch release across the 8-crate Rust workspace (source edits in 6 crates; `octopai-memory` and `octopai-sandbox` version-bumped in lockstep), the React 19 Studio UI, the Docs SPA, and container/systemd/Kubernetes manifests.
 > - **`1.0.0` (2026-12-15)** is the first complete, standalone release of OctopAI, turning the March 2026 [Blueprint for a Cognitive Fabric (v1)](docs/Blueprint%20for%20a%20Cognitive%20Fabric%20(v1).pdf) into an 8-crate safe-Rust workspace, `octopai-node`, `octopai-cli`, React 19 Studio UI, and offline-capable interactive documentation SPA.
 > - Optional external runtimes (Firecracker host orchestration, native Zenoh/NATS/Iggy transports, live Substrate parachain submission, external STT/TTS, OAuth2/OIDC, WebAuthn MFA) remain clearly scoped as `PLANNED` on the post-`1.0.0` roadmap.
+
+---
+
+## [1.0.1] — 2026-12-17
+
+### Security Fixes
+
+- **BFT Chain Verification:** `verify_chain` now binds each block's validator count and sorted validator-set hash into the block header (keeping historical blocks valid when new arms are added at runtime while rejecting forged quorums), checks every vote's height, view, phase, and block hash against the block header, and retains backward-compatible verification for legacy blocks.
+- **DNS-Pinned SSRF Guard:** Outbound requests for external LLM providers and peer probes now pin validated DNS answers to the HTTP client, disable redirects, normalize trailing-dot hostnames, block `0.0.0.0/8`, cloud-metadata IPs (`169.254.0.0/16`, `100.100.100.200`, `fd00:ec2::254` even via DNS when private upstreams are enabled), documentation, benchmarking, and reserved ranges, and unwrap IPv4-mapped/compatible IPv6, NAT64 (`64:ff9b::/96`), 6to4 (`2002::/16`), and Teredo (`2001::/32`) addresses to reject disallowed embedded IPv4 targets.
+- **WebSocket Cross-Origin Protection:** Cookie-authenticated upgrades to `GET /api/v1/voice/ws` now validate the `Origin` header against the configured allow-list and reject cross-origin upgrades with `403 Forbidden` (while continuing to allow same-origin cookie and Bearer-token upgrades).
+- **Gemini Model ID Validation:** `POST /api/v1/providers` and outbound Gemini calls now restrict `model` identifiers to 1–128 ASCII characters in `[A-Za-z0-9._-]` without `..`, returning `400 Bad Request` on invalid values.
+- **Strict Ed25519 & `octopai-crypto` Library API Hardening:** Classical signature verification now uses strict Ed25519 validation (`verify_strict`). In the `octopai-crypto` library API, added `verify_hybrid_strict` (binding the expected classical public key alongside ML-DSA-65) and hardened `CapabilityGrant::verify`/`attenuate` to reject `..` path traversal and already-expired attenuations.
+- **RBAC & x402 Purchase Verification:** `POST /api/v1/codec/*` and `POST /api/v1/voice/probe` now enforce `operator+` access, `GET /api/v1/marketplace/products/{id}/access` verifies that a payment receipt's `entry_hash` exists in recorded `purchases`, and `tasks/cancel` scopes updates by `workspace_id`.
+
+### Correctness Fixes
+
+- **Ledger Journal Replay, Atomic Purchases & Mandates:** `verify_ledger` now replays every signed journal entry to verify each account balance matches the journal, `check_mandate` rejects non-positive spend amounts and bounds, and marketplace purchases wrap payment, royalty splits, mandate/sales updates, and receipt creation in a single atomic SQLite transaction so any failure rolls back completely.
+- **Graphlink v2 Decompression:** `graphlink_decompress` now rejects duplicate indices, `u32` varint overflows, non-finite `f32` deltas, and oversized declared LZ4 lengths.
+- **Configuration Validation:** Startup now fails closed when only one of `tls.cert_path` or `tls.key_path` is configured, and wires `OCTOPAI_FORCE_SECURE_COOKIES` and `OCTOPAI_AUTH_RATE_LIMIT_PER_MINUTE`.
+- **Quorum Arithmetic:** `compute_quorum` now uses `u128` intermediate arithmetic so extreme `usize` validator counts cannot overflow.
+
+### Studio UI Fixes
+
+- **Role Gating:** Disabled MCP/A2A submit actions for `viewer` roles and gated Codecs and HTTP Voice Probe actions to `operator+` roles with clear role-requirement hints.
+- **Auth & Session Hygiene:** Password rotation now updates the in-memory CSRF token, `accessProduct` triggers the unauthorized handler on `401`, SSE reconnects with exponential backoff on unexpected close, and ephemeral view state resets cleanly on sign-out or user switch.
+- **Accessibility & Precision:** Added keyboard focus traps and return-focus restoration to modals, drawers, and the command palette; enabled keyboard activation on table rows and SVG arm nodes; rewrote compact micro-KEX formatting with `BigInt`; fixed status pill polarity for voided escrows, expired mandates, unreachable peers, and failed quorum audits; and fixed singular/plural count labels.
+
+### Documentation Corrections
+
+- Aligned all 67 API routes, request/response schemas, HTTP error codes, `POST /api/v1/peers/{id}/probe` behavior, escrow reserve semantics, TOON alphabetical key ordering, and MCP `2026-07-28` Multi Round-Trip Requests (MRTR) terminology with the Rust implementation.
+- Documented `OCTOPAI_FORCE_SECURE_COOKIES`, `OCTOPAI_AUTH_RATE_LIMIT_PER_MINUTE`, partial-TLS fail-closed startup, DNS-pinned SSRF, cross-origin WebSocket rejection, Gemini model ID validation, strict Ed25519, and `x402` purchase-table verification across Markdown guides and the Docs SPA.
+- Updated the author and security-contact email to `ash@keyexchange.org` across workspace metadata, runtime status, CLI metadata, Studio UI, configs, and documentation, and tracked `docs/Blueprint for a Cognitive Fabric (v1).pdf`.
+
+### Deployment Hardening
+
+- **`Containerfile`:** Defaults `OCTOPAI_ENV=production` and updates `HEALTHCHECK` to derive the port from `OCTOPAI_BIND` and probe HTTPS when `OCTOPAI_TLS_CERT` is set.
+- **`compose.yaml`:** Pinned optional adapter images to `qdrant:v1.13.4` and `ollama:0.6.2` with `no-new-privileges` and loopback port bindings.
+- **Kubernetes & systemd:** Added `automountServiceAccountToken: false` and CPU/memory resource requests/limits to `deploy/kubernetes.yaml`, and added `PrivateDevices`, kernel/cgroup protection, `RestrictRealtime`, `RestrictSUIDSGID`, and `UMask=0077` to `deploy/octopai.service`.
 
 ---
 
@@ -23,7 +62,7 @@ All notable changes to **OctopAI** are recorded in this file. The format follows
 - **WebAssembly Sandbox (`octopai-sandbox`):** Pure-Rust `wasmi` runtime with deterministic fuel metering, linear-memory page caps, zero host imports, four built-in `.wasm` modules (`octo-math`, `octo-score`, `octo-hash`, `octo-spin-guard`), and validated custom `.wasm` uploads up to 256 KiB.
 - **KeyExchange.org Ledger & Marketplace (`octopai-ledger`):** Exact `i128` micro-KEX double-entry accounting (`1 KEX = 1,000,000 ukex`), signed genesis funding, 2-phase task escrow, BLAKE3 hash-chain verification, AP2 cryptographic spending mandates (create/enforce/revoke), HTTP `402 Payment Required` (`x402`) product access and atomic settlement, Value-Add Product provenance DAG with 5% parent royalty splits, dynamic scarcity pricing, and hybrid-signed Substrate/Polkadot-SDK Merkle anchor export.
 - **Protocols, Mesh & Voice Loop (`octopai-node`, `octopai-fabric`):**
-  - Stateless **MCP `2026-07-28`** JSON-RPC 2.0 endpoint (`/mcp`) with 8 built-in tools, resources, prompts, `MCP-Protocol-Version`, and `MCP-Thread-Id` (MRTR) echo, plus SSRF-checked external MCP server registration.
+  - Stateless **MCP `2026-07-28`** JSON-RPC 2.0 endpoint (`/mcp`) with 8 built-in tools, resources, prompts, `MCP-Protocol-Version`, and `MCP-Thread-Id` correlation header echo, plus SSRF-checked external MCP server registration.
   - **A2A `1.0`** Agent Card (`/.well-known/agent-card.json`) and JSON-RPC 2.0 endpoint (`/a2a`) for opaque-peer task delegation.
   - Zenoh-style wildcard (`*`, `**`) WAL-backed pub/sub mesh, live Server-Sent Events (`/api/v1/events`), and SSRF-guarded HTTPS peer registry with `/api/v1/status` health probing (cross-node task/event forwarding is planned).
   - Authenticated **16 kHz 16-bit mono PCM WebSocket** (`/api/v1/voice/ws`) and HTTP probe (`POST /api/v1/voice/probe`) tracking RMS energy, zero-crossing VAD, and per-stage timing against the 300 ms Blueprint design budget (`150 ms STT + 50 ms reason + 100 ms TTS`).

@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>OctopAI Docs v1.0.0 — Distributed Cognitive Fabric</title>
-  <meta name="description" content="Interactive documentation, architecture diagrams, formula-driven calculators, and API explorer for OctopAI v1.0.0 by Prof Ash (KeyExchange.org).">
-  <meta name="author" content="Prof Ash (ash@keyexchange.com)">
-  <meta property="og:title" content="OctopAI Docs v1.0.0 — Distributed Cognitive Fabric">
+  <title>OctopAI Docs v1.0.1 — Distributed Cognitive Fabric</title>
+  <meta name="description" content="Interactive documentation, architecture diagrams, formula-driven calculators, and API explorer for OctopAI v1.0.1 by Prof Ash (KeyExchange.org).">
+  <meta name="author" content="Prof Ash (ash@keyexchange.org)">
+  <meta property="og:title" content="OctopAI Docs v1.0.1 — Distributed Cognitive Fabric">
   <meta property="og:description" content="Byzantine Fault Tolerant multi-agent routing, tiered memory, Wasm sandbox, and KeyExchange.org double-entry accounting in safe Rust.">
   <meta property="og:image" content="./assets/brand/og-card.jpg">
   <link rel="icon" type="image/svg+xml" href="./assets/brand/svg/favicon.svg">
@@ -32,7 +32,7 @@
       <a class="brand" href="#tldr">
         <img class="brand-logo" src="./assets/brand/svg/logo-mark.svg" alt="Otti logo">
         <span class="brand-name">OctopAI Docs</span>
-        <span class="ver-mark">v1.0.0</span>
+        <span class="ver-mark">v1.0.1</span>
       </a>
 
       <div class="search-wrap">
@@ -90,7 +90,7 @@
 
       <div class="rail-box">
         <strong>🐙 About this release</strong>
-        <span>OctopAI <code>v1.0.0</code> · 2026-12-15. Safe Rust (<code>forbid(unsafe_code)</code>), SQLite WAL, single binary.</span>
+        <span>OctopAI <code>v1.0.1</code> · 2026-12-17. Safe Rust (<code>forbid(unsafe_code)</code>), SQLite WAL, single binary.</span>
         <div class="rail-links-mini">
           <a href="https://github.com/keyexchange/octopai" rel="noopener noreferrer">GitHub Repository ↗</a>
           <a href="https://keyexchange.org" rel="noopener noreferrer">KeyExchange.org ↗</a>
@@ -268,7 +268,7 @@
                 <div class="acc-body"><div class="acc-inner"><div class="sub-pad">
                   <p><strong>Shortcuts:</strong> Press <kbd>/</kbd> to focus search, <kbd>Esc</kbd> to clear/close, <kbd>Tab</kbd> to move across controls, and <kbd>Enter</kbd>/<kbd>Space</kbd> to toggle accordions.</p>
                   <p><strong>Does OctopAI include LLM weights or need a GPU?</strong> No. It runs on CPU-only hardware. Connect Ollama, <code>llama.cpp</code>, <code>BitNet.cpp</code>, <code>mistral.rs</code>, vLLM, OpenAI, Anthropic, or Gemini in Settings when you want neural inference.</p>
-                  <p><strong>Is KEX a public cryptocurrency?</strong> In <code>v1.0.0</code>, KEX is a node-local exact-integer accounting unit (1 KEX = 1,000,000 ukex) with hybrid-signed Merkle anchor export for future external settlement.</p>
+                  <p><strong>Is KEX a public cryptocurrency?</strong> In <code>v1.0.1</code>, KEX is a node-local exact-integer accounting unit (1 KEX = 1,000,000 ukex) with hybrid-signed Merkle anchor export for future external settlement.</p>
                 </div></div></div>
               </div>
             </div>
@@ -330,8 +330,8 @@
                     <tr><td>OpenAI</td><td><code>openai_compat</code></td><td><code>https://api.openai.com/v1</code></td><td>API key sealed at rest with AES-256-GCM</td></tr>
                     <tr><td>Anthropic</td><td><code>anthropic</code></td><td><code>https://api.anthropic.com</code></td><td>API key sealed; only masked hint returned</td></tr>
                     <tr><td>Gemini API</td><td><code>gemini</code></td><td><code>https://generativelanguage.googleapis.com</code></td><td>API key sealed; only masked hint returned</td></tr>
-                    <tr><td>Qdrant</td><td><code>qdrant</code></td><td><code>http://127.0.0.1:6333</code></td><td>Registration only in v1.0.0 (live vector sync <code>PLANNED</code>)</td></tr>
-                    <tr><td>Zenoh REST plugin</td><td><code>zenoh_rest</code></td><td><code>http://127.0.0.1:8001</code></td><td>Registration only in v1.0.0 (live REST forwarding <code>PLANNED</code>)</td></tr>
+                    <tr><td>Qdrant</td><td><code>qdrant</code></td><td><code>http://127.0.0.1:6333</code></td><td>Registration only in v1.0.1 (live vector sync <code>PLANNED</code>)</td></tr>
+                    <tr><td>Zenoh REST plugin</td><td><code>zenoh_rest</code></td><td><code>http://127.0.0.1:8001</code></td><td>Registration only in v1.0.1 (live REST forwarding <code>PLANNED</code>)</td></tr>
                   </tbody>
                 </table>
               </div>
@@ -346,7 +346,7 @@
           <span class="sec-title-group">
             <span class="sec-kicker">04 · Architecture &amp; Consensus</span>
             <h2>🏗️ 5-Tier Stack, BFT Stepper &amp; 300 ms Voice Loop</h2>
-            <span class="sec-sub">Interactive animated SVG diagrams tracing the March 2026 Blueprint into v1.0.0.</span>
+            <span class="sec-sub">Interactive animated SVG diagrams tracing the March 2026 Blueprint into v1.0.1.</span>
           </span>
           <span class="sec-meta">
             <span class="tag tag-indigo">Interactive SVG</span>
@@ -359,7 +359,7 @@
               <!-- 4A: 5-Tier Isometric Stack -->
               <div class="panel">
                 <h3>5-Tier Cognitive Fabric Stack</h3>
-                <p class="panel-sub">Click any layer to inspect how the March 2026 Blueprint maps to <code>v1.0.0</code> crates, protocols, and roadmap boundaries.</p>
+                <p class="panel-sub">Click any layer to inspect how the March 2026 Blueprint maps to <code>v1.0.1</code> crates, protocols, and roadmap boundaries.</p>
                 <div class="diagram-split">
                   <svg id="tier-svg" class="svg-stage" viewBox="0 0 540 430" role="img" aria-label="Interactive 5-tier isometric Cognitive Fabric stack"></svg>
                   <div class="inspector" id="tier-inspector" aria-live="polite"></div>
@@ -578,7 +578,7 @@
               <div class="grid-2">
                 <div class="panel">
                   <h3>MCP <code>2026-07-28</code> (<code>POST /mcp</code>)</h3>
-                  <p class="panel-sub">Stateless JSON-RPC 2.0 with <code>MCP-Protocol-Version</code> and <code>MCP-Thread-Id</code> (MRTR) header echo. Exposes 8 built-in tools plus resources and prompts:</p>
+                  <p class="panel-sub">Stateless JSON-RPC 2.0 (MRTR-aligned) with <code>MCP-Protocol-Version</code> and <code>MCP-Thread-Id</code> correlation header echo. Exposes 8 built-in tools plus resources and prompts:</p>
                   <div class="tag-row">
                     <span class="tag">octopai_route_task</span>
                     <span class="tag">octopai_memory_search</span>
@@ -661,7 +661,7 @@ npx --prefix web tsc --noEmit &amp;&amp; npm --prefix web test &amp;&amp; npm --
             <div class="sec-pad">
               <div class="panel">
                 <h3>Settlement Pipeline (Click Any Stage)</h3>
-                <p class="panel-sub">From bounded human intent to hybrid-signed Merkle checkpoint. In <code>v1.0.0</code>, KEX is a node-local accounting unit; live Substrate parachain relaying is <code>PLANNED</code>.</p>
+                <p class="panel-sub">From bounded human intent to hybrid-signed Merkle checkpoint. In <code>v1.0.1</code>, KEX is a node-local accounting unit; live Substrate parachain relaying is <code>PLANNED</code>.</p>
                 <svg id="econ-svg" class="svg-stage" viewBox="0 0 820 140" role="img" aria-label="Animated AP2 to Escrow to x402 to Double-Entry to Merkle Anchor settlement flow"></svg>
                 <div class="callout" id="econ-detail" aria-live="polite"></div>
               </div>
@@ -744,14 +744,14 @@ npx --prefix web tsc --noEmit &amp;&amp; npm --prefix web test &amp;&amp; npm --
                     <tr>
                       <th>Layer</th>
                       <th>Legacy Choice</th>
-                      <th>OctopAI v1.0.0 (Dec 2026)</th>
+                      <th>OctopAI v1.0.1 (Dec 2026)</th>
                       <th>Why</th>
                     </tr>
                   </thead>
                   <tbody>
                     <tr><td>Runtime</td><td>GC microservices</td><td>Rust 1.82+ (<code>unsafe_code = "forbid"</code>) + Axum 0.8</td><td>No GC pauses, single stripped binary</td></tr>
                     <tr><td>Sandbox</td><td>Containers / JIT</td><td><code>wasmi</code> 0.40 (WASI 0.3 &amp; Firecracker planned)</td><td>No JIT surface, deterministic fuel traps, 0 imports</td></tr>
-                    <tr><td>Protocols</td><td>Custom wrappers</td><td>MCP <code>2026-07-28</code> + A2A <code>1.0</code></td><td>Stateless MRTR tools + opaque-peer delegation</td></tr>
+                    <tr><td>Protocols</td><td>Custom wrappers</td><td>MCP <code>2026-07-28</code> + A2A <code>1.0</code></td><td>Stateless MRTR-aligned tools + opaque-peer delegation</td></tr>
                     <tr><td>Consensus</td><td>Raft (crash-only)</td><td>OctopAI-BFT (Tendermint/Simplex-inspired)</td><td>Handles Byzantine faults, deterministic finality, slashing</td></tr>
                     <tr><td>Codecs</td><td>Raw JSON + full f32</td><td>TOON <code>1.0</code> + Graphlink v2 + 1-bit prefilter</td><td>Drops repeated keys and unchanged vector dims</td></tr>
                     <tr><td>Accounting</td><td>Float balances</td><td><code>i128</code> double-entry + AP2 + <code>x402</code></td><td>Zero rounding drift, bounded spend, HTTP-native pay</td></tr>
@@ -761,7 +761,7 @@ npx --prefix web tsc --noEmit &amp;&amp; npm --prefix web test &amp;&amp; npm --
               </div>
 
               <div class="callout">
-                <strong>Vulnerability disclosure &amp; limits:</strong> Report security issues privately to <code>ash@keyexchange.com</code> with subject <code>[SECURITY] OctopAI</code>. Note that OAuth2/OIDC SSO, WebAuthn MFA, live HIBP checks, and native Firecracker orchestration are <code>PLANNED</code> and not yet included in <code>v1.0.0</code>.
+                <strong>Vulnerability disclosure &amp; limits:</strong> Report security issues privately to <code>ash@keyexchange.org</code> with subject <code>[SECURITY] OctopAI</code>. Note that OAuth2/OIDC SSO, WebAuthn MFA, live HIBP checks, and native Firecracker orchestration are <code>PLANNED</code> and not yet included in <code>v1.0.1</code>.
               </div>
             </div>
           </div>
@@ -849,7 +849,7 @@ npx --prefix web tsc --noEmit &amp;&amp; npm --prefix web test &amp;&amp; npm --
   <footer class="site-footer">
     <div class="footer-inner">
       <img class="footer-mascot" src="./assets/brand/otti-mascot.jpg" alt="Otti mascot">
-      <p>OctopAI v1.0.0 · Created by Prof Ash (ash@keyexchange.com) · KeyExchange.org · Apache-2.0 License</p>
+      <p>OctopAI v1.0.1 · Created by Prof Ash (ash@keyexchange.org) · KeyExchange.org · Apache-2.0 License</p>
       <p class="formula-note">Full Markdown guides live in <code>docs/</code> · Original March 2026 Blueprint PDF preserved unchanged.</p>
     </div>
   </footer>

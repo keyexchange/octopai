@@ -1,10 +1,10 @@
 {
   "name": "octopai-studio",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "type": "module",
-  "description": "OctopAI v1.0.0 Distributed Cognitive Fabric — Studio UI",
-  "author": "Prof Ash (ash@keyexchange.com)",
+  "description": "OctopAI v1.0.1 Distributed Cognitive Fabric — Studio UI",
+  "author": "Prof Ash (ash@keyexchange.org)",
   "license": "Apache-2.0",
   "scripts": {
     "dev": "vite",

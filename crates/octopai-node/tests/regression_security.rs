@@ -377,3 +377,409 @@ async fn regression_health_metrics_agent_card_voice_and_mesh() {
     assert_eq!(vv["budget"]["total_ms"], 300);
     assert_eq!(vv["within_total_budget"], true);
 }
+
+#[tokio::test]
+async fn regression_rbac_codec_voice_gemini_model_injection_and_cswsh() {
+    let app = make_app(200, true, false);
+    let (ck, csrf) = bootstrap(&app).await;
+    let ah = [("cookie", ck.as_str()), ("x-csrf-token", csrf.as_str())];
+
+    // Create a viewer user and sign in
+    let (st, _, _) = req(
+        &app,
+        Method::POST,
+        "/api/v1/admin/users",
+        &ah,
+        Some(json!({
+            "username": "viewer_rbac",
+            "password": "viewer-rbac-strong-pass-42!",
+            "role": "viewer"
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED);
+
+    let (_, ch, cb) = req(&app, Method::GET, "/api/v1/auth/csrf", &[], None).await;
+    let vc0 = serde_json::from_str::<Value>(&cb).unwrap()["csrf_token"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let vck0 = cookies_of(&ch);
+    let (st, lh, lb) = req(
+        &app,
+        Method::POST,
+        "/api/v1/auth/login",
+        &[("cookie", &vck0), ("x-csrf-token", &vc0)],
+        Some(json!({"username": "viewer_rbac", "password": "viewer-rbac-strong-pass-42!"})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    let vcsrf = serde_json::from_str::<Value>(&lb).unwrap()["csrf_token"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let vck = cookies_of(&lh);
+    let vh = [("cookie", vck.as_str()), ("x-csrf-token", vcsrf.as_str())];
+
+    // 1. Viewer cannot call operator-only codec or voice/probe mutation endpoints
+    for (uri, payload) in [
+        ("/api/v1/codec/toon/encode", json!({"data": {"a": 1}})),
+        ("/api/v1/codec/toon/decode", json!({"toon": "a: 1"})),
+        (
+            "/api/v1/codec/graphlink/compress",
+            json!({"baseline": [0.1, 0.2], "current": [0.1, 0.5]}),
+        ),
+        (
+            "/api/v1/codec/graphlink/context-delta",
+            json!({"previous_text": "a.", "current_text": "a. b."}),
+        ),
+        ("/api/v1/voice/probe", json!({"transcript": "check status"})),
+    ] {
+        let (st, _, _) = req(&app, Method::POST, uri, &vh, Some(payload)).await;
+        assert_eq!(
+            st,
+            StatusCode::FORBIDDEN,
+            "viewer must be forbidden on {uri}"
+        );
+    }
+
+    // 2. Gemini provider rejects path/query-injection model names
+    let (st, _, body) = req(
+        &app,
+        Method::POST,
+        "/api/v1/providers",
+        &ah,
+        Some(json!({
+            "name": "Bad Gemini",
+            "kind": "gemini",
+            "base_url": "https://generativelanguage.googleapis.com",
+            "model": "../../v1/evil?key=leak"
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "{body}");
+
+    // Valid Gemini model name succeeds, then delete works and second delete returns 404
+    let (st, _, body) = req(
+        &app,
+        Method::POST,
+        "/api/v1/providers",
+        &ah,
+        Some(json!({
+            "name": "Good Gemini",
+            "kind": "gemini",
+            "base_url": "https://generativelanguage.googleapis.com",
+            "model": "gemini-2.5-flash",
+            "api_key": "test-placeholder-not-a-real-key"
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED, "{body}");
+    let pid = serde_json::from_str::<Value>(&body).unwrap()["provider"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let (st, _, _) = req(
+        &app,
+        Method::POST,
+        &format!("/api/v1/providers/{pid}/delete"),
+        &ah,
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    let (st, _, _) = req(
+        &app,
+        Method::POST,
+        &format!("/api/v1/providers/{pid}/delete"),
+        &ah,
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+
+    // 3. Cross-origin WebSocket upgrade to /api/v1/voice/ws is rejected (CSWSH guard)
+    let (st, _, _) = req(
+        &app,
+        Method::GET,
+        "/api/v1/voice/ws",
+        &[
+            ("cookie", vck.as_str()),
+            ("origin", "https://evil.example"),
+            ("connection", "upgrade"),
+            ("upgrade", "websocket"),
+            ("sec-websocket-version", "13"),
+            ("sec-websocket-key", "dGhlIHNhbXBsZSBub25jZQ=="),
+        ],
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+
+    // 4. Positive WebSocket upgrade checks (N2): same-origin cookie AND bearer API key both upgrade (101)
+    let (st, _, body) = req(
+        &app,
+        Method::POST,
+        "/api/v1/auth/api-keys",
+        &[("cookie", vck.as_str()), ("x-csrf-token", vcsrf.as_str())],
+        Some(json!({"label": "ws-test", "role": "viewer"})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED);
+    let v_bearer = serde_json::from_str::<Value>(&body).unwrap()["key"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let srv_app = app.clone();
+    let srv_handle = tokio::spawn(async move {
+        let _ = axum::serve(listener, srv_app).await;
+    });
+
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    // 4a. Same-origin cookie upgrade (matches default allowed origin http://127.0.0.1:8080)
+    {
+        let mut s = tokio::net::TcpStream::connect(addr).await.unwrap();
+        let raw = format!(
+            "GET /api/v1/voice/ws HTTP/1.1\r\nHost: {addr}\r\nOrigin: http://127.0.0.1:8080\r\nCookie: {vck}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"
+        );
+        s.write_all(raw.as_bytes()).await.unwrap();
+        let mut buf = [0u8; 512];
+        let n = s.read(&mut buf).await.unwrap();
+        let resp = String::from_utf8_lossy(&buf[..n]);
+        assert!(
+            resp.starts_with("HTTP/1.1 101"),
+            "expected 101 for same-origin cookie WS upgrade, got: {resp}"
+        );
+    }
+    // 4b. Bearer-token upgrade (works regardless of Origin)
+    {
+        let mut s = tokio::net::TcpStream::connect(addr).await.unwrap();
+        let raw = format!(
+            "GET /api/v1/voice/ws HTTP/1.1\r\nHost: {addr}\r\nAuthorization: Bearer {v_bearer}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"
+        );
+        s.write_all(raw.as_bytes()).await.unwrap();
+        let mut buf = [0u8; 512];
+        let n = s.read(&mut buf).await.unwrap();
+        let resp = String::from_utf8_lossy(&buf[..n]);
+        assert!(
+            resp.starts_with("HTTP/1.1 101"),
+            "expected 101 for bearer-token WS upgrade, got: {resp}"
+        );
+    }
+    srv_handle.abort();
+
+    // 5. BFT chain verification remains valid after adding a 9th arm at runtime (B1)
+    let (st, _, _) = req(
+        &app,
+        Method::POST,
+        "/api/v1/bft/propose",
+        &ah,
+        Some(json!({"topic": "b1/test", "payload": "commit-with-8-arms"})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    let (st, _, _) = req(
+        &app,
+        Method::POST,
+        "/api/v1/arms",
+        &ah,
+        Some(json!({
+            "name": "Kelp",
+            "emoji": "🪸",
+            "role": "bio",
+            "specialty": "Sensor Triage",
+            "accent": "#14B8A6",
+            "tier": "edge",
+            "capabilities": ["classify"],
+            "base_cost_ukex": 450
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED);
+    let (st, _, body) = req(&app, Method::GET, "/api/v1/bft/verify", &ah, None).await;
+    assert_eq!(st, StatusCode::OK);
+    let v: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(
+        v["valid"], true,
+        "BFT verify must remain valid after adding 9th arm: {v}"
+    );
+}
+
+#[tokio::test]
+async fn regression_error_paths_and_edge_validation_coverage() {
+    let app = make_app(200, true, false);
+    let (ck, csrf) = bootstrap(&app).await;
+    let ah = [("cookie", ck.as_str()), ("x-csrf-token", csrf.as_str())];
+
+    // Ledger error paths: bad mandate limits, unknown mandate revoke, self-transfer, bad product
+    let (st, _, _) = req(
+        &app,
+        Method::POST,
+        "/api/v1/ledger/mandates",
+        &ah,
+        Some(json!({"label": "bad", "max_total_ukex": 100, "max_per_tx_ukex": 200})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+
+    let (st, _, _) = req(
+        &app,
+        Method::POST,
+        "/api/v1/ledger/mandates/mnd_missing/revoke",
+        &ah,
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+
+    let (st, _, _) = req(
+        &app,
+        Method::POST,
+        "/api/v1/ledger/transfer",
+        &ah,
+        Some(json!({"from_account": "acct:operator", "to_account": "acct:operator", "amount_ukex": 100})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+
+    let (st, _, _) = req(
+        &app,
+        Method::GET,
+        "/api/v1/marketplace/products/prd_missing/access",
+        &ah,
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+
+    let (st, _, _) = req(
+        &app,
+        Method::POST,
+        "/api/v1/marketplace/products/prd_missing/purchase",
+        &ah,
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+
+    let (st, _, _) = req(
+        &app,
+        Method::POST,
+        "/api/v1/marketplace/products",
+        &ah,
+        Some(json!({
+            "title": "Bad",
+            "summary": "s",
+            "category": "c",
+            "producer_arm_id": "arm-does-not-exist",
+            "content": "hello",
+            "base_price_ukex": 500
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+
+    // Protocol error paths: MCP unknown method/prompt/resource/tool, A2A unknown method/task,
+    // unknown peer probe, static 404 & /docs redirect
+    let (st, _, body) = req(
+        &app,
+        Method::POST,
+        "/mcp",
+        &ah,
+        Some(json!({"jsonrpc": "2.0", "id": 1, "method": "unknown/method", "params": {}})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(body.contains("-32601"));
+
+    let (st, _, body) = req(
+        &app,
+        Method::POST,
+        "/mcp",
+        &ah,
+        Some(
+            json!({"jsonrpc": "2.0", "id": 2, "method": "prompts/get", "params": {"name": "nope"}}),
+        ),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(body.contains("-32602"));
+
+    let (st, _, body) = req(
+        &app,
+        Method::POST,
+        "/mcp",
+        &ah,
+        Some(json!({"jsonrpc": "2.0", "id": 3, "method": "resources/read", "params": {"uri": "octopai://missing"}})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(body.contains("-32002"));
+
+    let (st, _, body) = req(
+        &app,
+        Method::POST,
+        "/a2a",
+        &ah,
+        Some(json!({"jsonrpc": "2.0", "id": 4, "method": "tasks/get", "params": {"id": "a2a_missing"}})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(body.contains("-32001"));
+
+    let (st, _, _) = req(
+        &app,
+        Method::POST,
+        "/api/v1/peers/peer_missing/probe",
+        &ah,
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+
+    let (st, _, _) = req(&app, Method::GET, "/api/v1/does-not-exist", &ah, None).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+
+    let (st, _, _) = req(&app, Method::GET, "/docs", &[], None).await;
+    assert_eq!(st, StatusCode::PERMANENT_REDIRECT);
+
+    let (st, _, _) = req(&app, Method::GET, "/../etc/passwd", &[], None).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+
+    // Fabric error paths: unknown task, unknown arm fault, empty memory search, bad wasm b64
+    let (st, _, _) = req(&app, Method::GET, "/api/v1/tasks/tsk_missing", &ah, None).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+
+    let (st, _, _) = req(
+        &app,
+        Method::POST,
+        "/api/v1/arms/arm-missing/fault",
+        &ah,
+        Some(json!({"fault_mode": "silent"})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+
+    let (st, _, _) = req(
+        &app,
+        Method::POST,
+        "/api/v1/memory/search",
+        &ah,
+        Some(json!({"query": "   "})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+
+    let (st, _, _) = req(
+        &app,
+        Method::POST,
+        "/api/v1/sandbox/upload",
+        &ah,
+        Some(json!({"name": "bad", "wasm_b64": "!!!not-base64!!!"})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+}

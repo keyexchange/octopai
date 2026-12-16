@@ -1,5 +1,5 @@
-// OctopAI v1.0.0 — Protocols View: MCP 2026-07-28, A2A 1.0, Mesh Pub/Sub & 300 ms Voice Loop
-// Author: Prof Ash (ash@keyexchange.com) — Apache-2.0
+// OctopAI v1.0.1 — Protocols View: MCP 2026-07-28, A2A 1.0, Mesh Pub/Sub & 300 ms Voice Loop
+// Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Mic, Play, Plus, Radio, RefreshCw, Send, Wifi, WifiOff } from 'lucide-react';
@@ -18,6 +18,7 @@ import {
   formatMs,
   hasRole,
   latencyTone,
+  pluralize,
   VOICE_BUDGET_MS,
   VOICE_REASON_BUDGET_MS,
   VOICE_STT_BUDGET_MS,
@@ -99,6 +100,7 @@ export function ProtocolsView({ userRole, notify }: ProtocolsViewProps) {
 
   const isAdmin = hasRole(userRole, 'admin');
   const isOperator = hasRole(userRole, 'operator');
+  const canAgent = hasRole(userRole, 'agent');
 
   const loadMcp = useCallback(async () => {
     try {
@@ -390,10 +392,13 @@ export function ProtocolsView({ userRole, notify }: ProtocolsViewProps) {
               <label htmlFor="mcp-args" className="octo-label">Arguments (JSON)</label>
               <textarea id="mcp-args" className="octo-textarea font-mono text-xs" rows={3} value={toolArgs} onChange={(e) => setToolArgs(e.target.value)} />
             </div>
-            <button type="submit" className="octo-btn octo-btn-primary">
+            <button type="submit" className="octo-btn octo-btn-primary" disabled={!canAgent}>
               <Play className="h-4 w-4" />
               Invoke Tool
             </button>
+            {!canAgent ? (
+              <p className="text-[11px] text-muted">Requires agent, operator, or admin role.</p>
+            ) : null}
             {mcpOut ? (
               <div className="space-y-2 pt-2">
                 <div className="flex flex-wrap gap-1.5">
@@ -409,9 +414,9 @@ export function ProtocolsView({ userRole, notify }: ProtocolsViewProps) {
             <section className="octo-card p-5 space-y-3">
               <h2 className="text-base font-bold text-ink">Built-in catalog</h2>
               <div className="flex flex-wrap gap-2 text-xs">
-                <StatusPill tone="info">{catalog?.tools.length ?? 0} tools</StatusPill>
-                <StatusPill tone="neutral">{catalog?.resources.length ?? 0} resources</StatusPill>
-                <StatusPill tone="neutral">{catalog?.prompts.length ?? 0} prompts</StatusPill>
+                <StatusPill tone="info">{pluralize(catalog?.tools.length ?? 0, 'tool')}</StatusPill>
+                <StatusPill tone="neutral">{pluralize(catalog?.resources.length ?? 0, 'resource')}</StatusPill>
+                <StatusPill tone="neutral">{pluralize(catalog?.prompts.length ?? 0, 'prompt')}</StatusPill>
               </div>
               <div className="space-y-1.5 max-h-60 overflow-y-auto">
                 {(catalog?.tools ?? []).map((t) => (
@@ -470,10 +475,13 @@ export function ProtocolsView({ userRole, notify }: ProtocolsViewProps) {
                 value={a2aText}
                 onChange={(e) => setA2aText(e.target.value)}
               />
-              <button type="submit" className="octo-btn octo-btn-primary">
+              <button type="submit" className="octo-btn octo-btn-primary" disabled={!canAgent}>
                 <Send className="h-4 w-4" />
                 Send message/send
               </button>
+              {!canAgent ? (
+                <p className="text-[11px] text-muted">Requires agent, operator, or admin role.</p>
+              ) : null}
               {a2aOut ? <JsonBlock data={a2aOut} /> : null}
             </form>
 
@@ -494,10 +502,23 @@ export function ProtocolsView({ userRole, notify }: ProtocolsViewProps) {
                     <div key={p.id} className="octo-inset p-3 flex items-center justify-between gap-2 text-xs">
                       <div className="min-w-0">
                         <div className="font-bold text-ink">{p.name}</div>
-                        <div className="font-mono text-muted truncate">{p.url}</div>
+                        <div className="font-mono text-muted truncate">
+                          {p.url}
+                          {typeof (p.last_latency_ms ?? p.latency_ms) === 'number'
+                            ? ` · ${formatMs(p.last_latency_ms ?? p.latency_ms)}`
+                            : ''}
+                        </div>
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
-                        <StatusPill tone={p.status === 'online' || p.status === 'healthy' ? 'good' : 'neutral'}>
+                        <StatusPill
+                          tone={
+                            p.status === 'online' || p.status === 'healthy'
+                              ? 'good'
+                              : p.status === 'unreachable'
+                                ? 'bad'
+                                : 'neutral'
+                          }
+                        >
                           {p.status || 'Unprobed'}
                         </StatusPill>
                         <button type="button" className="octo-btn octo-btn-sm" disabled={!isOperator} onClick={() => void handleProbePeer(p)}>
@@ -541,6 +562,9 @@ export function ProtocolsView({ userRole, notify }: ProtocolsViewProps) {
               <Radio className="h-4 w-4" />
               Publish Event
             </button>
+            {!isOperator ? (
+              <p className="text-[11px] text-muted">Requires operator or admin role.</p>
+            ) : null}
           </form>
 
           <section className="octo-card p-5 xl:col-span-7 space-y-3">
@@ -667,7 +691,7 @@ export function ProtocolsView({ userRole, notify }: ProtocolsViewProps) {
                 <label htmlFor="voice-stt" className="octo-label">STT elapsed (ms)</label>
                 <input id="voice-stt" className="octo-input font-mono" value={sttMsInput} onChange={(e) => setSttMsInput(e.target.value)} />
               </div>
-              <button type="button" className="octo-btn octo-btn-primary" onClick={() => void handleVoiceHttpProbe()}>
+              <button type="button" className="octo-btn octo-btn-primary" disabled={!isOperator} onClick={() => void handleVoiceHttpProbe()}>
                 <Play className="h-4 w-4" />
                 HTTP Probe
               </button>
@@ -686,6 +710,9 @@ export function ProtocolsView({ userRole, notify }: ProtocolsViewProps) {
                 <span className="text-xs text-muted">Browser speech input unavailable</span>
               )}
             </div>
+            {!isOperator ? (
+              <p className="text-[11px] text-muted">HTTP probe requires operator or admin role.</p>
+            ) : null}
 
             {voiceRes?.reply || voiceRes?.output_text || voiceRes?.selected_arm_name ? (
               <div className="octo-inset p-3 text-xs text-ink space-y-1">

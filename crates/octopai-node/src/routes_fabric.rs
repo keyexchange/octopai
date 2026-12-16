@@ -891,7 +891,7 @@ pub async fn toon_encode(
     headers: HeaderMap,
     Json(req): Json<ToonEncodeReq>,
 ) -> ApiResult<Json<Value>> {
-    let user = authenticate(&state, &headers, Role::Viewer, true)?;
+    let user = authenticate(&state, &headers, Role::Operator, true)?;
     let rep = encode_toon_report(&req.data);
     record_codec(
         &state,
@@ -916,7 +916,7 @@ pub async fn toon_decode(
     headers: HeaderMap,
     Json(req): Json<ToonDecodeReq>,
 ) -> ApiResult<Json<Value>> {
-    let _user = authenticate(&state, &headers, Role::Viewer, true)?;
+    let _user = authenticate(&state, &headers, Role::Operator, true)?;
     let start = Instant::now();
     let data = decode_toon(&req.toon).map_err(|e| ApiError::bad_request(e.to_string()))?;
     Ok(Json(
@@ -938,7 +938,7 @@ pub async fn graphlink_compress_route(
     headers: HeaderMap,
     Json(req): Json<GraphlinkReq>,
 ) -> ApiResult<Json<Value>> {
-    let user = authenticate(&state, &headers, Role::Viewer, true)?;
+    let user = authenticate(&state, &headers, Role::Operator, true)?;
     let mode = req.mode.unwrap_or(QuantMode::I8);
     let eps = req.epsilon.unwrap_or(0.01);
     let (_, rep) = graphlink_compress(&req.baseline, &req.current, eps, mode, req.max_keep_ratio)
@@ -969,7 +969,7 @@ pub async fn graphlink_context_delta(
     headers: HeaderMap,
     Json(req): Json<ContextDeltaReq>,
 ) -> ApiResult<Json<Value>> {
-    let user = authenticate(&state, &headers, Role::Viewer, true)?;
+    let user = authenticate(&state, &headers, Role::Operator, true)?;
     if req.previous_text.len() > 100_000 || req.current_text.len() > 100_000 {
         return Err(ApiError::bad_request("Text exceeds 100 KB limit."));
     }

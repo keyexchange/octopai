@@ -1,5 +1,5 @@
-// OctopAI v1.0.0 — Cognitive Task Router Studio View
-// Author: Prof Ash (ash@keyexchange.com) — Apache-2.0
+// OctopAI v1.0.1 — Cognitive Task Router Studio View
+// Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Compass, Eye, Search, Send, ShieldCheck } from 'lucide-react';
@@ -712,7 +712,14 @@ export function RouterView({
                 {filteredTasks.map((t) => (
                   <tr
                     key={t.id}
+                    tabIndex={0}
                     onClick={() => void inspectTask(t.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        void inspectTask(t.id);
+                      }
+                    }}
                     className="cursor-pointer"
                   >
                     <td className="max-w-xs truncate font-medium text-ink" title={t.prompt}>

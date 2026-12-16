@@ -1,5 +1,5 @@
-# OctopAI v1.0.0 — Production Node Configuration
-# Author: Prof Ash (ash@keyexchange.com)
+# OctopAI v1.0.1 — Production Node Configuration
+# Author: Prof Ash (ash@keyexchange.org)
 #
 # Required environment variables in production:
 #   OCTOPAI_MASTER_KEY   64-character hex (32 random bytes, e.g. `openssl rand -hex 32`)

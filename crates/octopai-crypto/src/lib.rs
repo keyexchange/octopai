@@ -18,7 +18,7 @@ use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, Salt
 use argon2::{Algorithm, Argon2, Params, Version};
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
-use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
+use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 use fips204::ml_dsa_65;
 use fips204::traits::{SerDes, Signer as PqSigner, Verifier as PqVerifier};
 use rand::rngs::OsRng;
@@ -183,7 +183,7 @@ pub fn verify_ed25519_hex(
         .try_into()
         .map_err(|_| CryptoError::InvalidSignature("Ed25519 signature must be 64 bytes".into()))?;
     let sig = Signature::from_bytes(&sig_arr);
-    vk.verify(message, &sig)
+    vk.verify_strict(message, &sig)
         .map_err(|e| CryptoError::InvalidSignature(e.to_string()))
 }
 
@@ -308,6 +308,26 @@ pub fn verify_hybrid(
     sig: &HybridSignature,
 ) -> Result<(), CryptoError> {
     verify_ed25519_hex(&sig.ed25519_pubkey_hex, message, &sig.ed25519_sig_hex)?;
+    verify_ml_dsa_65_b64(pq_pk_b64, message, &sig.ml_dsa_65_sig_b64)?;
+    Ok(())
+}
+
+/// Verify a hybrid signature against BOTH expected public keys (prevents classical key substitution).
+pub fn verify_hybrid_strict(
+    expected_ed25519_pubkey_hex: &str,
+    pq_pk_b64: &str,
+    message: &[u8],
+    sig: &HybridSignature,
+) -> Result<(), CryptoError> {
+    if !ct_eq(
+        sig.ed25519_pubkey_hex.as_bytes(),
+        expected_ed25519_pubkey_hex.as_bytes(),
+    ) {
+        return Err(CryptoError::InvalidKey(
+            "Ed25519 public key in hybrid signature does not match expected key".into(),
+        ));
+    }
+    verify_ed25519_hex(expected_ed25519_pubkey_hex, message, &sig.ed25519_sig_hex)?;
     verify_ml_dsa_65_b64(pq_pk_b64, message, &sig.ml_dsa_65_sig_b64)?;
     Ok(())
 }
@@ -649,6 +669,11 @@ impl CapabilityGrant {
         if did_key_from_ed25519(&pk_arr) != self.issuer_did {
             return Err(CryptoError::CapabilityDenied("issuer DID mismatch".into()));
         }
+        if !is_safe_resource(&self.resource) || !is_safe_resource(requested_resource) {
+            return Err(CryptoError::CapabilityDenied(
+                "invalid resource path".into(),
+            ));
+        }
         let resource_ok = self.resource == "*"
             || self.resource == requested_resource
             || (self.resource.ends_with("/*")
@@ -679,6 +704,16 @@ impl CapabilityGrant {
         now_unix: i64,
     ) -> Result<Self, CryptoError> {
         let new_resource = new_resource.into();
+        if !is_safe_resource(&new_resource) {
+            return Err(CryptoError::CapabilityDenied(
+                "invalid attenuated resource path".into(),
+            ));
+        }
+        if new_expires_at_unix <= now_unix {
+            return Err(CryptoError::CapabilityDenied(
+                "attenuated expiry must be in the future".into(),
+            ));
+        }
         if new_expires_at_unix > self.expires_at_unix {
             return Err(CryptoError::CapabilityDenied(
                 "attenuated expiry cannot exceed parent".into(),
@@ -700,6 +735,21 @@ impl CapabilityGrant {
             new_expires_at_unix,
         ))
     }
+}
+
+fn is_safe_resource(resource: &str) -> bool {
+    if resource.is_empty() || resource.contains('\0') || resource.contains('\\') {
+        return false;
+    }
+    if resource == "*" {
+        return true;
+    }
+    for seg in resource.split('/') {
+        if seg.is_empty() || seg == "." || seg == ".." {
+            return false;
+        }
+    }
+    true
 }
 
 #[cfg(test)]
@@ -872,5 +922,95 @@ mod tests {
         assert_eq!(random_token(24).len(), 32);
         assert_eq!(blake3_domain_hex("d", &[b"1", b"2"]).len(), 64);
         assert_eq!(blake3_bytes(b"ok").len(), 32);
+    }
+
+    #[test]
+    fn regression_ed25519_strict_hybrid_binding_and_capability_traversal() {
+        // Strict Ed25519 rejects small-order / identity public key and malleable signatures
+        let zero_pk = "00".repeat(32);
+        let zero_sig = "00".repeat(64);
+        assert!(verify_ed25519_hex(&zero_pk, b"msg", &zero_sig).is_err());
+
+        // Hybrid strict rejects classical public-key substitution
+        let victim = HybridIdentity::generate().unwrap();
+        let attacker = Ed25519Identity::generate();
+        let msg = b"bft-checkpoint-42";
+        let mut sig = victim.sign(msg).unwrap();
+        assert!(verify_hybrid_strict(
+            &victim.ed25519.public_key_hex(),
+            &victim.pq_public_key_b64(),
+            msg,
+            &sig
+        )
+        .is_ok());
+        sig.ed25519_pubkey_hex = attacker.public_key_hex();
+        sig.ed25519_sig_hex = attacker.sign_hex(msg);
+        assert!(verify_hybrid_strict(
+            &victim.ed25519.public_key_hex(),
+            &victim.pq_public_key_b64(),
+            msg,
+            &sig
+        )
+        .is_err());
+
+        // Capability verify & attenuate reject path traversal (`..`) under wildcard grants
+        let root = Ed25519Identity::generate();
+        let arm = Ed25519Identity::generate();
+        let leaf = Ed25519Identity::generate();
+        let now = 1_800_000_000;
+        let grant = CapabilityGrant::issue(
+            &root,
+            arm.did_key(),
+            "octopai/memory/*",
+            vec!["read".into()],
+            now + 600,
+        );
+        assert!(grant
+            .verify(
+                &arm.did_key(),
+                "octopai/memory/../admin/secret",
+                "read",
+                now
+            )
+            .is_err());
+        assert!(grant
+            .attenuate(
+                &arm,
+                leaf.did_key(),
+                "octopai/memory/../admin/*",
+                vec!["read".into()],
+                now + 300,
+                now,
+            )
+            .is_err());
+        assert!(grant
+            .attenuate(
+                &arm,
+                leaf.did_key(),
+                "octopai/memory/item1",
+                vec!["read".into()],
+                now,
+                now,
+            )
+            .is_err());
+
+        // Merkle second-preimage resistance & odd leaf counts
+        let leaf_a = hash_leaf(b"a");
+        let leaf_b = hash_leaf(b"b");
+        let mut concat = Vec::with_capacity(64);
+        concat.extend_from_slice(&leaf_a);
+        concat.extend_from_slice(&leaf_b);
+        let root_two = merkle_root_hex(&[b"a", b"b"]);
+        let root_spoof = merkle_root_hex(&[concat.as_slice()]);
+        assert_ne!(root_two, root_spoof);
+        for n in [1usize, 2, 3, 7] {
+            let owned: Vec<String> = (0..n).map(|i| format!("leaf-{i}")).collect();
+            let refs: Vec<&[u8]> = owned.iter().map(|s| s.as_bytes()).collect();
+            let r = merkle_root_hex(&refs);
+            for (idx, item) in refs.iter().enumerate() {
+                let p = merkle_proof(&refs, idx).unwrap();
+                assert!(verify_merkle_proof(item, &p, &r));
+            }
+        }
     }
 }

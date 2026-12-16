@@ -327,7 +327,7 @@ describe('core Studio views', () => {
       return jsonResponse({});
     });
 
-    render(<CodecsView notify={notify} />);
+    render(<CodecsView userRole="operator" notify={notify} />);
     expect(await screen.findByText('No compression runs yet')).toBeTruthy();
 
     // Empty decode error

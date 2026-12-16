@@ -1,5 +1,5 @@
-// OctopAI v1.0.0 — Animated sticker toast notifications
-// Author: Prof Ash (ash@keyexchange.com) — Apache-2.0
+// OctopAI v1.0.1 — Animated sticker toast notifications
+// Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
 
 import { X } from 'lucide-react';
 import { stickerSrc, toneClass, type Tone } from '../lib/format';

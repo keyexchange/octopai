@@ -1,11 +1,11 @@
 # 🏗️ Architecture: The 5-Tier Cognitive Fabric
 
-**Author:** Prof Ash (ash@keyexchange.com) · **Version:** `1.0.0` · **License:** [Apache-2.0](../LICENSE)
+**Author:** Prof Ash (ash@keyexchange.org) · **Version:** `1.0.1` · **License:** [Apache-2.0](../LICENSE)
 
 > **TL;DR**
 > - OctopAI replaces brittle `O(N×M)` point-to-point agent-to-tool wiring with a **5-tier `O(N+M)` Cognitive Fabric** running inside a single safe-Rust binary (`octopai-node`) backed by SQLite WAL.
 > - Eight autonomous arm actors coordinate through a multi-objective router and a **Tendermint/Simplex-inspired BFT** engine (`n = 8, f = 2, quorum = 6`) with Ed25519 votes, ML-DSA-65 block checkpoints, and automatic equivocation slashing.
-> - Every component below carries an explicit `IMPLEMENTED` or `PLANNED` status, separating built-in `v1.0.0` code from optional external services and future roadmap items.
+> - Every component below carries an explicit `IMPLEMENTED` or `PLANNED` status, separating built-in `v1.0.1` code from optional external services and future roadmap items.
 
 ---
 
@@ -13,9 +13,9 @@
 
 The original 15-slide [Blueprint for a Cognitive Fabric (v1)](Blueprint%20for%20a%20Cognitive%20Fabric%20(v1).pdf) (March 2026) sketched an open-source, edge-native AI stack designed around three goals: `O(N+M)` integration scaling, a **300 ms conversational latency design budget**, and zero-copy context with nested isolation.
 
-In `v1.0.0` (December 2026), OctopAI keeps the 5-tier model and sharpens it so a single node runs immediately without bootstrapping a JVM Kafka cluster, a separate Substrate chain, or a Linux-only hypervisor—while keeping clean adapters for external infrastructure.
+In `v1.0.1` (December 2026), OctopAI keeps the 5-tier model and sharpens it so a single node runs immediately without bootstrapping a JVM Kafka cluster, a separate Substrate chain, or a Linux-only hypervisor—while keeping clean adapters for external infrastructure.
 
-| Tier | Blueprint v1 (Mar 2026) | OctopAI `v1.0.0` (Dec 2026) | Why It Evolved |
+| Tier | Blueprint v1 (Mar 2026) | OctopAI `v1.0.1` (Dec 2026) | Why It Evolved |
 |---|---|---|---|
 | **5. Interface** | Web/CLI/API, Pulse STT, Lightning TTS | React 19 + Vite + Tailwind v4 Studio, Axum 0.8 + `rustls` TLS 1.3, SSE, 16 kHz PCM WebSocket budgeter, `octopai-cli`, Docs SPA | Strict-CSP UI and real-time audio/turn budgeter; STT/TTS stays pluggable |
 | **4. Reasoning & Memory** | ZeroClaw, Rig, GraphBit, Qdrant, Letta | 8-arm `O(N+M)` router, 3-tier OS-paged memory (Working / Semantic / Archival), optional LLM adapters + Qdrant registration | Standalone out of the box; connects to local or cloud LLMs when configured |
@@ -23,7 +23,7 @@ In `v1.0.0` (December 2026), OctopAI keeps the 5-tier model and sharpens it so a
 | **2. Mesh & Consensus** | Kafka, NATS, Zenoh, Malachite | WAL-backed Zenoh-style key-expression mesh, HTTPS peer registry & status probing, OctopAI-BFT (Tendermint/Simplex-inspired), `zenoh_rest` registration | Pure Rust, zero JVM broker dependency, deterministic finality |
 | **1. Sandbox & Ledger** | Firecracker, WasmEdge, wasmCloud, Substrate | `wasmi` fuel-metered Wasm sandbox, KeyExchange `i128` double-entry ledger (`x402` + AP2), SQLite WAL, Substrate Merkle anchor export | Zero `unsafe` in workspace crates, exact integer accounting, hybrid PQ crypto |
 
-> **Note on Blueprint targets:** The Blueprint's `300 ms` loop (`150 ms STT + 50 ms reasoning + 100 ms TTS`), `600+` concurrent agents, and `70 credits/M records` figures are **architectural design targets**, not claimed `v1.0.0` benchmark results. Measure your own node using `/api/v1/status`, `/api/v1/voice/probe`, and `/metrics`.
+> **Note on Blueprint targets:** The Blueprint's `300 ms` loop (`150 ms STT + 50 ms reasoning + 100 ms TTS`), `600+` concurrent agents, and `70 credits/M records` figures are **architectural design targets**, not claimed `v1.0.1` benchmark results. Measure your own node using `/api/v1/status`, `/api/v1/voice/probe`, and `/metrics`.
 
 ---
 
@@ -126,12 +126,12 @@ stateDiagram-v2
 
 ### Equivocation Detection & Slashing
 
-If a validator emits two distinct, validly signed votes for the same `(height, round, step)`:
+If a validator emits two distinct, validly signed votes for the same `(height, view, phase)`:
 1. The engine constructs a cryptographic **equivocation proof** (`SlashEvent`) containing both conflicting signed votes.
 2. The validator's bonded stake is slashed atomically into `acct:slash-pool` via a double-entry ledger transaction.
 3. The arm's `status` transitions to `quarantined` and its trust score drops until an `admin` explicitly rehabilitates it.
 
-Every finalized block carries a BLAKE3 `parent_hash`, a Quorum Certificate of `>= q` Ed25519 signatures, and a node-level **FIPS 204 ML-DSA-65** checkpoint signature. `GET /api/v1/bft/verify` replays and verifies the full chain from genesis.
+Every finalized block carries a BLAKE3 `prev_hash`, a Quorum Certificate of `>= q` Ed25519 signatures, and a node-level **FIPS 204 ML-DSA-65** checkpoint signature. `GET /api/v1/bft/verify` replays and verifies the full chain from genesis.
 
 ---
 
@@ -157,7 +157,7 @@ flowchart LR
 ## 6. TOON & Graphlink v2 Internals
 
 - **TOON 1.0 (Token-Oriented Object Notation):** Turns verbose JSON—especially arrays of uniform objects—into compact, indentation-based tabular lines while keeping lossless round-trip decoding.
-- **Graphlink v2:** Computes `delta[i] = current[i] - baseline[i]`, prunes entries with `|delta[i]| < epsilon` (and honors optional `max_keep_ratio`), encodes surviving `(index, value)` pairs in `f32` (32-bit float), `i8` (scaled 8-bit symmetric integer), or `bit1` (1-bit sign + scale), compresses the payload with `lz4_flex`, and seals it with a BLAKE3 digest. See [PROTOCOLS.md](PROTOCOLS.md) for the wire layout and formulas.
+- **Graphlink v2:** Computes `delta[i] = current[i] - baseline[i]`, prunes entries with `|delta[i]| <= epsilon` (and honors optional `max_keep_ratio`), encodes surviving `(index, value)` pairs in `f32` (32-bit float), `i8` (scaled 8-bit symmetric integer), or `bit1` (1-bit sign + scale), compresses the payload with `lz4_flex`, and seals it with a BLAKE3 digest. See [PROTOCOLS.md](PROTOCOLS.md) for the wire layout and formulas.
 
 ---
 
@@ -198,7 +198,7 @@ Key tables in `crates/octopai-node/src/db.rs` (24 total) cover node metadata (`n
 
 ## 9. Component Status Matrix
 
-Every row uses strictly `IMPLEMENTED` or `PLANNED` (no `PROTOTYPE` stubs ship in `octopai-node` `v1.0.0`).
+Every row uses strictly `IMPLEMENTED` or `PLANNED` (no `PROTOTYPE` stubs ship in `octopai-node` `v1.0.1`).
 
 | Component | Tier | Scope | Status |
 |---|---|---|---|
@@ -231,9 +231,9 @@ Every row uses strictly `IMPLEMENTED` or `PLANNED` (no `PROTOTYPE` stubs ship in
 | OAuth2/OIDC SSO, WebAuthn MFA, live HIBP check | 5 | Roadmap (`v1.1.x`) | `PLANNED` |
 
 <details>
-<summary><strong>Deep Dive: Single-Node BFT vs. Multi-Node Federation in v1.0.0</strong></summary>
+<summary><strong>Deep Dive: Single-Node BFT vs. Multi-Node Federation in v1.0.1</strong></summary>
 
-In `v1.0.0`, each `octopai-node` runs its own 8-arm BFT validator set in-process using 8 distinct Ed25519 keypairs, real signature verification, real equivocation proofs, and real stake slashing. Multiple `octopai-node` instances federate over HTTPS via `/api/v1/peers`, `/.well-known/agent-card.json`, `/a2a`, and `/mcp`.
+In `v1.0.1`, each `octopai-node` runs its own 8-arm BFT validator set in-process using 8 distinct Ed25519 keypairs, real signature verification, real equivocation proofs, and real stake slashing. Multiple `octopai-node` instances federate over HTTPS via `/api/v1/peers`, `/.well-known/agent-card.json`, `/a2a`, and `/mcp`.
 
 In-process BFT protects against faulty/compromised arm logic, enforces deterministic auditability, and lets operators run fault-injection drills with zero cluster overhead—but all 8 arms on one node still share one OS process and host failure domain. Cross-node BFT consensus across physically separate hosts over mTLS is `PLANNED` for `v1.2.x`.
 

@@ -511,13 +511,22 @@ pub async fn access_product(
         if let Some((buyer, entry_hash)) =
             verify_payment_token(&state.identity.ed25519.public_key_hex(), tok, &id)
         {
-            product["purchased"] = json!(true);
-            return Ok(Json(json!({
-                "product": product,
-                "content": content,
-                "receipt": { "verified_via": "x402-header", "buyer_account_id": buyer, "entry_hash": entry_hash }
-            }))
-            .into_response());
+            let recorded: i64 = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM purchases WHERE product_id = ?1 AND entry_hash = ?2",
+                    params![id, entry_hash],
+                    |r| r.get(0),
+                )
+                .unwrap_or(0);
+            if recorded > 0 {
+                product["purchased"] = json!(true);
+                return Ok(Json(json!({
+                    "product": product,
+                    "content": content,
+                    "receipt": { "verified_via": "x402-header", "buyer_account_id": buyer, "entry_hash": entry_hash }
+                }))
+                .into_response());
+            }
         }
     }
 
@@ -675,8 +684,11 @@ pub async fn purchase_product(
         }
     }
     let (producer_net, shares) = split_royalties(price, parent_wallets.len());
-    let entry = db::post_ledger_entry(
-        &conn,
+    let tx = conn
+        .unchecked_transaction()
+        .map_err(|e| ApiError::internal("buy_tx_begin", e))?;
+    let entry = db::post_ledger_entry_in_tx(
+        &tx,
         &state.identity.ed25519,
         &buyer,
         &producer_acct,
@@ -691,8 +703,8 @@ pub async fn purchase_product(
     let mut royalties_paid = Vec::new();
     for ((pid, pw), share) in parent_wallets.iter().zip(shares.iter()) {
         if *share > 0 {
-            if let Ok(re) = db::post_ledger_entry(
-                &conn,
+            let re = db::post_ledger_entry_in_tx(
+                &tx,
                 &state.identity.ed25519,
                 &buyer,
                 pw,
@@ -701,32 +713,36 @@ pub async fn purchase_product(
                 &format!("5% provenance royalty for {pid} (via {title})"),
                 Some(&id),
                 req.mandate_id.as_deref(),
-            ) {
-                royalties_paid.push(json!({ "parent_id": pid, "account_id": pw, "amount_ukex": share, "entry_id": re.id }));
-            }
+            )
+            .map_err(|e| ApiError::internal("buy_royalty", e))?;
+            royalties_paid.push(json!({ "parent_id": pid, "account_id": pw, "amount_ukex": share, "entry_id": re.id }));
         }
     }
 
     if let Some(mid) = req.mandate_id.as_deref().filter(|s| !s.is_empty()) {
-        let _ = conn.execute(
+        tx.execute(
             "UPDATE mandates SET spent_ukex = spent_ukex + ?1 WHERE id = ?2 AND workspace_id = ?3",
             params![price, mid, user.workspace_id],
-        );
+        )
+        .map_err(|e| ApiError::internal("buy_mandate_upd", e))?;
     }
-    let _ = conn.execute(
+    tx.execute(
         "UPDATE products SET sales_count = sales_count + 1 WHERE id = ?1",
         params![id],
-    );
+    )
+    .map_err(|e| ApiError::internal("buy_sales_upd", e))?;
 
     let payment_token = sign_payment_token(&state.identity.ed25519, &id, &buyer, &entry.entry_hash);
     let receipt_id = format!("rcp_{}", Uuid::new_v4().simple());
     let now = Utc::now().to_rfc3339();
-    conn.execute(
+    tx.execute(
         "INSERT INTO purchases (id, product_id, workspace_id, buyer_account_id, amount_ukex, entry_id, entry_hash, payment_token, created_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
         params![receipt_id, id, user.workspace_id, buyer, price, entry.id, entry.entry_hash, payment_token, now],
     )
     .map_err(|e| ApiError::internal("buy_rcp", e))?;
+    tx.commit()
+        .map_err(|e| ApiError::internal("buy_tx_commit", e))?;
 
     state.emit_event(
         &conn,

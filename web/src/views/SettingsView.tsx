@@ -1,5 +1,5 @@
-// OctopAI v1.0.0 — Settings View: Providers, API Keys, Account, Users, Audit & About
-// Author: Prof Ash (ash@keyexchange.com) — Apache-2.0
+// OctopAI v1.0.1 — Settings View: Providers, API Keys, Account, Users, Audit & About
+// Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
 
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { BookOpen, KeyRound, Plus, Shield, Trash2, UserX } from 'lucide-react';
@@ -614,7 +614,15 @@ export function SettingsView({ user, status, onRefreshAll, notify }: SettingsVie
                         <td className="text-xs">{a.actor_username ?? a.actor ?? a.actor_id ?? 'system'}</td>
                         <td className="font-mono text-xs text-muted">{a.target ?? a.resource ?? '—'}</td>
                         <td>
-                          <StatusPill tone={a.outcome === 'denied' || a.outcome === 'error' ? 'bad' : 'neutral'}>
+                          <StatusPill
+                            tone={
+                              a.outcome === 'denied' ||
+                              a.outcome === 'error' ||
+                              a.outcome === 'quorum_failed'
+                                ? 'bad'
+                                : 'neutral'
+                            }
+                          >
                             {a.outcome ?? 'ok'}
                           </StatusPill>
                         </td>
@@ -639,10 +647,10 @@ export function SettingsView({ user, status, onRefreshAll, notify }: SettingsVie
             <img src="/brand/svg/logo-mark.svg" alt="OctopAI" className="h-16 w-16" />
             <div>
               <h2 className="font-display text-2xl font-bold text-ink">
-                OctopAI v{status?.version ?? '1.0.0'}
+                OctopAI v{status?.version ?? '1.0.1'}
               </h2>
               <p className="text-xs text-muted">
-                Distributed Cognitive Fabric · Author: Prof Ash (ash@keyexchange.com)
+                Distributed Cognitive Fabric · Author: Prof Ash (ash@keyexchange.org)
               </p>
               <p className="text-xs text-muted">License: Apache-2.0 · KeyExchange.org</p>
             </div>

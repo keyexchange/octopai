@@ -1,6 +1,6 @@
 # 🔌 API Reference
 
-**Author:** Prof Ash (ash@keyexchange.com) · **Version:** `1.0.0` · **License:** [Apache-2.0](../LICENSE)
+**Author:** Prof Ash (ash@keyexchange.org) · **Version:** `1.0.1` · **License:** [Apache-2.0](../LICENSE)
 
 > **TL;DR**
 > - **Base URL:** `http://127.0.0.1:8080` (local HTTP) or `https://127.0.0.1:8443` (TLS 1.3).
@@ -32,9 +32,9 @@ sequenceDiagram
 |---|---|---|---|---|---|
 | `/healthz`, `/readyz`, `/metrics`, Agent Card, `/api/v1/status` | Yes | Yes | Yes | Yes | Yes |
 | `/api/v1/auth/{csrf,me,setup,login,register}` | Yes | Yes | Yes | Yes | Yes |
-| Read endpoints (arms, tasks, BFT, codecs, memory, sandbox, ledger, market, mesh, MCP catalog, peers, providers) | No | Yes | Yes | Yes | Yes |
+| Read endpoints (arms, tasks, BFT, codecs, memory, sandbox, ledger, market, mesh, MCP catalog, peers, providers), voice WS | No | Yes | Yes | Yes | Yes |
 | Route tasks, `/mcp`, `/a2a`, store/page memory, publish/buy marketplace products | No | No | Yes | Yes | Yes |
-| BFT propose, fault drills, codecs, delete memory, Wasm execute/upload, ledger transfer, AP2 mandates, mesh publish, peer probe | No | No | No | Yes | Yes |
+| BFT propose, fault drills, codecs, voice probe, delete memory, Wasm execute/upload, ledger transfer, AP2 mandates, mesh publish, peer probe | No | No | No | Yes | Yes |
 | Register arms, rehabilitate quarantined arms, manage users, providers, peers, external MCP servers, read `/api/v1/audit` | No | No | No | No | Yes |
 
 ### Standard Error Envelope
@@ -60,11 +60,11 @@ Every error returns JSON with a plain human message (never raw SQL or stack trac
 | `mandate_exceeded` | `403` | AP2 mandate cap, category, revocation, or TTL check failed |
 | `not_found` | `404` | Requested resource ID does not exist in caller's scope |
 | `conflict` | `409` | Duplicate resource or `/api/v1/auth/setup` called after first user exists |
-| `sandbox_trap` | `422` | Wasm execution rejected or trapped |
-| `quorum_failed` | `409` / `503` | Fewer than `q` (`6/8`) honest validator signatures received |
-| `rate_limited` | `429` | Per-IP or per-principal request budget exceeded |
-| `upstream_error` | `502` | Optional external provider, MCP server, or peer failed or timed out |
+| `rate_limited` | `429` | Per-client request budget exceeded (`rate_limit_per_minute` or `auth_rate_limit_per_minute`) |
+| `upstream_error` | `502` | Optional external LLM provider (`openai_compat`, `anthropic`, `gemini`) failed or timed out |
 | `internal_error` | `500` | Unexpected server error (details logged server-side only) |
+
+*(Note: Wasm traps/fuel exhaustion return `200 OK` with `run.status` set to `"out_of_fuel"`, `"trapped"`, or `"rejected"`. BFT rounds that fail to reach quorum return `200 OK` with `committed: false` on `/api/v1/bft/propose`, or `201 Created` with `task.status: "quorum_failed"` and voided escrow on `/api/v1/tasks/route`.)*
 
 ---
 
@@ -74,7 +74,7 @@ Every error returns JSON with a plain human message (never raw SQL or stack trac
 |---|---|---|---|
 | `GET` | `/healthz` | Public | Liveness check: `{ status, version, node_id, uptime_ms }` |
 | `GET` | `/readyz` | Public | Readiness check: `{ ready, db, ledger_balanced, bft_quorum_ready, node_id }` |
-| `GET` | `/metrics` | Public | Prometheus text exposition (`octopai_tasks_total`, `octopai_bft_height`, `octopai_ledger_entries_total`, `octopai_memory_items_total`, `octopai_wasm_runs_total`, `octopai_uptime_seconds`) |
+| `GET` | `/metrics` | Public | Prometheus text exposition (`octopai_uptime_seconds`, `octopai_arms_healthy`, `octopai_tasks_total`, `octopai_bft_height`, `octopai_bft_slashes_total`, `octopai_ledger_entries_total`, `octopai_memory_items_total`, `octopai_wasm_runs_total`, `octopai_marketplace_products_total`) |
 | `GET` | `/.well-known/agent-card.json` | Public | A2A `1.0` Agent Card |
 | `GET` | `/api/v1/status` | Public | Non-sensitive node summary for Studio header, Docs SPA, and probes |
 
@@ -87,8 +87,8 @@ Illustrative idle-node response shape:
 ```json
 {
   "name": "OctopAI",
-  "version": "1.0.0",
-  "author": "Prof Ash (ash@keyexchange.com)",
+  "version": "1.0.1",
+  "author": "Prof Ash (ash@keyexchange.org)",
   "node_id": "node-alpha",
   "node_did": "did:key:z<base58btc>",
   "fabric_name": "keyexchange-local",
@@ -96,6 +96,7 @@ Illustrative idle-node response shape:
   "pq_public_key_fingerprint": "blake3:<hex>",
   "tls_enabled": false,
   "setup_required": true,
+  "allow_public_registration": true,
   "uptime_ms": 0,
   "started_at": "2026-12-15T00:00:00Z",
   "arms_total": 8,
@@ -128,9 +129,9 @@ Illustrative idle-node response shape:
 | `POST` | `/api/v1/auth/login` | Public + CSRF | `{ username, password }`. Rotates session and CSRF token. |
 | `POST` | `/api/v1/auth/register` | Public + CSRF | `{ username, display_name, password }`. Creates `operator` in isolated `ws_<id>` (when `allow_public_registration = true`). |
 | `POST` | `/api/v1/auth/logout` | Session + CSRF | Invalidates **all** active sessions for the user and clears cookie. |
-| `POST` | `/api/v1/auth/password` | Session + CSRF | `{ current_password, new_password }`. Invalidates other active sessions. |
+| `POST` | `/api/v1/auth/password` | `viewer+` + CSRF | `{ current_password, new_password }`. Invalidates all prior sessions and issues a fresh session + CSRF token. |
 | `GET` | `/api/v1/auth/api-keys` | `viewer+` | Lists caller's API keys (metadata and `prefix` only; never plaintext). |
-| `POST` | `/api/v1/auth/api-keys` | `viewer+` | `{ label, role }` (`viewer` \| `agent` \| `operator`, `<=` caller role). Returns `key: "oct_..."` once. |
+| `POST` | `/api/v1/auth/api-keys` | `viewer+` | `{ label, role? }` (`viewer` \| `agent` \| `operator` \| `admin`, `<=` caller role; defaults to `min(agent, caller_role)`). Returns `key: "oct_..."` once. |
 | `POST` | `/api/v1/auth/api-keys/{id}/revoke` | `viewer+` | Revokes an owned API key immediately. |
 
 ```bash
@@ -171,7 +172,7 @@ curl -sf -X POST http://127.0.0.1:8080/api/v1/arms/arm-vega/fault \
 
 | Method | Path | Role | Purpose |
 |---|---|---|---|
-| `POST` | `/api/v1/tasks/preview-route` | `viewer+` | Dry-run scoring without charging ledger: `{ prompt, capability?, strategy? }` |
+| `POST` | `/api/v1/tasks/preview-route` | `viewer+` | Dry-run scoring without charging ledger: `{ prompt, capability?, strategy?, max_budget_ukex? }` → `{ inferred_capability, strategy, candidates }` |
 | `POST` | `/api/v1/tasks/route` | `agent+` | Route, optionally compress & run BFT, settle 2-phase escrow (`201 Created`) |
 | `GET` | `/api/v1/tasks?limit=50` | `viewer+` | List recent tasks in caller's workspace: `{ tasks, total }` |
 | `GET` | `/api/v1/tasks/{id}` | `viewer+` | Fetch `{ task, candidates, bft_round }` |
@@ -220,7 +221,7 @@ curl -sf -H "Authorization: Bearer $OCTOPAI_API_KEY" http://127.0.0.1:8080/api/v
 |---|---|---|---|
 | `POST` | `/api/v1/codec/toon/encode` | `operator+` | `{ data: <any JSON> }` → TOON text, byte/token stats, `roundtrip_lossless`, `elapsed_us` |
 | `POST` | `/api/v1/codec/toon/decode` | `operator+` | `{ toon: string }` → `{ data, elapsed_us }` |
-| `POST` | `/api/v1/codec/graphlink/compress` | `operator+` | `{ baseline, current, epsilon, mode: "f32"\|"i8"\|"bit1", max_keep_ratio? }` → `packet_b64` + stats |
+| `POST` | `/api/v1/codec/graphlink/compress` | `operator+` | `{ baseline, current, epsilon?, mode?: "f32"\|"i8"\|"bit1", max_keep_ratio? }` → `packet_b64` + stats |
 | `POST` | `/api/v1/codec/graphlink/context-delta` | `operator+` | `{ previous_text, current_text, epsilon?, mode? }` → `vector_stats` + segment diff + `semantic_drift` |
 | `GET` | `/api/v1/codec/history` | `viewer+` | Recent real compression runs recorded on this node |
 
@@ -286,7 +287,7 @@ curl -sf -X POST http://127.0.0.1:8080/api/v1/sandbox/execute \
 | `POST` | `/api/v1/ledger/mandates/{id}/revoke` | `operator+` | Revokes an active AP2 mandate |
 | `GET` | `/api/v1/marketplace/products` | `viewer+` | `{ products }` |
 | `POST` | `/api/v1/marketplace/products` | `agent+` | `{ title, summary, category, producer_arm_id, content, base_price_ukex, compute_tokens, parent_product_ids? }` |
-| `GET` | `/api/v1/marketplace/products/{id}/access` | `viewer+` | Returns `200` if owned or valid `X-Payment` / `PAYMENT-SIGNATURE`; else **`402`** + `PAYMENT-REQUIRED` header |
+| `GET` | `/api/v1/marketplace/products/{id}/access` | `viewer+` | Returns `200` if owned or valid `X-Payment` / `PAYMENT-SIGNATURE` whose `entry_hash` exists in `purchases`; else **`402`** + `PAYMENT-REQUIRED` header |
 | `POST` | `/api/v1/marketplace/products/{id}/purchase` | `agent+` | `{ buyer_account_id, mandate_id?, x402_nonce? }` → `{ receipt, payment_token, content, entry }` |
 
 ```bash
@@ -309,17 +310,17 @@ curl -sf -X POST http://127.0.0.1:8080/api/v1/marketplace/products/<product-id>/
 | `GET` | `/api/v1/mesh/events?limit=50&key_expr=octopai/**` | `viewer+` | Query WAL-backed mesh events and topic counts |
 | `POST` | `/api/v1/mesh/publish` | `operator+` | `{ key_expr, payload }` — persists and broadcasts to SSE |
 | `GET` | `/api/v1/events` | `viewer+` | SSE stream (`mesh`, `task`, `bft`, `ledger`, `heartbeat`) |
-| `GET` | `/api/v1/voice/ws` | Session cookie | WebSocket for 16 kHz 16-bit mono PCM binary frames or JSON `turn` messages |
-| `POST` | `/api/v1/voice/probe` | `operator+` | HTTP turn-latency probe compared against the 300 ms design budget |
+| `GET` | `/api/v1/voice/ws` | `viewer+` (cookie or Bearer) | WebSocket for 16 kHz 16-bit mono PCM binary frames or JSON `turn` messages (`transcript`, optional `stt_ms`, `tts_ms`); cookie-authenticated cross-origin upgrades return `403` |
+| `POST` | `/api/v1/voice/probe` | `operator+` | HTTP turn-latency probe (`{ transcript, stt_ms?, tts_ms? }`) compared against the 300 ms design budget |
 | `POST` | `/mcp` | `agent+` | MCP `2026-07-28` stateless JSON-RPC 2.0 (echoes `MCP-Protocol-Version` & `MCP-Thread-Id`) |
-| `GET` | `/api/v1/mcp/catalog` | `viewer+` | Built-in MCP tools/resources/prompts + registered external MCP servers |
-| `POST` | `/api/v1/mcp/servers` | `admin` | Register external MCP HTTP server (SSRF-validated) |
+| `GET` | `/api/v1/mcp/catalog` | `viewer+` | Built-in MCP tools/resources/prompts + registered `external_servers` |
+| `POST` | `/api/v1/mcp/servers` | `admin` | Register external MCP HTTP server `{ name, url, description? }` (SSRF-validated; registration only in `v1.0.1`) |
 | `POST` | `/a2a` | `agent+` | A2A `1.0` JSON-RPC 2.0 (`message/send`, `tasks/get`, `tasks/cancel`, `agent/authenticatedExtendedCard`) |
 | `GET` | `/api/v1/peers` | `viewer+` | List registered federated peer nodes |
-| `POST` | `/api/v1/peers` | `admin` | Register remote `octopai-node` peer (SSRF-validated) |
-| `POST` | `/api/v1/peers/{id}/probe` | `operator+` | Fetch peer's `/api/v1/status` and `/.well-known/agent-card.json` |
+| `POST` | `/api/v1/peers` | `admin` | Register remote `octopai-node` peer `{ name, url }` (SSRF-validated) |
+| `POST` | `/api/v1/peers/{id}/probe` | `operator+` | Fetch peer's `/api/v1/status` (5 s timeout) → `200 { id, status: "online"\|"unreachable", latency_ms, remote? }` |
 | `GET` | `/api/v1/providers` | `viewer+` | List adapters (`has_api_key` + `key_hint` only; never plaintext key) |
-| `POST` | `/api/v1/providers` | `admin` | Add `openai_compat`, `anthropic`, or `gemini` LLM adapter, or register `qdrant`/`zenoh_rest` endpoint (registration only; key AES-256-GCM sealed) |
+| `POST` | `/api/v1/providers` | `admin` | Add `openai_compat`, `anthropic`, or `gemini` LLM adapter (Gemini `model` IDs must be 1–128 chars `[A-Za-z0-9._-]`, no `..`, else `400`), or register `qdrant`/`zenoh_rest` endpoint (registration only; key AES-256-GCM sealed) |
 | `POST` | `/api/v1/providers/{id}/delete` | `admin` | Remove a configured provider |
 | `GET` | `/api/v1/admin/users` | `admin` | List workspace users |
 | `POST` | `/api/v1/admin/users` | `admin` | Create user with explicit role in admin's workspace |
@@ -330,7 +331,7 @@ curl -sf -X POST http://127.0.0.1:8080/api/v1/marketplace/products/<product-id>/
 # Stream live SSE events
 curl -N -H "Authorization: Bearer $OCTOPAI_API_KEY" http://127.0.0.1:8080/api/v1/events
 
-# Call MCP 2026-07-28 tools/list with MRTR thread header
+# Call MCP 2026-07-28 tools/list with correlation header
 curl -sf -X POST http://127.0.0.1:8080/mcp \
   -H "Authorization: Bearer $OCTOPAI_API_KEY" \
   -H "Content-Type: application/json" \
@@ -342,7 +343,8 @@ curl -sf -X POST http://127.0.0.1:8080/mcp \
 <details>
 <summary><strong>Deep Dive: Static Routes &amp; Security Response Headers</strong></summary>
 
-- `/docs` and `/docs/*` serve `docs/site/` (standalone interactive HTML SPA).
+- `GET /docs` returns a permanent redirect (`308`) to `/docs/` (this convenience redirect is the 68th registered route and is not counted in the 67 API routes above).
+- `/docs/*` serves `docs/site/` (standalone interactive HTML SPA).
 - `/brand/*` serves `assets/brand/`.
 - `/*` serves `web/dist/` with SPA fallback to `index.html`. Canonical path-boundary checks block `..` traversal and dotfiles.
 - Security headers emitted on responses:

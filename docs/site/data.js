@@ -1,6 +1,6 @@
-/* OctopAI v1.0.0 — Interactive Documentation Reference Data
- * Author: Prof Ash (ash@keyexchange.com) | License: Apache-2.0
- * All entries mirror the v1.0.0 API contract, Rust workspace, and Blueprint v1.
+/* OctopAI v1.0.1 — Interactive Documentation Reference Data
+ * Author: Prof Ash (ash@keyexchange.org) | License: Apache-2.0
+ * All entries mirror the v1.0.1 API contract, Rust workspace, and Blueprint v1.
  * No synthetic runtime telemetry or hardcoded benchmark measurements live here.
  */
 (() => {
@@ -160,7 +160,7 @@
       current: "O(N+M) 5-strategy router, per-arm circuit breakers, 3-tier OS-paged memory (256-d + 1-bit prefilter + lexical + TOON/LZ4 archival), optional LLM adapters + Qdrant registration",
       crates: ["octopai-fabric", "octopai-memory"],
       state: "IMPLEMENTED",
-      note: "Runs standalone on CPU with deterministic local-kernel:<arm> handlers. Attach Ollama, llama.cpp, BitNet.cpp, mistral.rs, vLLM, OpenAI, Anthropic, or Gemini anytime; Qdrant is registration-only in v1.0.0 (live sync planned)."
+      note: "Runs standalone on CPU with deterministic local-kernel:<arm> handlers. Attach Ollama, llama.cpp, BitNet.cpp, mistral.rs, vLLM, OpenAI, Anthropic, or Gemini anytime; Qdrant is registration-only in v1.0.1 (live sync planned)."
     },
     {
       num: 3,
@@ -169,7 +169,7 @@
       short: "MCP 2026-07-28 · A2A 1.0 · TOON · GLK2",
       color: "#06B6D4",
       blueprint: "MCP, A2A, TOON, Graphlink",
-      current: "Stateless MCP 2026-07-28 (/mcp + MCP-Thread-Id MRTR), A2A 1.0 (Agent Card + /a2a), lossless TOON 1.0, Graphlink v2 (f32 / i8 / bit1 + LZ4 + BLAKE3)",
+      current: "Stateless MCP 2026-07-28 (/mcp + MCP-Thread-Id correlation echo), A2A 1.0 (Agent Card + /a2a), lossless TOON 1.0, Graphlink v2 (f32 / i8 / bit1 + LZ4 + BLAKE3)",
       crates: ["octopai-codec", "octopai-fabric"],
       state: "IMPLEMENTED",
       note: "Every compression call returns real UTF-8 byte sizes, sparsity, and reconstruction error (cosine similarity, RMSE, max absolute error)."
@@ -210,11 +210,11 @@ cargo build --release --workspace
 # Boot a local node on loopback (127.0.0.1:8080)
 ./target/release/octopai-node --config config/local_mesh.toml`,
     container: `# Build and run with Docker (or replace docker with podman)
-docker build -f Containerfile -t octopai:1.0.0 .
+docker build -f Containerfile -t octopai:1.0.1 .
 docker run --rm -p 127.0.0.1:8080:8080 \\
   -e OCTOPAI_MASTER_KEY="$(openssl rand -hex 32)" \\
   -v octopai-data:/var/lib/octopai \\
-  octopai:1.0.0
+  octopai:1.0.1
 
 # Or launch the multi-node mesh
 docker compose -f compose.yaml up -d`,
@@ -248,22 +248,22 @@ cp config/production.toml /opt/octopai/config/production.toml`
     },
     container: {
       title: "Docker or Rootless Podman",
-      note: "Bind to 127.0.0.1 for local evaluation, or place behind TLS 1.3 with a persistent volume for SQLite WAL.",
+      note: "Containerfile defaults OCTOPAI_ENV=production and its HEALTHCHECK adapts to OCTOPAI_BIND and OCTOPAI_TLS_CERT. Bind to 127.0.0.1 for local evaluation, or place behind TLS 1.3 with a persistent volume for SQLite WAL.",
       code: `export OCTOPAI_MASTER_KEY="$(openssl rand -hex 32)"
-docker build -f Containerfile -t octopai:1.0.0 .
+docker build -f Containerfile -t octopai:1.0.1 .
 docker run -d --name octopai-alpha \\
   -p 127.0.0.1:8080:8080 \\
   -e OCTOPAI_MASTER_KEY \\
   -v octopai-alpha-data:/var/lib/octopai \\
-  octopai:1.0.0
+  octopai:1.0.1
 
 # Rootless Podman equivalent
 podman run -d --name octopai-alpha -p 127.0.0.1:8080:8080 \\
-  -e OCTOPAI_MASTER_KEY -v octopai-alpha-data:/var/lib/octopai octopai:1.0.0`
+  -e OCTOPAI_MASTER_KEY -v octopai-alpha-data:/var/lib/octopai octopai:1.0.1`
     },
     compose: {
       title: "Multi-Node Compose Mesh",
-      note: "Runs independent octopai-node instances with distinct node IDs, DIDs, and SQLite volumes, plus optional profiles for external services.",
+      note: "Runs independent octopai-node instances with distinct node IDs, DIDs, and SQLite volumes, plus an optional adapters profile with pinned qdrant:v1.13.4 and ollama:0.6.2.",
       code: `docker compose -f compose.yaml up -d
 docker compose -f compose.yaml ps
 docker compose -f compose.yaml config --profiles
@@ -271,7 +271,7 @@ docker compose -f compose.yaml logs -f`
     },
     tls: {
       title: "TLS 1.3 via rustls (Local CA Example)",
-      note: "Enabling TLS 1.3 upgrades cookies to __Host-octopai_session and __Host-octopai_csrf with the Secure flag. Never commit generated keys.",
+      note: "Enabling TLS 1.3 upgrades cookies to __Host-octopai_session and __Host-octopai_csrf with the Secure flag. Startup fails closed if only one of cert_path or key_path is set. Never commit generated keys.",
       code: `mkdir -p /tmp/octopai-tls && chmod 700 /tmp/octopai-tls
 openssl req -x509 -newkey ed25519 -days 30 -nodes \\
   -keyout /tmp/octopai-tls/ca.key -out /tmp/octopai-tls/ca.crt -subj "/CN=OctopAI Local CA"
@@ -288,22 +288,33 @@ OCTOPAI_MASTER_KEY="$(openssl rand -hex 32)" \\
     },
     systemd: {
       title: "Linux systemd Unit",
-      note: "Store OCTOPAI_MASTER_KEY in /etc/octopai/env (mode 0600) and run as an unprivileged octopai user with ProtectSystem=strict.",
+      note: "Store OCTOPAI_MASTER_KEY in /etc/octopai/octopai.env (mode 0600) and run as an unprivileged octopai user with ProtectSystem=strict (see deploy/octopai.service).",
       code: `[Unit]
-Description=OctopAI Cognitive Fabric Node (v1.0.0)
+Description=OctopAI Distributed Cognitive Fabric Node
 After=network-online.target
+Wants=network-online.target
 
 [Service]
+Type=simple
 User=octopai
 Group=octopai
-WorkingDirectory=/opt/octopai
-EnvironmentFile=/etc/octopai/env
-ExecStart=/opt/octopai/bin/octopai-node --config /opt/octopai/config/production.toml
+EnvironmentFile=-/etc/octopai/octopai.env
+ExecStart=/usr/local/bin/octopai-node --config /etc/octopai/production.toml
 Restart=on-failure
-NoNewPrivileges=true
+RestartSec=3
+WorkingDirectory=/var/lib/octopai
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
 ProtectSystem=strict
-ProtectHome=true
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
 ReadWritePaths=/var/lib/octopai
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+UMask=0077
 
 [Install]
 WantedBy=multi-user.target`
@@ -315,6 +326,7 @@ WantedBy=multi-user.target`
 #   livenessProbe:  GET /healthz
 #   readinessProbe: GET /readyz
 #   metrics:        GET /metrics (internal ServiceMonitor)
+#   automountServiceAccountToken: false, resources (250m/256Mi req, 2/1Gi limit)
 #   securityContext: runAsNonRoot: true, readOnlyRootFilesystem: true, drop: ["ALL"]
 #   secrets:        OCTOPAI_MASTER_KEY + kubernetes.io/tls at /etc/octopai/tls
 
@@ -325,7 +337,7 @@ sqlite3 /var/lib/octopai/octopai.db ".backup '/var/backups/octopai-snap.db'"`
 
   const STUDIO_VIEWS = [
     { num: "01", name: "Fabric", role: "viewer+ (admin adds arm)", desc: "Live 8-arm map, quorum indicator (n=8, f=2, q=6), circuit breakers, balances, and SSE event stream." },
-    { num: "02", name: "Router", role: "agent+", desc: "Dry-run score preview, 5 routing strategies, optional BFT & TOON/Graphlink compression, 2-phase escrow, 5-stage timings." },
+    { num: "02", name: "Router", role: "agent+", desc: "Dry-run score preview, 5 routing strategies, optional BFT & TOON payload compression, 2-phase escrow, 5-stage timings." },
     { num: "03", name: "Consensus", role: "operator+ (admin rehab)", desc: "Propose signed BFT rounds, run equivocate/silent/corrupt fault drills, inspect slashing proofs, verify genesis-to-head." },
     { num: "04", name: "Codecs", role: "operator+", desc: "Lossless TOON encode/decode, Graphlink v2 vector & context-delta workbench (f32/i8/bit1), real run history." },
     { num: "05", name: "Memory", role: "agent+ (operator deletes)", desc: "3-tier OS-paged store (Working, Semantic, Archival), hybrid cosine + 1-bit + lexical search, TOON+LZ4 paging." },
@@ -338,7 +350,7 @@ sqlite3 /var/lib/octopai/octopai.db ".backup '/var/backups/octopai-snap.db'"`
   const TOON_PRESETS = {
     arms: JSON.stringify({
       fabric: "keyexchange-local",
-      version: "1.0.0",
+      version: "1.0.1",
       arms: [
         { id: "arm-coral", role: "reason", tier: "core", base_cost_ukex: 1200 },
         { id: "arm-nori", role: "memory", tier: "edge", base_cost_ukex: 600 },
@@ -389,7 +401,7 @@ sqlite3 /var/lib/octopai/octopai.db ".backup '/var/backups/octopai-snap.db'"`
       title: "x402 (HTTP 402)",
       sub: "kex-exact challenge",
       color: "#F06449",
-      detail: "Unpaid GET /api/v1/marketplace/products/{id}/access returns HTTP 402 Payment Required with a base64-JSON PAYMENT-REQUIRED header carrying scheme kex-exact, amount, pay_to, single-use nonce, and expires_at."
+      detail: "Unpaid GET /api/v1/marketplace/products/{id}/access returns HTTP 402 Payment Required with a base64-JSON PAYMENT-REQUIRED header carrying scheme kex-exact, amount, pay_to, 16-byte nonce, and 10-minute expires_at."
     },
     {
       id: "ledger",
@@ -416,7 +428,7 @@ sqlite3 /var/lib/octopai/octopai.db ".backup '/var/backups/octopai-snap.db'"`
       tier: "Tier 1",
       deps: ["ed25519-dalek 2.1", "fips204 0.4", "blake3 1.5", "argon2 0.5", "aes-gcm 0.10", "subtle 2.6", "zeroize 1.8", "bs58 0.5"],
       summary: "Hybrid Ed25519 + FIPS 204 ML-DSA-65 signatures, did:key encoding, BLAKE3 hashing & Merkle trees, Argon2id, AES-256-GCM sealing, capability tokens, and constant-time checks.",
-      invariants: ["#![forbid(unsafe_code)]", "Unique 16-byte OS-CSPRNG salt per Argon2id hash", "Unique nonce per AES-256-GCM seal", "Constant-time comparison for API keys & sessions"]
+      invariants: ["#![forbid(unsafe_code)]", "Strict Ed25519 verification (verify_strict)", "Unique 16-byte OS-CSPRNG salt per Argon2id hash", "Unique nonce per AES-256-GCM seal", "Constant-time comparison for API keys & sessions"]
     },
     {
       name: "octopai-codec",
@@ -462,9 +474,9 @@ sqlite3 /var/lib/octopai/octopai.db ".backup '/var/backups/octopai-snap.db'"`
       name: "octopai-fabric",
       path: "crates/octopai-fabric",
       tier: "Tiers 2–4",
-      deps: ["octopai-crypto", "octopai-codec", "reqwest 0.12 (rustls)", "url 2.5", "bytes 1"],
+      deps: ["octopai-bft", "octopai-codec", "octopai-crypto", "octopai-memory", "reqwest 0.12 (rustls)", "tokio 1", "url 2.5"],
       summary: "8-arm registry, 5-strategy O(N+M) router, circuit breakers, Zenoh-style key-expression mesh, MCP 2026-07-28 hub, A2A 1.0 handler, 300 ms voice budgeter, and SSRF-guarded provider adapters.",
-      invariants: ["Explicit execution_engine tag (local-kernel:<arm> vs provider:<name>)", "SSRF blocks 169.254.0.0/16, fe80::/10, ::1, and private IPs unless opted in", "Wildcard matching for * and **"]
+      invariants: ["Explicit execution_engine tag (local-kernel:<arm> vs provider:<name>)", "SSRF pins validated DNS answers and blocks metadata, 0.0.0.0/8, NAT64, IPv4-compat IPv6, and private ranges by default", "Wildcard matching for * and **"]
     },
     {
       name: "octopai-node",
@@ -477,83 +489,83 @@ sqlite3 /var/lib/octopai/octopai.db ".backup '/var/backups/octopai-snap.db'"`
   ];
 
   const ENDPOINTS = [
-    { m: "GET", p: "/healthz", cat: "health", role: "public", desc: "Liveness probe returning node status, version, node_id, and uptime_ms.", req: "None", res: '{ "status": "ok", "version": "1.0.0", "node_id": "string", "uptime_ms": "integer" }', codes: "200", curl: "curl -sf http://127.0.0.1:8080/healthz" },
+    { m: "GET", p: "/healthz", cat: "health", role: "public", desc: "Liveness probe returning node status, version, node_id, and uptime_ms.", req: "None", res: '{ "status": "ok", "version": "1.0.1", "node_id": "string", "uptime_ms": "integer" }', codes: "200", curl: "curl -sf http://127.0.0.1:8080/healthz" },
     { m: "GET", p: "/readyz", cat: "health", role: "public", desc: "Readiness probe verifying SQLite, ledger balance, and BFT quorum readiness.", req: "None", res: '{ "ready": true, "db": "ok", "ledger_balanced": true, "bft_quorum_ready": true, "node_id": "string" }', codes: "200, 503", curl: "curl -sf http://127.0.0.1:8080/readyz" },
     { m: "GET", p: "/metrics", cat: "health", role: "public", desc: "Prometheus text exposition for tasks, BFT height, ledger entries, memory, Wasm runs, and uptime.", req: "None", res: "text/plain; version=0.0.4 (octopai_tasks_total, octopai_bft_height, ...)", codes: "200", curl: "curl -sf http://127.0.0.1:8080/metrics" },
     { m: "GET", p: "/.well-known/agent-card.json", cat: "protocols", role: "public", desc: "Public A2A 1.0 Agent Card describing node identity, skills, and endpoint.", req: "None", res: "A2A 1.0 AgentCard JSON", codes: "200", curl: "curl -sf http://127.0.0.1:8080/.well-known/agent-card.json" },
-    { m: "GET", p: "/api/v1/status", cat: "health", role: "public", desc: "Public non-sensitive node summary (latency percentiles are null when samples is zero).", req: "None", res: '{ "name": "OctopAI", "version": "1.0.0", "node_id": "...", "arms_total": 8, "bft_quorum_size": 6, "ledger_balanced": true, "latency_ms": { "p50": null, "budget_ms": 300, "samples": 0 } }', codes: "200", curl: "curl -sf http://127.0.0.1:8080/api/v1/status" },
+    { m: "GET", p: "/api/v1/status", cat: "health", role: "public", desc: "Public non-sensitive node summary (latency percentiles are null when samples is zero).", req: "None", res: '{ "name": "OctopAI", "version": "1.0.1", "node_id": "...", "arms_total": 8, "bft_quorum_size": 6, "ledger_balanced": true, "latency_ms": { "p50": null, "budget_ms": 300, "samples": 0 } }', codes: "200", curl: "curl -sf http://127.0.0.1:8080/api/v1/status" },
 
     { m: "GET", p: "/api/v1/auth/csrf", cat: "auth", role: "public", desc: "Issues a CSRF token in JSON and sets the HttpOnly CSRF cookie.", req: "None", res: '{ "csrf_token": "<64-hex>" }', codes: "200", curl: "curl -sf -c /tmp/octo.jar http://127.0.0.1:8080/api/v1/auth/csrf" },
     { m: "GET", p: "/api/v1/auth/me", cat: "auth", role: "public", desc: "Returns current authentication state, setup_required flag, and user profile if signed in.", req: "Optional session cookie or Bearer key", res: '{ "authenticated": "bool", "setup_required": "bool", "user": "User|null" }', codes: "200", curl: "curl -sf -b /tmp/octo.jar http://127.0.0.1:8080/api/v1/auth/me" },
     { m: "POST", p: "/api/v1/auth/setup", cat: "auth", role: "public", desc: "Creates the first admin user. Locked permanently (409) once any user exists. Requires X-CSRF-Token.", req: '{ "username": "string", "display_name": "string", "password": "string (12..256)" }', res: '{ "user": "User", "csrf_token": "string" }', codes: "200/201, 400, 403, 409", curl: 'curl -sf -b /tmp/octo.jar -c /tmp/octo.jar -X POST -H "X-CSRF-Token: $CSRF" -H "Content-Type: application/json" -d \'{"username":"ash","display_name":"Prof Ash","password":"<strong-12+-char-pass>"}\' http://127.0.0.1:8080/api/v1/auth/setup' },
     { m: "POST", p: "/api/v1/auth/login", cat: "auth", role: "public", desc: "Authenticates with Argon2id and rotates both session and CSRF tokens.", req: '{ "username": "string", "password": "string" }', res: '{ "user": "User", "csrf_token": "string" }', codes: "200, 401, 403, 429", curl: 'curl -sf -b /tmp/octo.jar -c /tmp/octo.jar -X POST -H "X-CSRF-Token: $CSRF" -H "Content-Type: application/json" -d \'{"username":"ash","password":"<password>"}\' http://127.0.0.1:8080/api/v1/auth/login' },
-    { m: "POST", p: "/api/v1/auth/register", cat: "auth", role: "public", desc: "Self-registers an operator inside a new isolated ws_<id> workspace (when enabled in config).", req: '{ "username": "string", "display_name": "string", "password": "string (12..256)" }', res: '{ "user": "User" }', codes: "201, 400, 403, 409", curl: 'curl -sf -b /tmp/octo.jar -X POST -H "X-CSRF-Token: $CSRF" -H "Content-Type: application/json" -d \'{"username":"alice","display_name":"Alice","password":"<strong-12+-char-pass>"}\' http://127.0.0.1:8080/api/v1/auth/register' },
+    { m: "POST", p: "/api/v1/auth/register", cat: "auth", role: "public", desc: "Self-registers an operator inside a new isolated ws_<id> workspace (when enabled in config).", req: '{ "username": "string", "display_name?": "string", "password": "string (12..256)" }', res: '{ "user": "User", "csrf_token": "string" }', codes: "201, 400, 403, 409", curl: 'curl -sf -b /tmp/octo.jar -X POST -H "X-CSRF-Token: $CSRF" -H "Content-Type: application/json" -d \'{"username":"alice","display_name":"Alice","password":"<strong-12+-char-pass>"}\' http://127.0.0.1:8080/api/v1/auth/register' },
     { m: "POST", p: "/api/v1/auth/logout", cat: "auth", role: "viewer", desc: "Invalidates all active sessions for the current user and clears the session cookie.", req: "Session cookie + X-CSRF-Token", res: '{ "ok": true }', codes: "200, 401, 403", curl: 'curl -sf -b /tmp/octo.jar -X POST -H "X-CSRF-Token: $CSRF" http://127.0.0.1:8080/api/v1/auth/logout' },
-    { m: "POST", p: "/api/v1/auth/password", cat: "auth", role: "viewer", desc: "Rotates password and invalidates all other active sessions for the user.", req: '{ "current_password": "string", "new_password": "string" }', res: '{ "ok": true }', codes: "200, 400, 401, 403", curl: 'curl -sf -b /tmp/octo.jar -X POST -H "X-CSRF-Token: $CSRF" -H "Content-Type: application/json" -d \'{"current_password":"<old>","new_password":"<new-strong-pass>"}\' http://127.0.0.1:8080/api/v1/auth/password' },
-    { m: "GET", p: "/api/v1/auth/api-keys", cat: "auth", role: "viewer", desc: "Lists caller's API keys (prefix and metadata only; never plaintext).", req: "None", res: '{ "keys": [{ "id", "label", "role", "prefix", "created_at" }] }', codes: "200, 401", curl: 'curl -sf -H "Authorization: Bearer $OCTOPAI_API_KEY" http://127.0.0.1:8080/api/v1/auth/api-keys' },
-    { m: "POST", p: "/api/v1/auth/api-keys", cat: "auth", role: "viewer", desc: "Mints a scoped oct_ Bearer API key (cannot exceed caller role). Shown once; stored BLAKE3-hashed.", req: '{ "label": "string", "role": "viewer|agent|operator" }', res: '{ "id", "label", "role", "prefix", "key": "oct_...", "created_at" }', codes: "201, 400, 403", curl: 'curl -sf -b /tmp/octo.jar -X POST -H "X-CSRF-Token: $CSRF" -H "Content-Type: application/json" -d \'{"label":"ci","role":"operator"}\' http://127.0.0.1:8080/api/v1/auth/api-keys' },
-    { m: "POST", p: "/api/v1/auth/api-keys/{id}/revoke", cat: "auth", role: "viewer", desc: "Immediately revokes an owned API key.", req: "None", res: '{ "revoked": true }', codes: "200, 401, 404", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_API_KEY" http://127.0.0.1:8080/api/v1/auth/api-keys/<id>/revoke' },
+    { m: "POST", p: "/api/v1/auth/password", cat: "auth", role: "viewer", desc: "Rotates password, invalidates all prior sessions, and issues a fresh session + CSRF token.", req: '{ "current_password": "string", "new_password": "string" }', res: '{ "user": "User", "csrf_token": "string" }', codes: "200, 400, 401, 403", curl: 'curl -sf -b /tmp/octo.jar -X POST -H "X-CSRF-Token: $CSRF" -H "Content-Type: application/json" -d \'{"current_password":"<old>","new_password":"<new-strong-pass>"}\' http://127.0.0.1:8080/api/v1/auth/password' },
+    { m: "GET", p: "/api/v1/auth/api-keys", cat: "auth", role: "viewer", desc: "Lists caller's API keys (prefix and metadata only; never plaintext).", req: "None", res: '{ "keys": [{ "id", "label", "role", "prefix", "revoked", "created_at" }] }', codes: "200, 401", curl: 'curl -sf -H "Authorization: Bearer $OCTOPAI_API_KEY" http://127.0.0.1:8080/api/v1/auth/api-keys' },
+    { m: "POST", p: "/api/v1/auth/api-keys", cat: "auth", role: "viewer", desc: "Mints a scoped oct_ Bearer API key (cannot exceed caller role). Shown once; stored BLAKE3-hashed.", req: '{ "label": "string", "role?": "viewer|agent|operator|admin" }', res: '{ "id", "label", "role", "prefix", "key": "oct_...", "created_at" }', codes: "201, 400, 403", curl: 'curl -sf -b /tmp/octo.jar -X POST -H "X-CSRF-Token: $CSRF" -H "Content-Type: application/json" -d \'{"label":"ci","role":"operator"}\' http://127.0.0.1:8080/api/v1/auth/api-keys' },
+    { m: "POST", p: "/api/v1/auth/api-keys/{id}/revoke", cat: "auth", role: "viewer", desc: "Immediately revokes an owned API key (or any key for admin).", req: "None", res: '{ "ok": true, "id": "string" }', codes: "200, 401, 404", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_API_KEY" http://127.0.0.1:8080/api/v1/auth/api-keys/<id>/revoke' },
 
     { m: "GET", p: "/api/v1/arms", cat: "fabric", role: "viewer", desc: "Lists all arm actors, trust scores, wallets, circuit states, and live BFT quorum summary.", req: "None", res: '{ "arms": ["ArmSummary"], "quorum": { "n", "f", "required", "healthy", "quarantined", "can_finalize" } }', codes: "200, 401", curl: 'curl -sf -H "Authorization: Bearer $OCTOPAI_API_KEY" http://127.0.0.1:8080/api/v1/arms' },
     { m: "POST", p: "/api/v1/arms/{id}/fault", cat: "fabric", role: "operator", desc: "Sets real Byzantine fault mode for drills. Passing rehabilitate: true requires admin.", req: '{ "fault_mode": "none|equivocate|silent|corrupt", "rehabilitate": "bool?" }', res: '{ "arm": "ArmSummary" }', codes: "200, 400, 403, 404", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_API_KEY" -H "Content-Type: application/json" -d \'{"fault_mode":"silent"}\' http://127.0.0.1:8080/api/v1/arms/arm-vega/fault' },
     { m: "POST", p: "/api/v1/arms", cat: "fabric", role: "admin", desc: "Registers a new custom arm actor with optional SSRF-checked endpoint_url.", req: '{ "name", "emoji", "role", "specialty", "accent", "tier", "capabilities", "base_cost_ukex", "endpoint_url?" }', res: '{ "arm": "ArmSummary" }', codes: "201, 400, 403", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_ADMIN_KEY" -H "Content-Type: application/json" -d \'{"name":"Kelp","emoji":"🪸","role":"bio","specialty":"Sensor Triage","accent":"#14B8A6","tier":"edge","capabilities":["classify"],"base_cost_ukex":450}\' http://127.0.0.1:8080/api/v1/arms' },
 
-    { m: "POST", p: "/api/v1/tasks/preview-route", cat: "fabric", role: "viewer", desc: "Dry-run 5-component arm scoring without charging the ledger.", req: '{ "prompt": "string", "capability?": "string", "strategy?": "balanced|lowest_latency|lowest_cost|highest_trust|privacy_first" }', res: '{ "inferred_capability": "string", "candidates": ["CandidateScore"] }', codes: "200, 400", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_API_KEY" -H "Content-Type: application/json" -d \'{"prompt":"Compress this vector delta","strategy":"lowest_cost"}\' http://127.0.0.1:8080/api/v1/tasks/preview-route' },
-    { m: "POST", p: "/api/v1/tasks/route", cat: "fabric", role: "agent", desc: "Reserves escrow, scores arms, optionally compresses & runs BFT, executes, settles, and signs provenance.", req: '{ "prompt", "capability?", "strategy?", "require_bft?", "compress_payload?", "max_budget_ukex", "mandate_id?", "preferred_provider_id?", "context_json?" }', res: '{ "task": "TaskRecord", "candidates": [], "bft_round": "BftRound|null", "compression": "obj|null", "settlement": "LedgerEntry|null" }', codes: "201, 400, 403, 409", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_API_KEY" -H "Content-Type: application/json" -d \'{"prompt":"Compare tiered memory paging","capability":"reason","strategy":"balanced","require_bft":true,"max_budget_ukex":50000}\' http://127.0.0.1:8080/api/v1/tasks/route' },
+    { m: "POST", p: "/api/v1/tasks/preview-route", cat: "fabric", role: "viewer", desc: "Dry-run 5-component arm scoring without charging the ledger.", req: '{ "prompt": "string", "capability?": "string", "strategy?": "balanced|lowest_latency|lowest_cost|highest_trust|privacy_first", "max_budget_ukex?": "int" }', res: '{ "inferred_capability": "string", "strategy": "string", "candidates": ["CandidateScore"] }', codes: "200, 400", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_API_KEY" -H "Content-Type: application/json" -d \'{"prompt":"Compress this vector delta","strategy":"lowest_cost"}\' http://127.0.0.1:8080/api/v1/tasks/preview-route' },
+    { m: "POST", p: "/api/v1/tasks/route", cat: "fabric", role: "agent", desc: "Reserves arm base_cost_ukex escrow, scores arms, optionally TOON-compresses & runs BFT, executes, settles, and signs provenance.", req: '{ "prompt", "capability?", "strategy?", "require_bft?", "compress_payload?", "max_budget_ukex?", "mandate_id?", "preferred_provider_id?", "context_json?" }', res: '{ "task": "TaskRecord", "candidates": [], "bft_round": "BftRound|null", "compression": "obj|null", "settlement": "LedgerEntry|null" }', codes: "201, 400, 403, 404, 502", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_API_KEY" -H "Content-Type: application/json" -d \'{"prompt":"Compare tiered memory paging","capability":"reason","strategy":"balanced","require_bft":true,"max_budget_ukex":50000}\' http://127.0.0.1:8080/api/v1/tasks/route' },
     { m: "GET", p: "/api/v1/tasks", cat: "fabric", role: "viewer", desc: "Lists recent tasks in the caller's workspace (supports ?limit=50).", req: "Query: limit (optional)", res: '{ "tasks": ["TaskRecord"], "total": "integer" }', codes: "200, 401", curl: 'curl -sf -H "Authorization: Bearer $OCTOPAI_API_KEY" "http://127.0.0.1:8080/api/v1/tasks?limit=20"' },
     { m: "GET", p: "/api/v1/tasks/{id}", cat: "fabric", role: "viewer", desc: "Fetches a single task record, candidate scores, and associated BFT round.", req: "Path: id", res: '{ "task": "TaskRecord", "candidates": [], "bft_round": "BftRound|null" }', codes: "200, 404", curl: 'curl -sf -H "Authorization: Bearer $OCTOPAI_API_KEY" http://127.0.0.1:8080/api/v1/tasks/<id>' },
 
     { m: "GET", p: "/api/v1/bft/status", cat: "bft", role: "viewer", desc: "Returns BFT height, head hash, validators, quorum, recent blocks, and slashing evidence.", req: "None", res: '{ "height", "head_hash", "protocol", "validators", "quorum", "recent_blocks", "slashing_evidence" }', codes: "200, 401", curl: 'curl -sf -H "Authorization: Bearer $OCTOPAI_API_KEY" http://127.0.0.1:8080/api/v1/bft/status' },
-    { m: "POST", p: "/api/v1/bft/propose", cat: "bft", role: "operator", desc: "Runs a full signed Propose -> Prevote -> Precommit round with optional per-round fault injection.", req: '{ "topic": "string", "payload": "string", "inject_faults?": { "arm-kuro": "equivocate" } }', res: '{ "committed": "bool", "block": "BftBlock|null", "round": "BftRound", "new_slashes": ["SlashEvent"] }', codes: "200, 400, 409", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_API_KEY" -H "Content-Type: application/json" -d \'{"topic":"policy/v1","payload":"enable-i8"}\' http://127.0.0.1:8080/api/v1/bft/propose' },
+    { m: "POST", p: "/api/v1/bft/propose", cat: "bft", role: "operator", desc: "Runs a full signed Propose -> Prevote -> Precommit round with optional per-round fault injection.", req: '{ "topic": "string", "payload": "string", "inject_faults?": { "arm-kuro": "equivocate" } }', res: '{ "committed": "bool", "block": "BftBlock|null", "round": "BftRound", "new_slashes": ["SlashEvent"] }', codes: "200, 400, 403", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_API_KEY" -H "Content-Type: application/json" -d \'{"topic":"policy/v1","payload":"enable-i8"}\' http://127.0.0.1:8080/api/v1/bft/propose' },
     { m: "GET", p: "/api/v1/bft/verify", cat: "bft", role: "viewer", desc: "Re-verifies every block hash, parent link, Ed25519 QC, and ML-DSA-65 signature from genesis to head.", req: "None", res: '{ "valid": "bool", "blocks_checked": "int", "signatures_verified": "int", "head_hash": "string", "issues": [] }', codes: "200, 401", curl: 'curl -sf -H "Authorization: Bearer $OCTOPAI_API_KEY" http://127.0.0.1:8080/api/v1/bft/verify' },
 
     { m: "POST", p: "/api/v1/codec/toon/encode", cat: "codec", role: "operator", desc: "Encodes any JSON payload to lossless TOON 1.0 with byte and token statistics.", req: '{ "data": "<any JSON>" }', res: '{ "toon", "json_bytes", "toon_bytes", "bytes_saved_pct", "json_est_tokens", "toon_est_tokens", "roundtrip_lossless", "elapsed_us" }', codes: "200, 400", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_API_KEY" -H "Content-Type: application/json" -d \'{"data":{"items":[{"a":1,"b":2}]}}\' http://127.0.0.1:8080/api/v1/codec/toon/encode' },
     { m: "POST", p: "/api/v1/codec/toon/decode", cat: "codec", role: "operator", desc: "Decodes TOON 1.0 text back into JSON.", req: '{ "toon": "string" }', res: '{ "data": "<JSON>", "elapsed_us": "int" }', codes: "200, 400", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_API_KEY" -H "Content-Type: application/json" -d \'{"toon":"name: Otti"}\' http://127.0.0.1:8080/api/v1/codec/toon/decode' },
-    { m: "POST", p: "/api/v1/codec/graphlink/compress", cat: "codec", role: "operator", desc: "Encodes a sparse vector delta into a GLK2 packet and returns verified reconstruction stats.", req: '{ "baseline": [0.1], "current": [0.5], "epsilon": 0.01, "mode": "f32|i8|bit1", "max_keep_ratio?": 0.5 }', res: '{ "packet_b64", "raw_bytes", "compressed_bytes", "saved_pct", "compression_ratio", "kept_dims", "sparsity_pct", "cosine_similarity", "rmse", "max_abs_error", "blake3" }', codes: "200, 400", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_API_KEY" -H "Content-Type: application/json" -d \'{"baseline":[0.1,0.2,0.3,0.4],"current":[0.1,0.2,0.85,0.4],"epsilon":0.01,"mode":"i8"}\' http://127.0.0.1:8080/api/v1/codec/graphlink/compress' },
-    { m: "POST", p: "/api/v1/codec/graphlink/context-delta", cat: "codec", role: "operator", desc: "Embeds two texts (256-d local) and returns both GLK2 vector stats and segment diff.", req: '{ "previous_text": "string", "current_text": "string", "epsilon?": 0.01, "mode?": "i8" }', res: '{ "vector_stats", "text_raw_bytes", "text_delta_bytes", "text_saved_pct", "added_segments", "removed_count", "unchanged_count", "semantic_drift" }', codes: "200, 400", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_API_KEY" -H "Content-Type: application/json" -d \'{"previous_text":"v1 quorum","current_text":"v1 quorum with 8 arms"}\' http://127.0.0.1:8080/api/v1/codec/graphlink/context-delta' },
+    { m: "POST", p: "/api/v1/codec/graphlink/compress", cat: "codec", role: "operator", desc: "Encodes a sparse vector delta into a GLK2 packet and returns verified reconstruction stats.", req: '{ "baseline": [0.1], "current": [0.5], "epsilon?": 0.01, "mode?": "f32|i8|bit1", "max_keep_ratio?": 0.5 }', res: '{ "packet_b64", "raw_bytes", "compressed_bytes", "saved_pct", "compression_ratio", "kept_dims", "sparsity_pct", "cosine_similarity", "rmse", "max_abs_error", "blake3" }', codes: "200, 400", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_API_KEY" -H "Content-Type: application/json" -d \'{"baseline":[0.1,0.2,0.3,0.4],"current":[0.1,0.2,0.85,0.4],"epsilon":0.01,"mode":"i8"}\' http://127.0.0.1:8080/api/v1/codec/graphlink/compress' },
+    { m: "POST", p: "/api/v1/codec/graphlink/context-delta", cat: "codec", role: "operator", desc: "Embeds two texts (256-d local) and returns both GLK2 vector stats and segment diff.", req: '{ "previous_text": "string", "current_text": "string", "epsilon?": 0.02, "mode?": "i8" }', res: '{ "vector_stats", "text_raw_bytes", "text_delta_bytes", "text_saved_pct", "added_segments", "removed_count", "unchanged_count", "semantic_drift" }', codes: "200, 400", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_API_KEY" -H "Content-Type: application/json" -d \'{"previous_text":"v1 quorum","current_text":"v1 quorum with 8 arms"}\' http://127.0.0.1:8080/api/v1/codec/graphlink/context-delta' },
     { m: "GET", p: "/api/v1/codec/history", cat: "codec", role: "viewer", desc: "Returns recent real compression runs recorded on this node.", req: "None", res: '{ "runs": ["CodecRun"] }', codes: "200, 401", curl: 'curl -sf -H "Authorization: Bearer $OCTOPAI_API_KEY" http://127.0.0.1:8080/api/v1/codec/history' },
 
     { m: "GET", p: "/api/v1/memory", cat: "memory", role: "viewer", desc: "Lists memory items and per-tier counts, token budget usage, and Qdrant registration state.", req: "None", res: '{ "items": ["MemoryItem"], "stats": { "working_count", "working_tokens", "working_budget_tokens", "semantic_count", "archival_count", "archival_saved_bytes", "qdrant_bridge" } }', codes: "200, 401", curl: 'curl -sf -H "Authorization: Bearer $OCTOPAI_API_KEY" http://127.0.0.1:8080/api/v1/memory' },
     { m: "POST", p: "/api/v1/memory", cat: "memory", role: "agent", desc: "Stores a memory item; overflowing Working items auto-evict to Semantic.", req: '{ "title", "content", "tier?": "working|semantic|archival", "tags?", "salience?" }', res: '{ "item": "MemoryItem", "evicted_to_semantic": ["id"] }', codes: "201, 400", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_API_KEY" -H "Content-Type: application/json" -d \'{"title":"Quorum","content":"n=8 uses q=6","tier":"working","salience":0.9}\' http://127.0.0.1:8080/api/v1/memory' },
     { m: "POST", p: "/api/v1/memory/search", cat: "memory", role: "viewer", desc: "Hybrid dense cosine + optional 1-bit Hamming prefilter + lexical search.", req: '{ "query": "string", "top_k?": 5, "tiers?": ["working","semantic"], "use_binary_prefilter?": true }', res: '{ "results": [{ "item", "score", "cosine", "lexical", "hamming_similarity" }], "elapsed_us", "candidates_scanned" }', codes: "200, 400", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_API_KEY" -H "Content-Type: application/json" -d \'{"query":"quorum","top_k":5,"use_binary_prefilter":true}\' http://127.0.0.1:8080/api/v1/memory/search' },
-    { m: "POST", p: "/api/v1/memory/{id}/page", cat: "memory", role: "agent", desc: "Pages an item between working, semantic, and TOON+LZ4 archival tiers.", req: '{ "target_tier": "working|semantic|archival" }', res: '{ "item": "MemoryItem" }', codes: "200, 400, 404", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_API_KEY" -H "Content-Type: application/json" -d \'{"target_tier":"archival"}\' http://127.0.0.1:8080/api/v1/memory/<id>/page' },
-    { m: "POST", p: "/api/v1/memory/{id}/delete", cat: "memory", role: "operator", desc: "Deletes an owned memory item (POST used per strict method allow-list).", req: "Path: id", res: '{ "deleted": true }', codes: "200, 403, 404", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_API_KEY" http://127.0.0.1:8080/api/v1/memory/<id>/delete' },
+    { m: "POST", p: "/api/v1/memory/{id}/page", cat: "memory", role: "agent", desc: "Pages an item between working, semantic, and TOON+LZ4 archival tiers.", req: '{ "target_tier": "working|semantic|archival" }', res: '{ "ok": true, "id", "tier", "raw_bytes", "stored_bytes" }', codes: "200, 400, 404", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_API_KEY" -H "Content-Type: application/json" -d \'{"target_tier":"archival"}\' http://127.0.0.1:8080/api/v1/memory/<id>/page' },
+    { m: "POST", p: "/api/v1/memory/{id}/delete", cat: "memory", role: "operator", desc: "Deletes an owned memory item (POST used per strict method allow-list).", req: "Path: id", res: '{ "ok": true, "id": "string" }', codes: "200, 403, 404", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_API_KEY" http://127.0.0.1:8080/api/v1/memory/<id>/delete' },
 
     { m: "GET", p: "/api/v1/sandbox/modules", cat: "sandbox", role: "viewer", desc: "Lists built-in and uploaded Wasm modules plus recent execution records.", req: "None", res: '{ "modules": ["WasmModuleInfo"], "recent_runs": ["WasmRunRecord"] }', codes: "200, 401", curl: 'curl -sf -H "Authorization: Bearer $OCTOPAI_API_KEY" http://127.0.0.1:8080/api/v1/sandbox/modules' },
-    { m: "POST", p: "/api/v1/sandbox/execute", cat: "sandbox", role: "operator", desc: "Executes an exported Wasm function under strict fuel and 64 KiB page limits.", req: '{ "module_id": "octo-math", "function": "fibonacci", "args": [20], "fuel_limit": 50000, "max_memory_pages": 4 }', res: '{ "run": { "id", "status": "ok|out_of_fuel|trapped|rejected", "result", "fuel_consumed", "elapsed_us" } }', codes: "200, 400, 422", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_API_KEY" -H "Content-Type: application/json" -d \'{"module_id":"octo-math","function":"fibonacci","args":[20],"fuel_limit":50000,"max_memory_pages":4}\' http://127.0.0.1:8080/api/v1/sandbox/execute' },
-    { m: "POST", p: "/api/v1/sandbox/upload", cat: "sandbox", role: "operator", desc: "Validates and stores a custom .wasm binary (max 256 KiB, zero host imports).", req: '{ "name": "string", "description": "string", "wasm_b64": "<base64>" }', res: '{ "module": "WasmModuleInfo" }', codes: "201, 400", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_API_KEY" -H "Content-Type: application/json" -d \'{"name":"add","description":"i32 adder","wasm_b64":"<base64>"}\' http://127.0.0.1:8080/api/v1/sandbox/upload' },
+    { m: "POST", p: "/api/v1/sandbox/execute", cat: "sandbox", role: "operator", desc: "Executes an exported Wasm function under strict fuel and 64 KiB page limits.", req: '{ "module_id": "octo-math", "function": "fibonacci", "args?": [20], "fuel_limit?": 50000, "max_memory_pages?": 4 }', res: '{ "run": { "id", "status": "ok|out_of_fuel|trapped|rejected", "result", "fuel_consumed", "elapsed_us" } }', codes: "200, 400, 403, 404", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_API_KEY" -H "Content-Type: application/json" -d \'{"module_id":"octo-math","function":"fibonacci","args":[20],"fuel_limit":50000,"max_memory_pages":4}\' http://127.0.0.1:8080/api/v1/sandbox/execute' },
+    { m: "POST", p: "/api/v1/sandbox/upload", cat: "sandbox", role: "operator", desc: "Validates and stores a custom .wasm binary (max 256 KiB, zero host imports).", req: '{ "name": "string", "description?": "string", "wasm_b64": "<base64>" }', res: '{ "module": "WasmModuleInfo" }', codes: "201, 400", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_API_KEY" -H "Content-Type: application/json" -d \'{"name":"add","description":"i32 adder","wasm_b64":"<base64>"}\' http://127.0.0.1:8080/api/v1/sandbox/upload' },
 
     { m: "GET", p: "/api/v1/ledger/overview", cat: "ledger", role: "viewer", desc: "Returns accounts, journal entries, AP2 mandates, escrows, and double-entry invariant.", req: "None", res: '{ "accounts", "entries", "mandates", "invariant", "escrows" }', codes: "200, 401", curl: 'curl -sf -H "Authorization: Bearer $OCTOPAI_API_KEY" http://127.0.0.1:8080/api/v1/ledger/overview' },
-    { m: "POST", p: "/api/v1/ledger/transfer", cat: "ledger", role: "operator", desc: "Posts an atomic, signed double-entry micro-KEX transfer.", req: '{ "from_account", "to_account", "amount_ukex", "memo", "mandate_id?" }', res: '{ "entry": "LedgerEntry" }', codes: "200/201, 400, 403", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_API_KEY" -H "Content-Type: application/json" -d \'{"from_account":"acct:operator","to_account":"acct:arm-coral","amount_ukex":5000,"memo":"grant"}\' http://127.0.0.1:8080/api/v1/ledger/transfer' },
-    { m: "GET", p: "/api/v1/ledger/verify", cat: "ledger", role: "viewer", desc: "Verifies BLAKE3 hash chain, sum(debits) == sum(credits), and Ed25519 signatures.", req: "None", res: '{ "valid": "bool", "balanced": "bool", "entries_count": "int", "head_hash": "string" }', codes: "200, 401", curl: 'curl -sf -H "Authorization: Bearer $OCTOPAI_API_KEY" http://127.0.0.1:8080/api/v1/ledger/verify' },
-    { m: "GET", p: "/api/v1/ledger/anchor", cat: "ledger", role: "viewer", desc: "Exports a hybrid-signed (Ed25519 + ML-DSA-65) Merkle checkpoint for Substrate/Polkadot-SDK.", req: "None", res: '{ "merkle_root", "entries_count", "ed25519_sig", "ml_dsa_65_sig", "node_did" }', codes: "200, 401", curl: 'curl -sf -H "Authorization: Bearer $OCTOPAI_API_KEY" http://127.0.0.1:8080/api/v1/ledger/anchor' },
-    { m: "POST", p: "/api/v1/ledger/mandates", cat: "ledger", role: "operator", desc: "Creates a signed AP2 intent spending mandate with per-tx, total, category, and TTL caps.", req: '{ "label", "account_id", "max_total_ukex", "max_per_tx_ukex", "allowed_categories", "ttl_seconds" }', res: '{ "mandate": "Mandate" }', codes: "201, 400", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_API_KEY" -H "Content-Type: application/json" -d \'{"label":"research-cap","account_id":"acct:operator","max_total_ukex":500000,"max_per_tx_ukex":50000,"allowed_categories":["*"],"ttl_seconds":3600}\' http://127.0.0.1:8080/api/v1/ledger/mandates' },
-    { m: "POST", p: "/api/v1/ledger/mandates/{id}/revoke", cat: "ledger", role: "operator", desc: "Revokes an active AP2 mandate immediately.", req: "Path: id", res: '{ "mandate": "Mandate" }', codes: "200, 404", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_API_KEY" http://127.0.0.1:8080/api/v1/ledger/mandates/<id>/revoke' },
+    { m: "POST", p: "/api/v1/ledger/transfer", cat: "ledger", role: "operator", desc: "Posts an atomic, signed double-entry micro-KEX transfer.", req: '{ "from_account", "to_account", "amount_ukex", "memo?", "mandate_id?" }', res: '{ "entry": "LedgerEntry" }', codes: "201, 400, 403", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_API_KEY" -H "Content-Type: application/json" -d \'{"from_account":"acct:operator","to_account":"acct:arm-coral","amount_ukex":5000,"memo":"grant"}\' http://127.0.0.1:8080/api/v1/ledger/transfer' },
+    { m: "GET", p: "/api/v1/ledger/verify", cat: "ledger", role: "viewer", desc: "Verifies BLAKE3 hash chain, sum(debits) == sum(credits), and Ed25519 signatures.", req: "None", res: '{ "balanced": "bool", "chain_valid": "bool", "entries_count": "int", "head_hash": "string", "signatures_verified": "int", "issues": [] }', codes: "200, 401", curl: 'curl -sf -H "Authorization: Bearer $OCTOPAI_API_KEY" http://127.0.0.1:8080/api/v1/ledger/verify' },
+    { m: "GET", p: "/api/v1/ledger/anchor", cat: "ledger", role: "viewer", desc: "Exports a hybrid-signed (Ed25519 + ML-DSA-65) Merkle checkpoint for Substrate/Polkadot-SDK.", req: "None", res: '{ "schema", "node_id", "node_did", "entries_count", "head_seq", "head_hash", "merkle_root", "balanced", "signature": "HybridSignature" }', codes: "200, 401", curl: 'curl -sf -H "Authorization: Bearer $OCTOPAI_API_KEY" http://127.0.0.1:8080/api/v1/ledger/anchor' },
+    { m: "POST", p: "/api/v1/ledger/mandates", cat: "ledger", role: "operator", desc: "Creates a signed AP2 intent spending mandate with per-tx, total, category, and TTL caps.", req: '{ "label", "account_id?", "max_total_ukex", "max_per_tx_ukex", "allowed_categories?", "ttl_seconds?" }', res: '{ "mandate": "Mandate" }', codes: "201, 400", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_API_KEY" -H "Content-Type: application/json" -d \'{"label":"research-cap","account_id":"acct:operator","max_total_ukex":500000,"max_per_tx_ukex":50000,"allowed_categories":["*"],"ttl_seconds":3600}\' http://127.0.0.1:8080/api/v1/ledger/mandates' },
+    { m: "POST", p: "/api/v1/ledger/mandates/{id}/revoke", cat: "ledger", role: "operator", desc: "Revokes an active AP2 mandate immediately.", req: "Path: id", res: '{ "ok": true, "id": "string" }', codes: "200, 404", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_API_KEY" http://127.0.0.1:8080/api/v1/ledger/mandates/<id>/revoke' },
     { m: "GET", p: "/api/v1/marketplace/products", cat: "ledger", role: "viewer", desc: "Lists published Value-Add Products with dynamic prices and provenance DAG links.", req: "None", res: '{ "products": ["Product"] }', codes: "200, 401", curl: 'curl -sf -H "Authorization: Bearer $OCTOPAI_API_KEY" http://127.0.0.1:8080/api/v1/marketplace/products' },
     { m: "POST", p: "/api/v1/marketplace/products", cat: "ledger", role: "agent", desc: "Publishes a signed Value-Add Product with BLAKE3 content hash and optional parent lineage.", req: '{ "title", "summary", "category", "producer_arm_id", "content", "base_price_ukex", "compute_tokens", "parent_product_ids?" }', res: '{ "product": "Product" }', codes: "201, 400", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_API_KEY" -H "Content-Type: application/json" -d \'{"title":"Edge Brief","summary":"Summary","category":"research","producer_arm_id":"arm-coral","content":"...","base_price_ukex":10000,"compute_tokens":500}\' http://127.0.0.1:8080/api/v1/marketplace/products' },
-    { m: "GET", p: "/api/v1/marketplace/products/{id}/access", cat: "ledger", role: "viewer", desc: "Real x402 gate: 200 if owned or valid X-Payment / PAYMENT-SIGNATURE; else HTTP 402 + PAYMENT-REQUIRED.", req: "Optional header: X-Payment or PAYMENT-SIGNATURE", res: '200: { "product", "content", "receipt" } | 402: { "x402_version": 1, "accepts": [...] }', codes: "200, 402, 404", curl: 'curl -i -H "Authorization: Bearer $OCTOPAI_API_KEY" http://127.0.0.1:8080/api/v1/marketplace/products/<id>/access' },
+    { m: "GET", p: "/api/v1/marketplace/products/{id}/access", cat: "ledger", role: "viewer", desc: "Real x402 gate: 200 if owned or valid X-Payment / PAYMENT-SIGNATURE whose entry_hash exists in purchases; else HTTP 402 + PAYMENT-REQUIRED.", req: "Optional header: X-Payment or PAYMENT-SIGNATURE", res: '200: { "product", "content", "receipt" } | 402: { "x402_version": 1, "accepts": [...] }', codes: "200, 402, 404", curl: 'curl -i -H "Authorization: Bearer $OCTOPAI_API_KEY" http://127.0.0.1:8080/api/v1/marketplace/products/<id>/access' },
     { m: "POST", p: "/api/v1/marketplace/products/{id}/purchase", cat: "ledger", role: "agent", desc: "Atomically enforces AP2 mandate, pays producer + 5% parent royalties, and returns payment_token.", req: '{ "buyer_account_id", "mandate_id?", "x402_nonce?" }', res: '{ "receipt", "payment_token", "content", "entry" }', codes: "200, 400, 403, 404", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_API_KEY" -H "Content-Type: application/json" -d \'{"buyer_account_id":"acct:operator"}\' http://127.0.0.1:8080/api/v1/marketplace/products/<id>/purchase' },
 
     { m: "GET", p: "/api/v1/mesh/events", cat: "protocols", role: "viewer", desc: "Queries WAL-backed mesh events matching Zenoh-style key_expr (* and **).", req: "Query: limit=50, key_expr=octopai/**", res: '{ "events": ["MeshEvent"], "topics": [{ "key_expr", "count" }] }', codes: "200, 401", curl: 'curl -sf -H "Authorization: Bearer $OCTOPAI_API_KEY" "http://127.0.0.1:8080/api/v1/mesh/events?key_expr=octopai/**"' },
     { m: "POST", p: "/api/v1/mesh/publish", cat: "protocols", role: "operator", desc: "Publishes a JSON event to a key expression, persists to WAL, and broadcasts over SSE.", req: '{ "key_expr": "octopai/fabric/note", "payload": {} }', res: '{ "event": "MeshEvent" }', codes: "201, 400", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_API_KEY" -H "Content-Type: application/json" -d \'{"key_expr":"octopai/fabric/ping","payload":{"ok":true}}\' http://127.0.0.1:8080/api/v1/mesh/publish' },
     { m: "GET", p: "/api/v1/events", cat: "protocols", role: "viewer", desc: "Live Server-Sent Events stream (mesh, task, bft, ledger, heartbeat).", req: "None", res: "text/event-stream", codes: "200, 401", curl: 'curl -N -H "Authorization: Bearer $OCTOPAI_API_KEY" http://127.0.0.1:8080/api/v1/events' },
-    { m: "GET", p: "/api/v1/voice/ws", cat: "protocols", role: "viewer", desc: "WebSocket (session cookie) for 16 kHz 16-bit mono PCM frames or JSON turn messages.", req: 'Binary PCM (32,000 B/s) or { "type": "turn", "transcript", "stt_ms?" }', res: "Streamed RMS energy, ZCR VAD, stage timings vs 300 ms budget", codes: "101, 401", curl: "# Connect via authenticated browser WebSocket to ws://127.0.0.1:8080/api/v1/voice/ws" },
-    { m: "POST", p: "/api/v1/voice/probe", cat: "protocols", role: "operator", desc: "HTTP-based voice turn latency probe compared against the 300 ms design budget.", req: '{ "transcript": "string", "stt_ms?": "number" }', res: "Measured stage timings and 300 ms budget comparison", codes: "200, 400", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_API_KEY" -H "Content-Type: application/json" -d \'{"transcript":"Check quorum","stt_ms":110}\' http://127.0.0.1:8080/api/v1/voice/probe' },
-    { m: "POST", p: "/mcp", cat: "protocols", role: "agent", desc: "Stateless MCP 2026-07-28 JSON-RPC 2.0 (8 built-in tools, resources, prompts, MRTR header echo).", req: '{ "jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {} }', res: "JSON-RPC 2.0 response + MCP-Protocol-Version & MCP-Thread-Id", codes: "200, 400, 401", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_API_KEY" -H "MCP-Protocol-Version: 2026-07-28" -H "MCP-Thread-Id: t-1" -H "Content-Type: application/json" -d \'{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}\' http://127.0.0.1:8080/mcp' },
-    { m: "GET", p: "/api/v1/mcp/catalog", cat: "protocols", role: "viewer", desc: "Convenience JSON view of built-in MCP tools/resources/prompts and registered external servers.", req: "None", res: '{ "tools", "resources", "prompts", "servers" }', codes: "200, 401", curl: 'curl -sf -H "Authorization: Bearer $OCTOPAI_API_KEY" http://127.0.0.1:8080/api/v1/mcp/catalog' },
-    { m: "POST", p: "/api/v1/mcp/servers", cat: "protocols", role: "admin", desc: "Registers an external HTTP MCP server (SSRF-validated).", req: '{ "name": "string", "url": "https://..." }', res: '{ "server": "McpServer" }', codes: "201, 400, 403", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_ADMIN_KEY" -H "Content-Type: application/json" -d \'{"name":"ext-tools","url":"https://mcp.example.com/mcp"}\' http://127.0.0.1:8080/api/v1/mcp/servers' },
+    { m: "GET", p: "/api/v1/voice/ws", cat: "protocols", role: "viewer", desc: "WebSocket (cookie or Bearer key) for 16 kHz 16-bit mono PCM frames or JSON turn messages. Rejects cross-origin cookie upgrades with 403.", req: 'Binary PCM (32,000 B/s) or { "type": "turn", "transcript", "stt_ms?", "tts_ms?" }', res: "Streamed RMS energy, ZCR VAD, stage timings vs 300 ms budget", codes: "101, 401, 403", curl: "# Connect via authenticated browser WebSocket to ws://127.0.0.1:8080/api/v1/voice/ws" },
+    { m: "POST", p: "/api/v1/voice/probe", cat: "protocols", role: "operator", desc: "HTTP-based voice turn latency probe compared against the 300 ms design budget.", req: '{ "transcript": "string", "stt_ms?": "number", "tts_ms?": "number" }', res: "Measured stage timings and 300 ms budget comparison", codes: "200, 400", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_API_KEY" -H "Content-Type: application/json" -d \'{"transcript":"Check quorum","stt_ms":110,"tts_ms":90}\' http://127.0.0.1:8080/api/v1/voice/probe' },
+    { m: "POST", p: "/mcp", cat: "protocols", role: "agent", desc: "Stateless MCP 2026-07-28 JSON-RPC 2.0 (8 built-in tools, resources, prompts, MCP-Thread-Id echo).", req: '{ "jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {} }', res: "JSON-RPC 2.0 response + MCP-Protocol-Version & MCP-Thread-Id", codes: "200, 400, 401", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_API_KEY" -H "MCP-Protocol-Version: 2026-07-28" -H "MCP-Thread-Id: t-1" -H "Content-Type: application/json" -d \'{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}\' http://127.0.0.1:8080/mcp' },
+    { m: "GET", p: "/api/v1/mcp/catalog", cat: "protocols", role: "viewer", desc: "Convenience JSON view of built-in MCP tools/resources/prompts and registered external servers.", req: "None", res: '{ "protocolVersion", "tools", "resources", "prompts", "external_servers" }', codes: "200, 401", curl: 'curl -sf -H "Authorization: Bearer $OCTOPAI_API_KEY" http://127.0.0.1:8080/api/v1/mcp/catalog' },
+    { m: "POST", p: "/api/v1/mcp/servers", cat: "protocols", role: "admin", desc: "Registers an external HTTP MCP server (SSRF-validated; registration only in v1.0.1).", req: '{ "name": "string", "url": "https://...", "description?": "string" }', res: '{ "server": "McpServer" }', codes: "201, 400, 403", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_ADMIN_KEY" -H "Content-Type: application/json" -d \'{"name":"ext-tools","url":"https://mcp.example.com/mcp"}\' http://127.0.0.1:8080/api/v1/mcp/servers' },
     { m: "POST", p: "/a2a", cat: "protocols", role: "agent", desc: "A2A 1.0 JSON-RPC 2.0 (message/send, tasks/get, tasks/cancel, agent/authenticatedExtendedCard).", req: '{ "jsonrpc": "2.0", "id": "1", "method": "message/send", "params": { "message": {} } }', res: "Structured A2A Task + Artifact + signature", codes: "200, 400, 401", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_API_KEY" -H "Content-Type: application/json" -d \'{"jsonrpc":"2.0","id":"1","method":"message/send","params":{"message":{"role":"user","parts":[{"kind":"text","text":"Status?"}]}}}\' http://127.0.0.1:8080/a2a' },
 
     { m: "GET", p: "/api/v1/peers", cat: "admin", role: "viewer", desc: "Lists registered federated OctopAI peer nodes.", req: "None", res: '{ "peers": ["Peer"] }', codes: "200, 401", curl: 'curl -sf -H "Authorization: Bearer $OCTOPAI_API_KEY" http://127.0.0.1:8080/api/v1/peers' },
     { m: "POST", p: "/api/v1/peers", cat: "admin", role: "admin", desc: "Registers a remote OctopAI peer node (SSRF-validated).", req: '{ "name": "node-beta", "url": "https://..." }', res: '{ "peer": "Peer" }', codes: "201, 400, 403", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_ADMIN_KEY" -H "Content-Type: application/json" -d \'{"name":"node-beta","url":"https://peer.example.com"}\' http://127.0.0.1:8080/api/v1/peers' },
-    { m: "POST", p: "/api/v1/peers/{id}/probe", cat: "admin", role: "operator", desc: "Fetches the peer's live /api/v1/status and /.well-known/agent-card.json.", req: "Path: id", res: '{ "peer": "Peer", "status": "obj", "agent_card": "obj" }', codes: "200, 404, 502", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_API_KEY" http://127.0.0.1:8080/api/v1/peers/<id>/probe' },
+    { m: "POST", p: "/api/v1/peers/{id}/probe", cat: "admin", role: "operator", desc: "Fetches the peer's live /api/v1/status (5 s timeout) and updates its recorded status and latency.", req: "Path: id", res: '{ "id": "string", "status": "online|unreachable", "latency_ms": "number", "remote?": "StatusObj" }', codes: "200, 400, 404", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_API_KEY" http://127.0.0.1:8080/api/v1/peers/<id>/probe' },
     { m: "GET", p: "/api/v1/providers", cat: "admin", role: "viewer", desc: "Lists configured external adapters (has_api_key + masked key_hint only).", req: "None", res: '{ "providers": ["ProviderSummary"] }', codes: "200, 401", curl: 'curl -sf -H "Authorization: Bearer $OCTOPAI_API_KEY" http://127.0.0.1:8080/api/v1/providers' },
-    { m: "POST", p: "/api/v1/providers", cat: "admin", role: "admin", desc: "Adds openai_compat, anthropic, or gemini LLM adapter, or registers qdrant/zenoh_rest (registration only; key sealed via AES-256-GCM).", req: '{ "name", "kind", "base_url", "model?", "api_key?" }', res: '{ "provider": "ProviderSummary" }', codes: "201, 400, 403", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_ADMIN_KEY" -H "Content-Type: application/json" -d \'{"name":"local-ollama","kind":"openai_compat","base_url":"http://127.0.0.1:11434/v1","model":"llama3.2:3b"}\' http://127.0.0.1:8080/api/v1/providers' },
-    { m: "POST", p: "/api/v1/providers/{id}/delete", cat: "admin", role: "admin", desc: "Deletes a configured provider and its sealed credential.", req: "Path: id", res: '{ "deleted": true }', codes: "200, 403, 404", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_ADMIN_KEY" http://127.0.0.1:8080/api/v1/providers/<id>/delete' },
+    { m: "POST", p: "/api/v1/providers", cat: "admin", role: "admin", desc: "Adds openai_compat, anthropic, or gemini LLM adapter (Gemini model IDs restricted to [A-Za-z0-9._-], 1-128 chars, no ..), or registers qdrant/zenoh_rest (registration only; key sealed via AES-256-GCM).", req: '{ "name", "kind", "base_url", "model?", "api_key?" }', res: '{ "provider": "ProviderSummary" }', codes: "201, 400, 403", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_ADMIN_KEY" -H "Content-Type: application/json" -d \'{"name":"local-ollama","kind":"openai_compat","base_url":"http://127.0.0.1:11434/v1","model":"llama3.2:3b"}\' http://127.0.0.1:8080/api/v1/providers' },
+    { m: "POST", p: "/api/v1/providers/{id}/delete", cat: "admin", role: "admin", desc: "Deletes a configured provider and its sealed credential.", req: "Path: id", res: '{ "ok": true, "id": "string" }', codes: "200, 403, 404", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_ADMIN_KEY" http://127.0.0.1:8080/api/v1/providers/<id>/delete' },
     { m: "GET", p: "/api/v1/admin/users", cat: "admin", role: "admin", desc: "Lists users in the admin's workspace.", req: "None", res: '{ "users": ["User"] }', codes: "200, 403", curl: 'curl -sf -H "Authorization: Bearer $OCTOPAI_ADMIN_KEY" http://127.0.0.1:8080/api/v1/admin/users' },
-    { m: "POST", p: "/api/v1/admin/users", cat: "admin", role: "admin", desc: "Creates a user with an explicit role in the admin's workspace.", req: '{ "username", "display_name", "password", "role": "admin|operator|agent|viewer" }', res: '{ "user": "User" }', codes: "201, 400, 403, 409", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_ADMIN_KEY" -H "Content-Type: application/json" -d \'{"username":"bob","display_name":"Bob","password":"<strong-12+-char-pass>","role":"viewer"}\' http://127.0.0.1:8080/api/v1/admin/users' },
-    { m: "POST", p: "/api/v1/admin/users/{id}/deactivate", cat: "admin", role: "admin", desc: "Deactivates a user and immediately invalidates all their sessions and API keys.", req: "Path: id", res: '{ "deactivated": true }', codes: "200, 403, 404", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_ADMIN_KEY" http://127.0.0.1:8080/api/v1/admin/users/<id>/deactivate' },
-    { m: "GET", p: "/api/v1/audit", cat: "admin", role: "admin", desc: "Reads the tamper-evident security and action audit log (zero secrets logged).", req: "None", res: '{ "events": ["AuditEvent"] }', codes: "200, 403", curl: 'curl -sf -H "Authorization: Bearer $OCTOPAI_ADMIN_KEY" http://127.0.0.1:8080/api/v1/audit' }
+    { m: "POST", p: "/api/v1/admin/users", cat: "admin", role: "admin", desc: "Creates a user with an explicit role in the admin's workspace.", req: '{ "username", "display_name?", "password", "role": "admin|operator|agent|viewer" }', res: '{ "user": "User" }', codes: "201, 400, 403, 409", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_ADMIN_KEY" -H "Content-Type: application/json" -d \'{"username":"bob","display_name":"Bob","password":"<strong-12+-char-pass>","role":"viewer"}\' http://127.0.0.1:8080/api/v1/admin/users' },
+    { m: "POST", p: "/api/v1/admin/users/{id}/deactivate", cat: "admin", role: "admin", desc: "Deactivates a user and immediately invalidates all their sessions and API keys.", req: "Path: id", res: '{ "ok": true, "id": "string" }', codes: "200, 403, 404", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_ADMIN_KEY" http://127.0.0.1:8080/api/v1/admin/users/<id>/deactivate' },
+    { m: "GET", p: "/api/v1/audit", cat: "admin", role: "admin", desc: "Reads the tamper-evident security and action audit log (zero secrets logged).", req: "None", res: '{ "entries": ["AuditEntry"] }', codes: "200, 403", curl: 'curl -sf -H "Authorization: Bearer $OCTOPAI_ADMIN_KEY" http://127.0.0.1:8080/api/v1/audit' }
   ];
 
   const WIRE_FORMATS = [
@@ -582,7 +594,7 @@ primitive field  -> key: val
 nested object    -> key:\\n  child: val
 empty array      -> key[0]:
 primitive array  -> key[3]: a,b,c
-tabular array    -> key[2]{id,tier,cost}:\\n  arm-coral,core,1200\\n  arm-pearl,edge,350
+tabular array    -> key[2]{cost,id,tier}:\\n  1200,arm-coral,core\\n  350,arm-pearl,edge
 mixed array      -> key[2]:\\n  - item1\\n  - item2`
     },
     {
@@ -606,7 +618,7 @@ SignedVote fields:
   "error": { "code": "payment_required", "message": "Payment required" },
   "accepts": [{
     "scheme": "kex-exact",
-    "network": "keyexchange-fabric",
+    "network": "<fabric_name>",
     "max_amount_required_ukex": "<i64>",
     "pay_to": "acct:arm-coral",
     "resource": "/api/v1/marketplace/products/<id>/access",
@@ -620,29 +632,37 @@ SignedVote fields:
       tag: "octopai-ledger",
       summary: "Mandates cap autonomous spending; Merkle anchors seal the ledger journal with hybrid Ed25519 + FIPS 204 ML-DSA-65 signatures.",
       sample: `AP2 Mandate:
-  { id, label, account_id, max_total_ukex, max_per_tx_ukex,
-    spent_ukex, allowed_categories, expires_at, revoked, signature }
+  { id, workspace_id, label, account_id, max_total_ukex, max_per_tx_ukex,
+    spent_ukex, remaining_ukex, allowed_categories, status, expires_at, signature_hex, created_at }
 
 Merkle Anchor (GET /api/v1/ledger/anchor):
-  { node_id, node_did, entries_count, head_hash, merkle_root,
-    ed25519_sig, ml_dsa_65_sig, created_at }`
+  { schema, target_settlement, node_id, node_did, fabric_name, entries_count,
+    head_seq, head_hash, merkle_root, total_volume_ukex, balanced, created_at,
+    pq_public_key_fingerprint, signature: { algorithm, ed25519_pubkey_hex, ed25519_sig_hex, ml_dsa_65_sig_b64, pq_sig_fingerprint } }`
     }
   ];
 
   const CONFIG_VARS = [
+    ["OCTOPAI_CONFIG", "config/local_mesh.toml", "/etc/octopai/production.toml", "Path to TOML configuration file (alternative to --config)"],
     ["OCTOPAI_ENV", "development", "production", "Enables strict fail-closed checks when set to production"],
     ["OCTOPAI_NODE_ID", "node-alpha", "octopai-prod-01", "Unique node identifier in /api/v1/status and Agent Card"],
     ["OCTOPAI_FABRIC_NAME", "keyexchange-local", "keyexchange-mainnet", "Logical fabric/mesh name"],
     ["OCTOPAI_BIND", "127.0.0.1:8080", "127.0.0.1:8443", "Listen address and port"],
     ["OCTOPAI_PUBLIC_URL", "Derived from bind", "https://octopai.example.com", "Public base URL advertised in the A2A Agent Card"],
     ["OCTOPAI_DATA_DIR", "./data", "/var/lib/octopai", "Directory for SQLite WAL database and node state"],
-    ["OCTOPAI_MASTER_KEY", "Ephemeral (warns)", "Required (64 hex)", "32-byte key for AES-256-GCM sealing of provider API keys"],
-    ["OCTOPAI_TLS_CERT", "Unset", "/etc/octopai/tls/tls.crt", "PEM certificate chain for rustls TLS 1.3"],
-    ["OCTOPAI_TLS_KEY", "Unset", "/etc/octopai/tls/tls.key", "PEM private key matching OCTOPAI_TLS_CERT"],
+    ["OCTOPAI_WEB_DIR", "./web/dist", "/opt/octopai/web", "Path to compiled Studio UI static files"],
+    ["OCTOPAI_DOCS_DIR", "./docs/site", "/opt/octopai/docs", "Path to interactive Docs SPA"],
+    ["OCTOPAI_BRAND_DIR", "./assets/brand", "/opt/octopai/brand", "Path to brand assets served under /brand/*"],
+    ["OCTOPAI_MASTER_KEY", "Persisted .dev_master_key (warns)", "Required (64 hex)", "32-byte key for AES-256-GCM sealing of provider API keys"],
+    ["OCTOPAI_TLS_CERT", "Unset", "/etc/octopai/tls/tls.crt", "PEM certificate chain for rustls TLS 1.3 (fails closed if set without key)"],
+    ["OCTOPAI_TLS_KEY", "Unset", "/etc/octopai/tls/tls.key", "PEM private key matching OCTOPAI_TLS_CERT (fails closed if set without cert)"],
     ["OCTOPAI_ALLOWED_ORIGINS", "loopback 8080/5173", "https://octopai.example.com", "Comma-separated CORS allow-list (never *)"],
     ["OCTOPAI_ALLOW_PRIVATE_UPSTREAMS", "false", "false", "Opt in to loopback/RFC1918 upstreams for local Ollama/Qdrant/peers"],
     ["OCTOPAI_ALLOW_PUBLIC_REGISTRATION", "true", "false", "Overrides security.allow_public_registration in TOML"],
+    ["OCTOPAI_FORCE_SECURE_COOKIES", "false", "true", "Forces __Host- + Secure cookies and HSTS behind a TLS-terminating proxy"],
     ["OCTOPAI_RATE_LIMIT_PER_MINUTE", "240", "180", "Overrides security.rate_limit_per_minute in TOML"],
+    ["OCTOPAI_AUTH_RATE_LIMIT_PER_MINUTE", "30", "15", "Overrides security.auth_rate_limit_per_minute in TOML"],
+    ["OCTOPAI_URL", "http://127.0.0.1:8080", "https://octopai.example.com", "Base URL used by octopai-cli (alternative to --url); GET /docs redirects (308) to /docs/ as the 68th route outside the 67 API routes"],
     ["RUST_LOG", "info,octopai=info", "info,octopai=info", "Tracing log filter"],
     ["security.session_ttl_seconds", "28800 (8 h)", "14400 (4 h)", "Absolute session lifetime in TOML"],
     ["security.session_idle_seconds", "3600 (1 h)", "1800 (30 m)", "Inactivity timeout in TOML"],
@@ -690,10 +710,8 @@ Merkle Anchor (GET /api/v1/ledger/anchor):
     ["mandate_exceeded", "HTTP 403", "AP2 mandate cap, category, revocation, or TTL rejected the spend.", "Check remaining ceiling and allowed_categories, or create a fresh mandate."],
     ["not_found", "HTTP 404", "Resource ID does not exist in the caller's workspace.", "Confirm the ID and workspace scope."],
     ["conflict", "HTTP 409", "Duplicate entity or /api/v1/auth/setup called after first user exists.", "Sign in with the existing admin account or pick a unique identifier."],
-    ["sandbox_trap", "HTTP 422", "Wasm module trapped (e.g., unreachable, divide by zero) or failed validation.", "Inspect error_message and fuel_consumed; remove host imports or increase fuel_limit."],
-    ["quorum_failed", "HTTP 409/503", "Fewer than q (6 of 8) honest validator signatures received.", "Clear fault modes on arms and have an admin pass rehabilitate: true for quarantined arms."],
-    ["rate_limited", "HTTP 429", "Per-IP or per-principal request limit reached.", "Back off and retry; tune rate_limit_per_minute in TOML for trusted batch workloads."],
-    ["upstream_error", "HTTP 502", "Optional external LLM provider or peer status probe failed.", "Check upstream reachability and OCTOPAI_ALLOW_PRIVATE_UPSTREAMS for local services."],
+    ["rate_limited", "HTTP 429", "Per-client request limit reached (general API or auth bucket).", "Back off and retry; tune rate_limit_per_minute in TOML for trusted batch workloads."],
+    ["upstream_error", "HTTP 502", "Optional external LLM provider (openai_compat, anthropic, gemini) failed.", "Check upstream reachability and OCTOPAI_ALLOW_PRIVATE_UPSTREAMS for local services."],
     ["internal_error", "HTTP 500", "Unexpected server error (details logged server-side only).", "Inspect octopai-node logs (RUST_LOG=info,octopai=debug); no SQL is returned to clients."]
   ];
 

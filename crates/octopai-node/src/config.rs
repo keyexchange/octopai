@@ -209,6 +209,28 @@ impl AppConfig {
                 self.security.rate_limit_per_minute = n.max(10);
             }
         }
+        if let Ok(v) = std::env::var("OCTOPAI_AUTH_RATE_LIMIT_PER_MINUTE") {
+            if let Ok(n) = v.trim().parse::<u32>() {
+                self.security.auth_rate_limit_per_minute = n.max(5);
+            }
+        }
+        if let Ok(v) = std::env::var("OCTOPAI_FORCE_SECURE_COOKIES") {
+            self.security.force_secure_cookies = matches!(v.trim(), "1" | "true" | "yes");
+        }
+    }
+
+    /// Fail-closed validation of configuration invariants (e.g. partial TLS configuration).
+    pub fn validate(&self) -> Result<()> {
+        if self.tls.cert_path.is_some() != self.tls.key_path.is_some() {
+            bail!("both tls.cert_path and tls.key_path must be configured together");
+        }
+        if self.security.session_ttl_seconds < 60 || self.security.session_idle_seconds < 60 {
+            bail!("session_ttl_seconds and session_idle_seconds must be at least 60");
+        }
+        if self.memory.working_budget_tokens < 64 {
+            bail!("memory.working_budget_tokens must be at least 64");
+        }
+        Ok(())
     }
 
     pub fn is_production(&self) -> bool {
@@ -268,5 +290,88 @@ impl AppConfig {
             let _ = std::fs::set_permissions(&key_file, std::fs::Permissions::from_mode(0o600));
         }
         SecretBox::from_hex(&hex_key).map_err(|e| anyhow::anyhow!("{e}"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn config_load_toml_validate_and_helpers() {
+        let dir =
+            std::env::temp_dir().join(format!("octopai_cfg_{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let toml_path = dir.join("test.toml");
+        std::fs::write(
+            &toml_path,
+            r#"
+[node]
+id = "node-test"
+fabric_name = "test-mesh"
+environment = "staging"
+bind = "127.0.0.1:9090"
+public_url = "https://mesh.example.org/"
+data_dir = "/tmp/octo-test"
+
+[security]
+allowed_origins = ["https://mesh.example.org"]
+session_ttl_seconds = 3600
+session_idle_seconds = 900
+force_secure_cookies = true
+
+[memory]
+working_budget_tokens = 2048
+"#,
+        )
+        .unwrap();
+        let cfg = AppConfig::load(Some(&toml_path)).unwrap();
+        assert!(cfg.validate().is_ok());
+        assert_eq!(cfg.node.id, "node-test");
+        assert!(!cfg.is_production());
+        assert!(!cfg.tls_enabled());
+        assert!(cfg.secure_cookies());
+        assert_eq!(cfg.effective_public_url(), "https://mesh.example.org");
+
+        // Partial TLS config must fail closed
+        let mut bad_tls = cfg.clone();
+        bad_tls.tls.cert_path = Some(PathBuf::from("/etc/tls.crt"));
+        assert!(bad_tls.validate().is_err());
+
+        // Invalid session TTL / working budget fail validation
+        let mut bad_ttl = cfg.clone();
+        bad_ttl.security.session_ttl_seconds = 10;
+        assert!(bad_ttl.validate().is_err());
+
+        let mut bad_mem = cfg.clone();
+        bad_mem.memory.working_budget_tokens = 16;
+        assert!(bad_mem.validate().is_err());
+
+        // Non-production dev master key generation & reload roundtrip
+        let mut dev_cfg = AppConfig::default();
+        dev_cfg.node.data_dir = dir.join("data");
+        if std::env::var("OCTOPAI_MASTER_KEY").is_err() {
+            let sb1 = dev_cfg.resolve_master_key().unwrap();
+            let ct = sb1.seal(b"secret", b"aad").unwrap();
+            let sb2 = dev_cfg.resolve_master_key().unwrap();
+            assert_eq!(sb2.open(&ct, b"aad").unwrap().as_slice(), b"secret");
+        }
+
+        // Default public URL uses scheme from TLS setting
+        let mut https_cfg = AppConfig::default();
+        https_cfg.tls.cert_path = Some(PathBuf::from("c.pem"));
+        https_cfg.tls.key_path = Some(PathBuf::from("k.pem"));
+        assert!(https_cfg.tls_enabled());
+        assert!(https_cfg.effective_public_url().starts_with("https://"));
+
+        // Production config file in repo parses cleanly
+        let prod = AppConfig::load(Some(Path::new("../../config/production.toml")));
+        assert!(prod.is_ok(), "production.toml must parse: {prod:?}");
+        assert!(prod.unwrap().validate().is_ok());
+        let local = AppConfig::load(Some(Path::new("../../config/local_mesh.toml")));
+        assert!(local.is_ok(), "local_mesh.toml must parse: {local:?}");
+        assert!(local.unwrap().validate().is_ok());
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

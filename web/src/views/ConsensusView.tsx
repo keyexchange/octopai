@@ -1,5 +1,5 @@
-// OctopAI v1.0.0 — BFT Consensus & Byzantine Fault-Tolerance Lab
-// Author: Prof Ash (ash@keyexchange.com) — Apache-2.0
+// OctopAI v1.0.1 — BFT Consensus & Byzantine Fault-Tolerance Lab
+// Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
 
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { CheckCircle2, ShieldAlert, ShieldCheck, XCircle } from 'lucide-react';
@@ -18,6 +18,7 @@ import {
   formatDateTime,
   formatKex,
   hasRole,
+  pluralize,
   ringPoint,
   shortHash,
 } from '../lib/format';
@@ -122,7 +123,7 @@ export function ConsensusView({
           title: `Block #${res.block?.height ?? ''} finalized`,
           message:
             res.new_slashes.length > 0
-              ? `Quorum held and slashed ${res.new_slashes.length} faulty arm${res.new_slashes.length === 1 ? '' : 's'}.`
+              ? `Quorum held and slashed ${pluralize(res.new_slashes.length, 'faulty arm')}.`
               : 'Signed with Ed25519 quorum certificate and ML-DSA-65.',
           tone: res.new_slashes.length > 0 ? 'warn' : 'good',
           sticker: res.new_slashes.length > 0 ? 'slashed' : 'consensus',
@@ -152,7 +153,7 @@ export function ConsensusView({
       setVerifyRes(res);
       notify({
         title: res.valid ? 'BFT chain verified' : 'BFT verification found issues',
-        message: `${res.blocks_checked} blocks · ${res.signatures_verified} signatures checked.`,
+        message: `${pluralize(res.blocks_checked, 'block')} · ${pluralize(res.signatures_verified, 'signature')} checked.`,
         tone: res.valid ? 'good' : 'bad',
         sticker: res.valid ? 'consensus' : 'slashed',
       });
@@ -234,7 +235,7 @@ export function ConsensusView({
           </div>
 
           <div className="octo-inset p-3 flex items-center justify-center">
-            <svg viewBox="0 0 280 280" className="w-64 h-64" role="img" aria-label="BFT validator quorum ring">
+            <svg viewBox="0 0 280 280" className="w-64 h-64" role="group" aria-label="BFT validator quorum ring">
               <circle
                 cx={140}
                 cy={140}
@@ -313,7 +314,7 @@ export function ConsensusView({
                 {verifyRes.valid ? 'Chain proof passed' : 'Chain proof failed'}
               </div>
               <p className="font-mono">
-                {verifyRes.blocks_checked} blocks · {verifyRes.signatures_verified} signatures verified
+                {pluralize(verifyRes.blocks_checked, 'block')} · {pluralize(verifyRes.signatures_verified, 'signature')} verified
               </p>
               <p className="font-mono opacity-85 truncate">Head: {verifyRes.head_hash}</p>
               {verifyRes.issues.length > 0 ? (
@@ -529,8 +530,15 @@ export function ConsensusView({
                   return (
                     <tr
                       key={`${blk.height}-${h}`}
+                      tabIndex={0}
                       className="cursor-pointer"
                       onClick={() => setSelectedBlock(blk)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setSelectedBlock(blk);
+                        }
+                      }}
                     >
                       <td className="font-mono font-bold text-ink tabular">#{blk.height}</td>
                       <td className="text-ink">{blk.topic || '—'}</td>

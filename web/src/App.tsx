@@ -1,5 +1,5 @@
-// OctopAI v1.0.0 — Main Studio Application Shell
-// Author: Prof Ash (ash@keyexchange.com) — Apache-2.0
+// OctopAI v1.0.1 — Main Studio Application Shell
+// Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -80,6 +80,12 @@ export function App() {
   const [moodOverride, setMoodOverride] = useState<OttiMood | null>(null);
   const moodTimerRef = useRef<number | null>(null);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+
+  useEffect(() => {
+    return () => {
+      if (moodTimerRef.current !== null) window.clearTimeout(moodTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     applyTheme(theme);
@@ -180,13 +186,21 @@ export function App() {
       setUser(null);
       setArms([]);
       setQuorum(null);
+      setArmsError(null);
       setEvents([]);
+      setSelectedArmId(null);
+      setRouterCap('');
+      setMoodOverride(null);
+      setPaletteOpen(false);
+      setActivityOpen(false);
+      setUserMenuOpen(false);
+      setMobileNavOpen(false);
       clearCsrfToken();
     });
     return () => setUnauthorizedHandler(null);
   }, []);
 
-  // Load arms & subscribe to live SSE stream when authenticated
+  // Load arms & subscribe to live SSE stream when authenticated (with exponential backoff if closed)
   useEffect(() => {
     if (!user) return undefined;
     void refreshAll();
@@ -194,33 +208,87 @@ export function App() {
       setSseState('reconnecting');
       return undefined;
     }
-    setSseState('connecting');
-    const es = new EventSource('/api/v1/events', { withCredentials: true });
-    es.onopen = () => setSseState('live');
-    es.onerror = () => setSseState('reconnecting');
 
-    const listeners: Array<[string, (ev: Event) => void]> = [];
-    for (const kind of SSE_EVENT_KINDS) {
-      const handler = (ev: Event) => {
-        const msg = ev as MessageEvent<string>;
-        const item = parseSseEvent(kind, typeof msg.data === 'string' ? msg.data : '');
+    let cancelled = false;
+    let currentEs: EventSource | null = null;
+    let reconnectTimer: number | null = null;
+    let retryDelayMs = 1000;
+    let listeners: Array<[string, (ev: Event) => void]> = [];
+
+    const teardownEs = () => {
+      if (currentEs) {
+        for (const [kind, handler] of listeners) {
+          currentEs.removeEventListener(kind, handler);
+        }
+        currentEs.close();
+        currentEs = null;
+        listeners = [];
+      }
+    };
+
+    const connect = () => {
+      if (cancelled) return;
+      setSseState('connecting');
+      const es = new EventSource('/api/v1/events', { withCredentials: true });
+      currentEs = es;
+      es.onopen = () => {
+        if (cancelled) return;
+        retryDelayMs = 1000;
         setSseState('live');
-        if (kind !== 'heartbeat') {
-          setEvents((prev) => [item, ...prev].slice(0, 80));
-          if (item.armId) pulseArm(item.armId);
+      };
+      es.onerror = () => {
+        if (cancelled) return;
+        setSseState('reconnecting');
+        if (es.readyState === EventSource.CLOSED) {
+          teardownEs();
+          const wait = retryDelayMs;
+          retryDelayMs = Math.min(retryDelayMs * 2, 15_000);
+          reconnectTimer = window.setTimeout(() => {
+            reconnectTimer = null;
+            connect();
+          }, wait);
         }
       };
-      es.addEventListener(kind, handler);
-      listeners.push([kind, handler]);
-    }
+
+      listeners = [];
+      for (const kind of SSE_EVENT_KINDS) {
+        const handler = (ev: Event) => {
+          if (cancelled) return;
+          const msg = ev as MessageEvent<string>;
+          const item = parseSseEvent(kind, typeof msg.data === 'string' ? msg.data : '');
+          retryDelayMs = 1000;
+          setSseState('live');
+          if (kind !== 'heartbeat') {
+            setEvents((prev) => [item, ...prev].slice(0, 80));
+            if (item.armId) pulseArm(item.armId);
+          }
+        };
+        es.addEventListener(kind, handler);
+        listeners.push([kind, handler]);
+      }
+    };
+
+    connect();
 
     return () => {
-      for (const [kind, handler] of listeners) {
-        es.removeEventListener(kind, handler);
-      }
-      es.close();
+      cancelled = true;
+      if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
+      teardownEs();
     };
   }, [user, refreshAll, pulseArm]);
+
+  // Close transient menus/mobile nav on Escape
+  useEffect(() => {
+    if (!userMenuOpen && !mobileNavOpen) return undefined;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setUserMenuOpen(false);
+        setMobileNavOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [userMenuOpen, mobileNavOpen]);
 
   // Global keyboard shortcuts: Cmd/Ctrl+K and 1-9
   useEffect(() => {
@@ -295,6 +363,11 @@ export function App() {
           onToggleTheme={toggleTheme}
           onRetryStatus={() => void bootstrap()}
           onAuthenticated={(authedUser) => {
+            setView('fabric');
+            setSelectedArmId(null);
+            setRouterCap('');
+            setEvents([]);
+            setArmsError(null);
             setUser(authedUser);
             setSetupRequired(false);
             const wsLabel =
@@ -338,7 +411,7 @@ export function App() {
                   Octop<span className="text-teal">AI</span>
                 </div>
                 <div className="mt-0.5 text-[10.5px] font-mono text-muted truncate">
-                  v{status?.version ?? '1.0.0'} · {mood}
+                  v{status?.version ?? '1.0.1'} · {mood}
                 </div>
               </div>
             ) : null}
@@ -614,7 +687,7 @@ export function App() {
               notify={notify}
             />
           ) : null}
-          {view === 'codecs' ? <CodecsView notify={notify} /> : null}
+          {view === 'codecs' ? <CodecsView userRole={user.role} notify={notify} /> : null}
           {view === 'memory' ? (
             <MemoryView userRole={user.role} onRefreshStatus={refreshStatus} notify={notify} />
           ) : null}

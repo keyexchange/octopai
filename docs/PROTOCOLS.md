@@ -1,9 +1,9 @@
 # 📡 Protocols & Wire Formats
 
-**Author:** Prof Ash (ash@keyexchange.com) · **Version:** `1.0.0` · **License:** [Apache-2.0](../LICENSE)
+**Author:** Prof Ash (ash@keyexchange.org) · **Version:** `1.0.1` · **License:** [Apache-2.0](../LICENSE)
 
 > **TL;DR**
-> - **Vertical tool/context wiring:** Stateless **MCP `2026-07-28`** over `POST /mcp` with `MCP-Thread-Id` (MRTR) header echo and 8 built-in tools.
+> - **Vertical tool/context wiring:** Stateless **MCP `2026-07-28`** over `POST /mcp` with `MCP-Protocol-Version` and `MCP-Thread-Id` correlation header echo and 8 built-in tools.
 > - **Horizontal peer delegation:** **A2A `1.0`** via `GET /.well-known/agent-card.json` and `POST /a2a` (opaque-peer task lifecycle).
 > - **Compact payloads:** Lossless **TOON `1.0`** for structured JSON and **Graphlink v2 (`GLK2`)** 26-byte-header binary frames for sparse quantized vector deltas (`f32`, `i8`, `bit1` + optional LZ4 + 8-byte BLAKE3 tag).
 > - **Messaging & voice:** Zenoh-style `*` / `**` key expressions and **16 kHz 16-bit mono PCM** WebSocket framing aligned to the **300 ms** design budget.
@@ -15,8 +15,8 @@
 OctopAI implements a **stateless JSON-RPC 2.0** Model Context Protocol endpoint at `POST /mcp` (authenticated via session cookie + `X-CSRF-Token`, or `Authorization: Bearer oct_...`).
 
 - **Protocol header:** `MCP-Protocol-Version: 2026-07-28`
-- **Multi-Request Thread Routing (MRTR):** Send `MCP-Thread-Id: <id>` to correlate related stateless calls across retries or load balancers; `octopai-node` echoes the header back.
-- **Supported methods:** `initialize`, `ping`, `tools/list`, `tools/call`, `resources/list`, `resources/read`, `prompts/list`, `prompts/get`.
+- **Thread correlation header (`MCP-Thread-Id`):** MCP `2026-07-28` adopts a stateless request/response core with Multi Round-Trip Requests (MRTR) instead of sticky server sessions. In addition, `octopai-node` accepts and echoes an optional `MCP-Thread-Id: <id>` correlation header (or generates a `thr_<hex>` ID if omitted) so clients can trace related stateless calls across retries or load balancers.
+- **Supported methods:** `initialize` (compatibility), `ping`, `tools/list`, `tools/call`, `resources/list`, `resources/read`, `prompts/list`, `prompts/get`.
 
 ### Built-In MCP Tools (8)
 
@@ -123,13 +123,13 @@ JSON:
 }
 ```
 
-TOON:
+TOON (exact `octopai-codec` / `octopai-cli toon-encode` output — keys sorted alphabetically):
 ```text
+arms[3]{cost,id,tier}:
+  1200,arm-coral,core
+  600,arm-nori,edge
+  350,arm-pearl,edge
 fabric: keyexchange-local
-arms[3]{id,tier,cost}:
-  arm-coral,core,1200
-  arm-nori,edge,600
-  arm-pearl,edge,350
 ```
 
 Try live byte-size comparisons on your own JSON in the [Interactive Docs SPA](site/index.html#charts) or via `POST /api/v1/codec/toon/encode`.
@@ -193,10 +193,10 @@ Events are persisted to SQLite WAL and pushed immediately to connected `GET /api
 
 ## 6. 16 kHz PCM WebSocket Voice-Loop Framing
 
-`GET /api/v1/voice/ws` upgrades an authenticated session-cookie request to a full-duplex WebSocket supporting two client frame types:
+`GET /api/v1/voice/ws` upgrades an authenticated `viewer+` request (session cookie or `Authorization: Bearer oct_...`) to a full-duplex WebSocket supporting two client frame types:
 
 1. **Binary audio frame:** Raw **16 kHz, 16-bit signed little-endian, mono PCM** (`32,000 bytes/sec`, so a `20 ms` chunk is `320` samples = `640` bytes). The server computes and streams back real **RMS energy**, **frame duration (ms)**, and **zero-crossing rate (ZCR) VAD** activity.
-2. **JSON turn frame:** `{ "type": "turn", "transcript": "...", "stt_ms": 120 }` (where `stt_ms` is optional, supplied by your external STT engine). The server routes the turn, measures actual routing/reasoning time, and compares against the Blueprint **300 ms design budget**:
+2. **JSON turn frame:** `{ "type": "turn", "transcript": "...", "stt_ms": 120, "tts_ms": 95 }` (where `stt_ms` and `tts_ms` are optional, supplied by your external STT/TTS engines). The server routes the turn, measures actual routing/reasoning time, and compares against the Blueprint **300 ms design budget**:
 
 ```mermaid
 flowchart LR
@@ -205,7 +205,7 @@ flowchart LR
   TTS --> TOT["Total Design Budget: 300 ms"]
 ```
 
-> **Note:** `octopai-node` `v1.0.0` does not bundle a neural STT or TTS model. Pair `/api/v1/voice/ws` with an external STT/TTS service (or browser Web Speech) for spoken audio; native Kyutai/Kokoro/Pulse/Lightning adapters and WebRTC are `PLANNED` for `v1.1.x`.
+> **Note:** `octopai-node` `v1.0.1` does not bundle a neural STT or TTS model. Pair `/api/v1/voice/ws` with an external STT/TTS service (or browser Web Speech) for spoken audio; native Kyutai/Kokoro/Pulse/Lightning adapters and WebRTC are `PLANNED` for `v1.1.x`.
 
 <details>
 <summary><strong>Deep Dive: Local 256-d Context-Delta Encoder</strong></summary>

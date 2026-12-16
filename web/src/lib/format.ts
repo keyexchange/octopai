@@ -1,5 +1,5 @@
-// OctopAI v1.0.0 — Pure formatting, polarity, geometry & validation utilities
-// Author: Prof Ash (ash@keyexchange.com) — Apache-2.0
+// OctopAI v1.0.1 — Pure formatting, polarity, geometry & validation utilities
+// Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
 
 import type {
   ArmStatus,
@@ -112,15 +112,30 @@ export function formatKex(ukex: number | string | null | undefined, decimals = 2
 
 /**
  * Smart KEX formatter: shows 4–6 decimals for tiny micro-payments (< 0.01 KEX), 2 for larger balances.
+ * Uses BigInt throughout so large i128 micro-KEX strings never lose precision.
  */
 export function formatKexCompact(ukex: number | string | null | undefined): string {
   if (ukex === null || ukex === undefined || ukex === '') return '—';
-  const numeric = typeof ukex === 'string' ? Number(ukex) : ukex;
-  if (!Number.isFinite(numeric)) return '—';
-  const abs = Math.abs(numeric);
-  if (abs === 0) return '0.00 KEX';
-  if (abs < 10_000) return formatKex(ukex, 6).replace(/(\.\d{4})00 KEX$/, '$1 KEX');
-  return formatKex(ukex, 2);
+  let whole: bigint;
+  if (typeof ukex === 'string') {
+    const trimmed = ukex.trim();
+    if (!/^-?\d+$/.test(trimmed)) return '—';
+    whole = BigInt(trimmed);
+  } else {
+    if (!Number.isFinite(ukex)) return '—';
+    whole = BigInt(Math.trunc(ukex));
+  }
+  const abs = whole < 0n ? -whole : whole;
+  if (abs === 0n) return '0.00 KEX';
+  if (abs < 10_000n) return formatKex(whole.toString(), 6).replace(/(\.\d{4})00 KEX$/, '$1 KEX');
+  return formatKex(whole.toString(), 2);
+}
+
+/**
+ * Plain English singular/plural formatter (e.g., pluralize(1, 'task') -> '1 task', pluralize(2, 'entry', 'entries') -> '2 entries').
+ */
+export function pluralize(count: number, singular: string, plural = `${singular}s`): string {
+  return `${count} ${count === 1 ? singular : plural}`;
 }
 
 /**

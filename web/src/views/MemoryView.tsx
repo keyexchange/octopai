@@ -1,5 +1,5 @@
-// OctopAI v1.0.0 — 3-Tier OS-Paged Cognitive Memory View
-// Author: Prof Ash (ash@keyexchange.com) — Apache-2.0
+// OctopAI v1.0.1 — 3-Tier OS-Paged Cognitive Memory View
+// Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
 
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Archive, Database, Layers, Plus, Search, Trash2 } from 'lucide-react';
@@ -18,6 +18,7 @@ import {
   formatDateTime,
   formatUs,
   hasRole,
+  pluralize,
 } from '../lib/format';
 import type {
   MemoryItem,
@@ -112,7 +113,7 @@ export function MemoryView({ userRole, onRefreshStatus, notify }: MemoryViewProp
         title: `Stored in ${res.item.tier} memory`,
         message:
           evicted > 0
-            ? `Auto-paged ${evicted} older item${evicted === 1 ? '' : 's'} to semantic tier.`
+            ? `Auto-paged ${pluralize(evicted, 'older item')} to semantic tier.`
             : res.item.title,
         tone: 'good',
         sticker: 'memory',
@@ -208,7 +209,7 @@ export function MemoryView({ userRole, onRefreshStatus, notify }: MemoryViewProp
               <Layers className="h-4 w-4 text-coral" />
               Working context
             </span>
-            <StatusPill tone="coral">{stats?.working_count ?? 0} items</StatusPill>
+            <StatusPill tone="coral">{pluralize(stats?.working_count ?? 0, 'item')}</StatusPill>
           </div>
           <p className="text-xs text-muted">
             Hot, active context window. Overflows automatically evict to semantic memory.
@@ -236,7 +237,7 @@ export function MemoryView({ userRole, onRefreshStatus, notify }: MemoryViewProp
               <Database className="h-4 w-4 text-teal" />
               Semantic memory
             </span>
-            <StatusPill tone="info">{stats?.semantic_count ?? 0} items</StatusPill>
+            <StatusPill tone="info">{pluralize(stats?.semantic_count ?? 0, 'item')}</StatusPill>
           </div>
           <p className="text-xs text-muted">
             Indexed with a 1-bit binary Hamming prefilter and 256-d cosine rerank.
@@ -255,7 +256,7 @@ export function MemoryView({ userRole, onRefreshStatus, notify }: MemoryViewProp
               <Archive className="h-4 w-4 text-[var(--indigo)]" />
               Archival storage
             </span>
-            <StatusPill tone="indigo">{stats?.archival_count ?? 0} items</StatusPill>
+            <StatusPill tone="indigo">{pluralize(stats?.archival_count ?? 0, 'item')}</StatusPill>
           </div>
           <p className="text-xs text-muted">
             Cold memories paged out as TOON + LZ4 compressed bytes on local disk.
@@ -406,7 +407,7 @@ export function MemoryView({ userRole, onRefreshStatus, notify }: MemoryViewProp
             <div className="space-y-2.5">
               <div className="flex items-center justify-between text-xs text-muted">
                 <span>
-                  {searchRes.results.length} hit{searchRes.results.length === 1 ? '' : 's'} · scanned{' '}
+                  {pluralize(searchRes.results.length, 'hit')} · scanned{' '}
                   {searchRes.candidates_scanned} in {formatUs(searchRes.elapsed_us)}
                 </span>
                 <button
@@ -465,6 +466,9 @@ export function MemoryView({ userRole, onRefreshStatus, notify }: MemoryViewProp
                           <h3 className="text-sm font-bold text-ink">{item.title}</h3>
                           <span className="text-[11px] text-muted">
                             {formatDateTime(item.created_at)} · salience {item.salience.toFixed(2)}
+                            {typeof (item.token_count ?? item.est_tokens ?? item.tokens) === 'number'
+                              ? ` · ${pluralize(item.token_count ?? item.est_tokens ?? item.tokens ?? 0, 'token')}`
+                              : ''}
                           </span>
                         </div>
                         <StatusPill tone={tierMeta.tone}>{tierMeta.label}</StatusPill>

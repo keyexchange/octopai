@@ -1,5 +1,5 @@
-// OctopAI v1.0.0 — Fabric Overview & Live 8-Arm Map View
-// Author: Prof Ash (ash@keyexchange.com) — Apache-2.0
+// OctopAI v1.0.1 — Fabric Overview & Live 8-Arm Map View
+// Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
 
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import {
@@ -22,6 +22,7 @@ import {
   hasRole,
   latencyTone,
   passRateTone,
+  pluralize,
   shortHash,
   VOICE_BUDGET_MS,
 } from '../lib/format';
@@ -233,8 +234,8 @@ export function FabricView({
             !status
               ? 'Waiting for node status'
               : hasLatency
-                ? `${status.tasks_total} tasks · p95 ${formatMs(status.latency_ms.p95)} vs ${budgetMs} ms budget`
-                : `${status.tasks_total} tasks · ${budgetMs} ms target budget`
+                ? `${pluralize(status.tasks_total, 'task')} · p95 ${formatMs(status.latency_ms.p95)} vs ${budgetMs} ms budget`
+                : `${pluralize(status.tasks_total, 'task')} · ${budgetMs} ms target budget`
           }
           icon={<Clock className="h-4 w-4" />}
         />
@@ -246,7 +247,7 @@ export function FabricView({
           display={!status ? '—' : status.ledger_balanced ? 'Balanced' : 'Imbalanced'}
           detail={
             status
-              ? `${status.ledger_entries} entries · head ${shortHash(status.ledger_head_hash, 8, 4)}`
+              ? `${pluralize(status.ledger_entries, 'entry', 'entries')} · head ${shortHash(status.ledger_head_hash, 8, 4)}`
               : 'Waiting for node status'
           }
           icon={<Scale className="h-4 w-4" />}
@@ -266,7 +267,11 @@ export function FabricView({
           type="text"
           value={quickPrompt}
           onChange={(e) => setQuickPrompt(e.target.value)}
-          placeholder="Ask Otti to route a task (or press Run for a memory-paging comparison)…"
+          placeholder={
+            status && status.tasks_total === 0
+              ? 'Ask Otti to route a task (or click Run First Task for a memory-paging comparison)…'
+              : 'Ask Otti to route a task (or click Dispatch for a memory-paging comparison)…'
+          }
           aria-label="Quick task prompt"
           className="octo-input flex-1"
           disabled={!canRoute || dispatching}
@@ -308,7 +313,7 @@ export function FabricView({
             <div className="flex flex-wrap items-center gap-1.5">
               {status ? (
                 <StatusPill tone="neutral" className="font-mono">
-                  {status.memory_total} mem · {status.wasm_runs_total} wasm · {status.products_total} items
+                  {status.memory_total} mem · {status.wasm_runs_total} wasm · {pluralize(status.products_total, 'item')}
                 </StatusPill>
               ) : null}
             </div>

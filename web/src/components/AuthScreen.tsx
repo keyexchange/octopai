@@ -1,5 +1,5 @@
-// OctopAI v1.0.0 — Split-panel first-run setup & sign-in screen
-// Author: Prof Ash (ash@keyexchange.com) — Apache-2.0
+// OctopAI v1.0.1 — Split-panel first-run setup & sign-in screen
+// Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
 
 import { useState, type FormEvent } from 'react';
 import { BookOpen, Lock, Moon, RefreshCw, ShieldCheck, Sun, UserPlus } from 'lucide-react';
@@ -165,7 +165,7 @@ export function AuthScreen({
       <section className="lg:col-span-5 flex flex-col justify-between p-6 sm:p-10 bg-[var(--bg-surface)]/70 backdrop-blur-sm">
         <div className="flex items-center justify-between">
           <span className="text-xs font-mono text-muted">
-            OctopAI v{status?.version ?? '1.0.0'}
+            OctopAI v{status?.version ?? '1.0.1'}
           </span>
           <button
             type="button"
@@ -319,7 +319,7 @@ export function AuthScreen({
         </div>
 
         <footer className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted">
-          <span>Prof Ash · ash@keyexchange.com</span>
+          <span>Prof Ash · ash@keyexchange.org</span>
           <span>Apache-2.0 · KeyExchange.org</span>
         </footer>
       </section>

@@ -14,7 +14,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-0EA5E9?style=flat-square" alt="Apache-2.0 License"></a>
-  <a href="VERSION"><img src="https://img.shields.io/badge/Version-v1.0.0-F06449?style=flat-square" alt="Version 1.0.0"></a>
+  <a href="VERSION"><img src="https://img.shields.io/badge/Version-v1.0.1-F06449?style=flat-square" alt="Version 1.0.1"></a>
   <a href="docs/DEVELOPER_GUIDE.md"><img src="https://img.shields.io/badge/Rust-forbid(unsafe__code)-D97706?style=flat-square" alt="Rust forbid unsafe code"></a>
   <a href="docs/PROTOCOLS.md#1-mcp-2026-07-28"><img src="https://img.shields.io/badge/MCP-2026--07--28-10B981?style=flat-square" alt="MCP 2026-07-28"></a>
   <a href="docs/PROTOCOLS.md#2-a2a-10"><img src="https://img.shields.io/badge/A2A-1.0-06B6D4?style=flat-square" alt="A2A 1.0"></a>
@@ -37,11 +37,11 @@
 An octopus keeps most of its neurons in its eight arms so each arm can sense, decide, and act locally while staying coordinated with the whole body. **OctopAI** applies that design to multi-agent software. Written in safe Rust with a single-binary server (`octopai-node`), a CLI (`octopai-cli`), and a React 19 Studio UI, it routes tasks across eight specialized local arm actors and optional remote peers, checks agreement with signed Byzantine Fault Tolerant (BFT) consensus, shrinks payloads with TOON and Graphlink v2, pages memory across three tiers, runs untrusted compute in a fuel-metered WebAssembly sandbox, and settles every transaction on an exact integer double-entry ledger.
 
 > **TL;DR**
-> - **What it is:** A standalone, self-hosted Rust runtime and web Studio for routing, verifying, and settling multi-agent AI work (`v1.0.0`, Apache-2.0).
+> - **What it is:** A standalone, self-hosted Rust runtime and web Studio for routing, verifying, and settling multi-agent AI work (`v1.0.1`, Apache-2.0).
 > - **Runs on its own:** Zero required external brokers, blockchains, or cloud API keys. Boot one binary with SQLite WAL, connect optional local/cloud LLMs, probe peer nodes, or register Qdrant/Zenoh REST endpoints (live sync/forwarding planned).
 > - **Honest execution:** Without an external LLM configured, tasks run on deterministic local arm kernels tagged `local-kernel:<arm>`. OctopAI never fabricates model responses, ships LLM weights, or invents idle metrics.
 > - **Built-in trust and settlement:** Hybrid Ed25519 + FIPS 204 ML-DSA-65 signatures, BFT consensus (`n = 8, f = 2, quorum = 6`) with equivocation slashing, AP2 spending mandates, and HTTP `402` (`x402`) settlement in micro-KEX.
-> - **Author:** Prof Ash (ash@keyexchange.com) · **Repository:** https://github.com/keyexchange/octopai
+> - **Author:** Prof Ash (ash@keyexchange.org) · **Repository:** https://github.com/keyexchange/octopai
 
 ---
 
@@ -136,11 +136,11 @@ Works with either Docker or Podman:
 
 ```bash
 # Single-node image build and run
-docker build -f Containerfile -t octopai:1.0.0 .
+docker build -f Containerfile -t octopai:1.0.1 .
 docker run --rm -p 127.0.0.1:8080:8080 \
   -e OCTOPAI_MASTER_KEY="$(openssl rand -hex 32)" \
   -v octopai-data:/var/lib/octopai \
-  octopai:1.0.0
+  octopai:1.0.1
 
 # Or bring up the multi-node mesh with Compose
 docker compose -f compose.yaml up -d
@@ -169,7 +169,7 @@ For TLS 1.3 (`OCTOPAI_TLS_CERT` / `OCTOPAI_TLS_KEY`), systemd units, Kubernetes 
 
 ## ✅ Built-In vs. Optional Adapters
 
-OctopAI draws a clear line between what ships inside `octopai-node` `v1.0.0` and what runs as an external service or future roadmap item. It does **not** embed a Firecracker hypervisor, a full Substrate blockchain node, a Zenoh/Kafka broker daemon, or LLM weights.
+OctopAI draws a clear line between what ships inside `octopai-node` `v1.0.1` and what runs as an external service or future roadmap item. It does **not** embed a Firecracker hypervisor, a full Substrate blockchain node, a Zenoh/Kafka broker daemon, or LLM weights.
 
 | Capability | Category | Status | Notes |
 |---|---|---|---|
@@ -187,7 +187,7 @@ OctopAI draws a clear line between what ships inside `octopai-node` `v1.0.0` and
 | Native Firecracker microVM host & WASI 0.3 runner | External runtime / roadmap | `PLANNED` | Run `octopai-node` inside Firecracker on Linux hosts today; direct hypervisor orchestration is planned |
 | External Zenoh/NATS/Apache Iggy native broker transport | External broker / roadmap | `PLANNED` | Built-in mesh uses WAL-backed key expressions plus HTTPS peer registry and `/api/v1/status` probing (no task/event forwarding yet) |
 | External STT/TTS engines (Kyutai, Pulse, Lightning, Kokoro) | Optional external service | `PLANNED` | Voice WebSocket measures PCM audio and accepts transcripts; plug in external STT/TTS servers |
-| OAuth2/OIDC SSO, WebAuthn MFA, live HIBP check | Identity roadmap | `PLANNED` | `v1.0.0` uses Argon2id passwords, server-side sessions, and scoped Bearer API keys |
+| OAuth2/OIDC SSO, WebAuthn MFA, live HIBP check | Identity roadmap | `PLANNED` | `v1.0.1` uses Argon2id passwords, server-side sessions, and scoped Bearer API keys |
 
 ---
 
@@ -197,7 +197,7 @@ Every routed task and marketplace artifact has clean, auditable accounting:
 
 - **Exact integer math:** `1 KEX = 1,000,000` micro-KEX (`ukex`). Rust computes balances in `i128` and caps single amounts at `1,000,000,000,000,000` ukex (`1 billion KEX`, safely inside JavaScript's `MAX_SAFE_INTEGER`) alongside formatted `*_kex` strings. No floating-point rounding drift.
 - **Strict double-entry:** Every journal entry balances debits and credits (`sum(debits) == sum(credits)`), chained with BLAKE3 hashes and Ed25519 signatures.
-- **2-phase escrow:** Routing a task reserves `max_budget_ukex` into `acct:escrow`, settles to the winning arm on completion, and voids cleanly if execution or BFT quorum fails.
+- **2-phase escrow:** Routing a task reserves the selected arm's `base_cost_ukex` into `acct:escrow` (filtering out arms above `max_budget_ukex` when set), settles to the winning arm on completion, and voids cleanly if execution or BFT quorum fails.
 - **AP2 spending mandates:** Operators issue signed, time-bounded budgets (`max_total_ukex`, `max_per_tx_ukex`, `allowed_categories`, `ttl_seconds`) so autonomous agents cannot overspend.
 - **HTTP `402` (`x402`) marketplace:** Unpaid requests to `GET /api/v1/marketplace/products/{id}/access` return a real `402 Payment Required` with a `PAYMENT-REQUIRED` header. Purchasing settles atomically, pays a **5% royalty split** to parent provenance producers, and updates dynamic scarcity pricing.
 - **External anchoring:** `GET /api/v1/ledger/anchor` exports a Merkle checkpoint signed with both Ed25519 and ML-DSA-65 for future Substrate/Polkadot-SDK or external settlement layers.
@@ -252,7 +252,7 @@ Open the **standalone interactive HTML SPA** at `/docs/` on a running node (for 
 
 ```text
 octopai/
-├── VERSION                  # Canonical SemVer (1.0.0)
+├── VERSION                  # Canonical SemVer (1.0.1)
 ├── Cargo.toml               # 8-crate Rust workspace (#![forbid(unsafe_code)])
 ├── Containerfile            # Multi-stage container image
 ├── compose.yaml             # Multi-node mesh + optional adapter profiles
@@ -270,7 +270,7 @@ octopai/
 ├── assets/brand/            # Otti mascot, hero artwork, favicons, manifest, SVGs
 ├── docs/                    # Markdown guides, original Blueprint PDF, and site/ SPA
 ├── deploy/                  # octopai.service (systemd) & kubernetes.yaml
-└── tests/                   # Cross-stack integration, TLS, and browser E2E tests
+└── Makefile                 # Build, test, lint, container image, and brand-sync targets
 ```
 
 Historical early concept sketch from the initial repository: [img/design_v0.1.svg](img/design_v0.1.svg).
@@ -284,6 +284,6 @@ Historical early concept sketch from the initial repository: [img/design_v0.1.sv
 Contributions from Rust developers, distributed-systems engineers, security reviewers, and technical writers are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md).
 
 - **License:** [Apache License 2.0](LICENSE)
-- **Author:** Prof Ash (ash@keyexchange.com)
+- **Author:** Prof Ash (ash@keyexchange.org)
 - **Initiative:** [KeyExchange.org](https://keyexchange.org)
-- **Version:** `1.0.0` (2026-12-15)
+- **Version:** `1.0.1` (2026-12-17)

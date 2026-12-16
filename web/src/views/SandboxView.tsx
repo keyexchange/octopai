@@ -1,5 +1,5 @@
-// OctopAI v1.0.0 — Fuel-Metered WebAssembly Actor Sandbox View
-// Author: Prof Ash (ash@keyexchange.com) — Apache-2.0
+// OctopAI v1.0.1 — Fuel-Metered WebAssembly Actor Sandbox View
+// Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
 
 import { useCallback, useEffect, useState, type ChangeEvent, type DragEvent, type FormEvent } from 'react';
 import { Box, Play, ShieldAlert, Upload } from 'lucide-react';
@@ -21,6 +21,7 @@ import {
   isValidWasmHeader,
   MAX_WASM_BYTES,
   normalizeWasmExport,
+  pluralize,
   shortHash,
 } from '../lib/format';
 import { WASM_DEFAULT_ARGS } from '../lib/presets';
@@ -264,7 +265,7 @@ export function SandboxView({ userRole, onRefreshStatus, notify }: SandboxViewPr
                       </div>
                       <p className="mt-1 text-xs text-muted">{mod.description}</p>
                       <div className="mt-1.5 flex flex-wrap gap-2 text-[10.5px] font-mono text-muted">
-                        <span>{mod.exports.length} export{mod.exports.length === 1 ? '' : 's'}</span>
+                        <span>{pluralize(mod.exports.length, 'export')}</span>
                         {mod.size_bytes !== undefined ? <span>{formatBytes(mod.size_bytes)}</span> : null}
                         {digest ? <span>{shortHash(digest, 8, 4)}</span> : null}
                       </div>
@@ -436,6 +437,9 @@ export function SandboxView({ userRole, onRefreshStatus, notify }: SandboxViewPr
               <Play className="h-4 w-4" />
               {running ? 'Executing…' : 'Run in Sandbox'}
             </button>
+            {!canExec ? (
+              <p className="text-[11px] text-muted">Requires operator or admin role.</p>
+            ) : null}
 
             {lastRun ? (
               <div className="octo-panel p-4 space-y-3 text-xs">
