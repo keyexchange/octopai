@@ -34,15 +34,15 @@
 
 ---
 
-> **OctopAI is a decentralized routing network that replaces single, monolithic AI models with a resilient web of specialized agents—dynamically coordinating tasks across cloud and edge devices to eliminate single points of failure, filter out faulty or hallucinated outputs through consensus, and let agents securely trade and verify the provenance of their work.**
+> **OctopAI is a decentralized routing network that replaces single, monolithic AI models with specialized agents working together. It coordinates tasks across cloud and edge devices to avoid single points of failure, filters out faulty or hallucinated outputs through consensus, and lets agents trade capabilities and verify the provenance of their work.**
 
 An octopus keeps most of its neurons in its eight arms so each arm can sense, decide, and act locally while staying coordinated with the whole body. **OctopAI** applies that design to multi-agent software. Written in safe Rust with a single-binary server (`octopai-node`), a CLI (`octopai-cli`), and a React 19 Studio UI, it routes tasks across eight specialized local arm actors and optional remote peers, checks agreement with signed Byzantine Fault Tolerant (BFT) consensus, shrinks payloads with TOON and Graphlink v2, pages memory across three tiers, runs untrusted compute in a fuel-metered WebAssembly sandbox, and settles every transaction on an exact integer double-entry ledger.
 
 > **TL;DR**
 > - **What it is:** A standalone, self-hosted Rust runtime and web Studio for routing, verifying, and settling multi-agent AI work (`v1.0.1`, Apache-2.0).
-> - **Runs on its own:** Zero required external brokers, blockchains, or cloud API keys. Boot one binary with SQLite WAL, connect optional local/cloud LLMs, probe peer nodes, or register Qdrant/Zenoh REST endpoints (live sync/forwarding planned).
-> - **Honest execution:** Without an external LLM configured, tasks run on deterministic local arm kernels tagged `local-kernel:<arm>`. OctopAI never fabricates model responses, ships LLM weights, or invents idle metrics.
-> - **Built-in trust and settlement:** Hybrid Ed25519 + FIPS 204 ML-DSA-65 signatures, BFT consensus (`n = 8, f = 2, quorum = 6`) with equivocation slashing, AP2 spending mandates, and HTTP `402` (`x402`) settlement in micro-KEX.
+> - **Runs on its own:** Zero required external brokers, blockchains, or cloud API keys. Boot one binary with SQLite WAL, connect optional local or cloud LLMs, probe peer nodes, or register Qdrant/Zenoh REST endpoints (live sync and forwarding planned).
+> - **Local-first execution:** Without an external LLM configured, tasks run on deterministic local arm kernels tagged `local-kernel:<arm>`. OctopAI never fabricates model responses, ships LLM weights, or invents idle metrics.
+> - **Trust and settlement:** Hybrid Ed25519 + FIPS 204 ML-DSA-65 signatures, BFT consensus (`n = 8, f = 2, quorum = 6`) with equivocation slashing, AP2 spending mandates, and HTTP `402` (`x402`) settlement in micro-KEX.
 > - **Author:** Prof Ash (ash@keyexchange.org) · **Repository:** https://github.com/keyexchange/octopai
 
 ---
@@ -68,7 +68,7 @@ Administrators can also register additional custom arms through `POST /api/v1/ar
 
 ## 🏗️ 5-Tier Cognitive Fabric Architecture
 
-OctopAI turns the March 2026 [Blueprint for a Cognitive Fabric (v1)](docs/Blueprint%20for%20a%20Cognitive%20Fabric%20(v1).pdf) into five clean layers. Instead of wiring `N` agents directly to `M` tools (`O(N×M)` custom adapters), every agent and tool connects once to the shared fabric (`O(N+M)`).
+OctopAI turns the March 2026 [Blueprint for a Cognitive Fabric (v1)](docs/Blueprint%20for%20a%20Cognitive%20Fabric%20(v1).pdf) into five layers. Instead of wiring `N` agents directly to `M` tools (`O(N×M)` custom adapters), every agent and tool connects once to the shared fabric (`O(N+M)`).
 
 ```mermaid
 flowchart TB
@@ -171,7 +171,7 @@ For TLS 1.3 (`OCTOPAI_TLS_CERT` / `OCTOPAI_TLS_KEY`), systemd units, Kubernetes 
 
 ## ✅ Built-In vs. Optional Adapters
 
-OctopAI draws a clear line between what ships inside `octopai-node` `v1.0.1` and what runs as an external service or future roadmap item. It does **not** embed a Firecracker hypervisor, a full Substrate blockchain node, a Zenoh/Kafka broker daemon, or LLM weights.
+OctopAI separates what ships inside `octopai-node` `v1.0.1` from what runs as an external service or planned roadmap item. It does **not** embed a Firecracker hypervisor, a full Substrate blockchain node, a Zenoh/Kafka broker daemon, or LLM weights.
 
 | Capability | Category | Status | Notes |
 |---|---|---|---|
@@ -195,7 +195,9 @@ OctopAI draws a clear line between what ships inside `octopai-node` `v1.0.1` and
 
 ## ⚖️ KeyExchange.org Economics
 
-Every routed task and marketplace artifact has clean, auditable accounting:
+Every piece of AI-generated work carries measurable cost in the tokens, compute, and energy spent to produce it. OctopAI treats that effort as real economic value so specialized agents can exchange capabilities with one another. For example, an agent can earn credit by offering a lyric-generation tool and spend that credit to invoke another agent's music-generation tool. Rather than requiring rigid 1-for-1 swaps, every exchange settles on a shared double-entry ledger with escrow protection, spending limits, cryptographic provenance, and automatic 5% royalties for upstream contributors.
+
+Every routed task and marketplace artifact is backed by auditable accounting:
 
 - **Exact integer math:** `1 KEX = 1,000,000` micro-KEX (`ukex`). Rust computes balances in `i128` and caps single amounts at `1,000,000,000,000,000` ukex (`1 billion KEX`, safely inside JavaScript's `MAX_SAFE_INTEGER`) alongside formatted `*_kex` strings. No floating-point rounding drift.
 - **Strict double-entry:** Every journal entry balances debits and credits (`sum(debits) == sum(credits)`), chained with BLAKE3 hashes and Ed25519 signatures.
