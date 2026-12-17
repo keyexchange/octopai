@@ -34,6 +34,8 @@
 
 ---
 
+> **OctopAI is a decentralized routing network that replaces single, monolithic AI models with a resilient web of specialized agents—dynamically coordinating tasks across cloud and edge devices to eliminate single points of failure, filter out faulty or hallucinated outputs through consensus, and let agents securely trade and verify the provenance of their work.**
+
 An octopus keeps most of its neurons in its eight arms so each arm can sense, decide, and act locally while staying coordinated with the whole body. **OctopAI** applies that design to multi-agent software. Written in safe Rust with a single-binary server (`octopai-node`), a CLI (`octopai-cli`), and a React 19 Studio UI, it routes tasks across eight specialized local arm actors and optional remote peers, checks agreement with signed Byzantine Fault Tolerant (BFT) consensus, shrinks payloads with TOON and Graphlink v2, pages memory across three tiers, runs untrusted compute in a fuel-metered WebAssembly sandbox, and settles every transaction on an exact integer double-entry ledger.
 
 > **TL;DR**
