@@ -1,19 +1,29 @@
-# 📋 Changelog
+# Changelog
 
-**Author:** Prof Ash (ash@keyexchange.org) · **Version:** `1.0.1` · **License:** [Apache-2.0](LICENSE)
+**Author:** Prof Ash (ash@keyexchange.org) · **Version:** `1.1.0` · **License:** [Apache-2.0](LICENSE)
 
 All notable changes to **OctopAI** are recorded in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html).
 
 > **TL;DR**
+> - **`1.1.0` (2026-12-22)** introduces detached task execution with crash recovery, atomic mandate reservations, fenced reference grounding, dated real-USD cost tracking, versioned append-only arm briefs, optional parallel multi-arm answer review, broad security and IV&V hardening, updated dependencies (`vite` `7.3.8`, `vitest`, `react` `19.1.10`, `lz4_flex` `0.11.7`), and Podman-first documentation and manifests.
 > - **`1.0.1` (2026-12-17)** is a security, correctness, UI accessibility, documentation, and deployment hardening patch release across the 8-crate Rust workspace (source edits in 6 crates; `octopai-memory` and `octopai-sandbox` version-bumped in lockstep), the React 19 Studio UI, the Docs SPA, and container/systemd/Kubernetes manifests.
-> - **`1.0.0` (2026-12-15)** is the first complete, standalone release of OctopAI, turning the March 2026 [Blueprint for a Cognitive Fabric (v1)](docs/Blueprint%20for%20a%20Cognitive%20Fabric%20(v1).pdf) into an 8-crate safe-Rust workspace, `octopai-node`, `octopai-cli`, React 19 Studio UI, and offline-capable interactive documentation SPA.
+> - **`1.0.0` (2026-12-15)** is the first complete, standalone release of OctopAI, turning the March 2026 [Blueprint for a Cognitive Fabric (v1)](docs/Blueprint%20for%20a%20Cognitive%20Fabric%20%28v1%29.pdf) into an 8-crate safe-Rust workspace, `octopai-node`, `octopai-cli`, React 19 Studio UI, and offline-capable interactive documentation SPA.
 > - Optional external runtimes (Firecracker host orchestration, native Zenoh/NATS/Iggy transports, live Substrate parachain submission, external STT/TTS, OAuth2/OIDC, WebAuthn MFA) remain clearly scoped as `PLANNED` on the post-`1.0.0` roadmap.
 
 ---
 
-## [Unreleased]
+## [1.1.0] - 2026-12-22
 
-Improvements adopted from a review comparing OctopAI with the *virtual-company* experiment (real-cost tracking and independent checking of work).
+Improvements adopted from a review comparing OctopAI with the *virtual-company* experiment (real-cost tracking and independent checking of work), paired with security, IV&V, frontend, container, and documentation hardening.
+
+### Security & IV&V Hardening
+
+- **Codec & cryptography:** Added TOON decoder OOM and recursion-depth guards, enforced `CapabilityGrant` root trust and delegation checks, updated Merkle trees to RFC 6962 odd-node promotion, and upgraded `lz4_flex` to `0.11.7` (CVE-2026-32829).
+- **Consensus & tenancy:** Made BFT nested-transaction slashing atomic, fixed BFT quorum downgrade handling, and tightened multi-tenant isolation checks.
+- **Network & TLS:** Added bounded upstream reads alongside SSRF validation, added a TLS handshake timeout, guarded `X-Forwarded-For` behind `OCTOPAI_TRUSTED_PROXIES`, and made cookie-authenticated `voice_ws` upgrades fail closed when `Origin` is missing.
+- **Frontend & dependencies:** Upgraded `vite` to `7.3.8` (CVE-2026-140097), upgraded `vitest` and `@vitest/coverage-v8` to `3.2.7`, upgraded `react` and `react-dom` to `19.1.10`, improved WCAG 2.2 AA contrast and keyboard accessibility, fixed the SSE envelope parser, and fixed Anthropic and Gemini URL presets (removing duplicate `/v1` and `/v1beta` segments).
+- **Containers & docs:** Added synchronized `.containerignore` and `.dockerignore`, pinned explicit base image tags and added `curl`-based `HEALTHCHECK` in `Containerfile`, switched documentation and Compose workflows to Podman-first (Docker as backup) with official tool download links, replaced `npm ci` references with `npm install --no-audit --no-fund` (with `web/package-lock.json` gitignored), and tightened systemd and Kubernetes manifests.
+- **Upgrade note (`1.0.x` -> `1.1.0`):** Cryptographic domain/digest hardening (`octopai.bft.valset.v2`, `octopai.cap.sign.v2` with `trusted_root_dids`, `workspace_id` in mandate signatures, and RFC 6962 odd-node Merkle promotion) means pre-`1.1.0` persisted BFT blocks, mandates, and odd-leaf Merkle proofs do not verify under `1.1.0`; start from a fresh SQLite database when upgrading from `1.0.x`.
 
 ### Bug Fixes
 
@@ -50,7 +60,7 @@ Improvements adopted from a review comparing OctopAI with the *virtual-company* 
 
 ### Documentation
 
-- README, Architecture, Economics, and API Reference now say that consensus protects the integrity of the record, not the quality of the answer, and that all eight arms run in one process. They also document the review step, the real-cost model, mandate reservation, and recovery.
+- README, Architecture, Economics, and API Reference now say that consensus protects the integrity of the record, not the quality of the answer, and that all eight arms run in one process. They also document the review step, the real-cost model, mandate reservation, and recovery, rename "tamper-evident audit log" wording to plain "audit log" in current docs, and clarify `rustls` TLS 1.3 / 1.2 support.
 
 ---
 

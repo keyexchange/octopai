@@ -1,4 +1,4 @@
-/* OctopAI v1.0.1 — Interactive Documentation SPA Stylesheet
+/* OctopAI v1.1.0 — Interactive Documentation SPA Stylesheet
  * Themes: Pelagic Twilight (dark) & Alabaster Reef (light)
  * Author: Prof Ash (ash@keyexchange.org) | License: Apache-2.0
  * Zero external requests; strict CSP compatible (no inline styles required).
@@ -16,7 +16,8 @@
   --line-strong: rgba(148, 184, 218, 0.28);
   --ink: #eef4fa;
   --ink-muted: #9eb3cb;
-  --ink-faint: #6f88a4;
+  --ink-faint: #8aa2bc;
+  --btn-primary-ink: #07101e;
   --coral: #f06449;
   --coral-hover: #ff7a61;
   --coral-soft: rgba(240, 100, 73, 0.15);
@@ -51,21 +52,22 @@
   --line-strong: rgba(12, 26, 42, 0.24);
   --ink: #0c1a2a;
   --ink-muted: #465a71;
-  --ink-faint: #6c7f94;
-  --coral: #d94e34;
-  --coral-hover: #c03f27;
-  --coral-soft: rgba(217, 78, 52, 0.11);
-  --cyan: #0891b2;
-  --cyan-soft: rgba(8, 145, 178, 0.11);
-  --emerald: #059669;
-  --emerald-soft: rgba(5, 150, 105, 0.12);
-  --amber: #b45309;
-  --amber-soft: rgba(180, 83, 9, 0.12);
+  --ink-faint: #4b5e73;
+  --btn-primary-ink: #ffffff;
+  --coral: #b8361e;
+  --coral-hover: #9a2b17;
+  --coral-soft: rgba(184, 54, 30, 0.11);
+  --cyan: #0e7490;
+  --cyan-soft: rgba(14, 116, 144, 0.11);
+  --emerald: #047857;
+  --emerald-soft: rgba(4, 120, 87, 0.12);
+  --amber: #92400e;
+  --amber-soft: rgba(146, 64, 14, 0.12);
   --indigo: #4f46e5;
   --indigo-soft: rgba(79, 70, 229, 0.11);
   --violet: #7e22ce;
-  --rose: #e11d48;
-  --rose-soft: rgba(225, 29, 72, 0.12);
+  --rose: #be123c;
+  --rose-soft: rgba(190, 18, 60, 0.12);
   --code-bg: #101c2d;
   --code-ink: #e6f0fa;
   --grid-line: rgba(12, 26, 42, 0.045);
@@ -79,6 +81,10 @@
 *::before,
 *::after {
   box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
 }
 
 html {
@@ -133,7 +139,7 @@ a:hover {
   left: 1rem;
   z-index: 200;
   background: var(--coral);
-  color: #fff;
+  color: var(--btn-primary-ink);
   padding: 0.5rem 0.9rem;
   border-radius: 8px;
   font-weight: 600;
@@ -322,7 +328,7 @@ a:hover {
 .btn-primary {
   background: var(--coral);
   border-color: var(--coral);
-  color: #ffffff;
+  color: var(--btn-primary-ink);
 }
 
 .btn-primary:hover {
@@ -745,7 +751,7 @@ a:hover {
 .seg-btn.is-active {
   background: var(--coral);
   border-color: var(--coral);
-  color: #ffffff;
+  color: var(--btn-primary-ink);
 }
 
 /* Code blocks */
@@ -826,6 +832,12 @@ td code,
   border-color: var(--amber);
 }
 
+.sec-heading {
+  margin: 0;
+  font-size: inherit;
+  font-weight: inherit;
+}
+
 .sec-trigger {
   width: 100%;
   appearance: none;
@@ -861,7 +873,8 @@ td code,
   font-family: "JetBrains Mono", ui-monospace, monospace;
 }
 
-.sec-trigger h2 {
+.sec-trigger .sec-title {
+  display: block;
   margin: 0;
   font-size: 1.35rem;
   letter-spacing: -0.02em;
@@ -892,7 +905,7 @@ td code,
   transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), color 150ms ease;
 }
 
-.is-open > .sec-trigger .chev,
+.is-open > .sec-heading > .sec-trigger .chev,
 .is-open > .sub-trigger .chev {
   transform: rotate(180deg);
   color: var(--coral);
@@ -904,8 +917,20 @@ td code,
   transition: grid-template-rows 260ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+.acc-body > * {
+  visibility: hidden;
+}
+
 .is-open > .acc-body {
   grid-template-rows: 1fr;
+}
+
+.is-open > .acc-body > * {
+  visibility: visible;
+}
+
+.doc-section:not(.is-open) .acc-body > * {
+  visibility: hidden;
 }
 
 .acc-inner {
@@ -1576,7 +1601,13 @@ select,
   .hero {
     padding: 1.25rem;
   }
-  .sec-trigger {
+  .sec-heading {
+  margin: 0;
+  font-size: inherit;
+  font-weight: inherit;
+}
+
+.sec-trigger {
     padding: 1rem;
   }
   .sec-pad {
@@ -1604,6 +1635,7 @@ select,
   *::before,
   *::after {
     animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;
   }
 }
@@ -1635,6 +1667,9 @@ select,
   }
   .acc-body {
     grid-template-rows: 1fr !important;
+  }
+  .doc-section .acc-body > * {
+    visibility: visible !important;
   }
   .doc-section.is-hidden {
     display: block !important;

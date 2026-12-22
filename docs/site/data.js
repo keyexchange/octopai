@@ -1,6 +1,6 @@
-/* OctopAI v1.0.1 — Interactive Documentation Reference Data
+/* OctopAI v1.1.0 — Interactive Documentation Reference Data
  * Author: Prof Ash (ash@keyexchange.org) | License: Apache-2.0
- * All entries mirror the v1.0.1 API contract, Rust workspace, and Blueprint v1.
+ * All entries mirror the v1.1.0 API contract, Rust workspace, and Blueprint v1.
  * No synthetic runtime telemetry or hardcoded benchmark measurements live here.
  */
 (() => {
@@ -145,7 +145,7 @@
       short: "Studio · CLI · SSE · 16 kHz PCM WS",
       color: "#F06449",
       blueprint: "Web/CLI/API, Pulse STT, Lightning TTS",
-      current: "React 19 + Vite + Tailwind v4 Studio, Axum 0.8 + rustls TLS 1.3, SSE, 16 kHz PCM WebSocket budgeter, octopai-cli, offline Docs SPA",
+      current: "React 19 + Vite + Tailwind v4 Studio, Axum 0.8 + rustls TLS 1.3 / 1.2, SSE, 16 kHz PCM WebSocket budgeter, octopai-cli, offline Docs SPA",
       crates: ["octopai-node", "web/", "docs/site/"],
       state: "IMPLEMENTED",
       note: "300 ms voice loop (150 ms STT + 50 ms reason + 100 ms TTS) is the Blueprint design budget. External STT/TTS engines and WebRTC are PLANNED for v1.1.x."
@@ -160,7 +160,7 @@
       current: "O(N+M) 5-strategy router, per-arm circuit breakers, 3-tier OS-paged memory (256-d + 1-bit prefilter + lexical + TOON/LZ4 archival), optional LLM adapters + Qdrant registration",
       crates: ["octopai-fabric", "octopai-memory"],
       state: "IMPLEMENTED",
-      note: "Runs standalone on CPU with deterministic local-kernel:<arm> handlers. Attach Ollama, llama.cpp, BitNet.cpp, mistral.rs, vLLM, OpenAI, Anthropic, or Gemini anytime; Qdrant is registration-only in v1.0.1 (live sync planned)."
+      note: "Runs standalone on CPU with deterministic local-kernel:<arm> handlers. Attach Ollama, llama.cpp, BitNet.cpp, mistral.rs, vLLM, LM Studio, OpenAI, Anthropic, or Gemini anytime; Qdrant is registration-only in v1.1.0 (live sync planned)."
     },
     {
       num: 3,
@@ -201,23 +201,30 @@
   ];
 
   const QUICKSTART = {
-    cargo: `# Clone, build the Studio UI, and compile the safe-Rust workspace (Rust 1.82+, Node 20+)
+    cargo: `# Clone, build the Studio UI, and compile the safe-Rust workspace (Rust 1.82+, Node.js 20.19+ or 22.12+)
 git clone https://github.com/keyexchange/octopai.git
 cd octopai
-npm --prefix web ci && npm --prefix web run build
+# web/package.json pins exact versions (npm ci works if you generate a public lockfile)
+npm --prefix web install --no-audit --no-fund && npm --prefix web run build
 cargo build --release --workspace
 
 # Boot a local node on loopback (127.0.0.1:8080)
 ./target/release/octopai-node --config config/local_mesh.toml`,
-    container: `# Build and run with Docker (or replace docker with podman)
-docker build -f Containerfile -t octopai:1.0.1 .
-docker run --rm -p 127.0.0.1:8080:8080 \\
-  -e OCTOPAI_MASTER_KEY="$(openssl rand -hex 32)" \\
-  -v octopai-data:/var/lib/octopai \\
-  octopai:1.0.1
+    container: `# Primary: build and run with Podman (--format docker keeps HEALTHCHECK metadata)
+podman build --format docker -f Containerfile -t octopai:1.1.0 .
 
-# Or launch the multi-node mesh
-docker compose -f compose.yaml up -d`,
+# Local HTTP quickstart on loopback (Containerfile defaults to OCTOPAI_ENV=production,
+# which enforces Secure cookies; pass development + public URL for plain HTTP)
+podman run --rm -p 127.0.0.1:8080:8080 \\
+  -e OCTOPAI_ENV=development \\
+  -e OCTOPAI_PUBLIC_URL=http://127.0.0.1:8080 \\
+  -v octopai-data:/var/lib/octopai \\
+  octopai:1.1.0
+
+# Or launch the multi-node mesh with Podman Compose
+podman compose -f compose.yaml up -d
+
+# Backup / fallback: replace podman with docker (omit --format docker on docker build)`,
     cli: `# Probe health, readiness, live status, and the A2A 1.0 Agent Card
 curl -sf http://127.0.0.1:8080/healthz
 curl -sf http://127.0.0.1:8080/readyz
@@ -231,47 +238,61 @@ curl -sf http://127.0.0.1:8080/.well-known/agent-card.json
 
   const INSTALL_TABS = {
     source: {
-      title: "Build from Source (Rust 1.82+ & Node.js 20+)",
-      note: "Node.js is only needed at build time to compile web/dist/. At runtime, octopai-node is a single stripped binary serving the API, Studio, brand assets, and /docs/.",
+      title: "Build from Source (Rust 1.82+ & Node.js 20.19+ or 22.12+)",
+      note: "Node.js is only needed at build time to compile web/dist/. web/package-lock.json is intentionally gitignored; web/package.json pins exact versions (npm ci can be used if generating a public lockfile). At runtime, octopai-node is a single stripped binary serving the API, Studio, brand assets, and /docs/.",
       code: `git clone https://github.com/keyexchange/octopai.git
 cd octopai
-npm --prefix web ci && npm --prefix web run build
+npm --prefix web install --no-audit --no-fund && npm --prefix web run build
 cargo build --release --workspace
 
-# Copy bundle to /opt/octopai for production
-mkdir -p /opt/octopai/bin /opt/octopai/config /var/lib/octopai
-cp target/release/octopai-node target/release/octopai-cli /opt/octopai/bin/
-cp -r web/dist /opt/octopai/web
-cp -r docs/site /opt/octopai/docs
-cp -r assets/brand /opt/octopai/brand
-cp config/production.toml /opt/octopai/config/production.toml`
+# Copy binaries to /usr/local/bin, config to /etc/octopai, static assets to /opt/octopai
+sudo mkdir -p /usr/local/bin /etc/octopai /opt/octopai/web /opt/octopai/docs /opt/octopai/brand /var/lib/octopai
+sudo cp target/release/octopai-node target/release/octopai-cli /usr/local/bin/
+sudo cp -a web/dist/. /opt/octopai/web/
+sudo cp -a docs/site/. /opt/octopai/docs/
+sudo cp -a assets/brand/. /opt/octopai/brand/
+sudo cp config/production.toml /etc/octopai/production.toml`
     },
     container: {
-      title: "Docker or Rootless Podman",
-      note: "Containerfile defaults OCTOPAI_ENV=production and its HEALTHCHECK adapts to OCTOPAI_BIND and OCTOPAI_TLS_CERT. Bind to 127.0.0.1 for local evaluation, or place behind TLS 1.3 with a persistent volume for SQLite WAL.",
-      code: `export OCTOPAI_MASTER_KEY="$(openssl rand -hex 32)"
-docker build -f Containerfile -t octopai:1.0.1 .
-docker run -d --name octopai-alpha \\
-  -p 127.0.0.1:8080:8080 \\
-  -e OCTOPAI_MASTER_KEY \\
-  -v octopai-alpha-data:/var/lib/octopai \\
-  octopai:1.0.1
+      title: "Podman (Primary) or Docker (Backup)",
+      note: "Containerfile defaults OCTOPAI_ENV=production (which unconditionally enforces Secure __Host- cookies and HSTS) and OCTOPAI_ALLOW_PUBLIC_REGISTRATION=false. Its curl HEALTHCHECK adapts to OCTOPAI_BIND and OCTOPAI_TLS_CERT. Append :Z to host bind mounts on SELinux hosts.",
+      code: `# Primary: Podman (--format docker keeps HEALTHCHECK metadata)
+podman build --format docker -f Containerfile -t octopai:1.1.0 .
 
-# Rootless Podman equivalent
-podman run -d --name octopai-alpha -p 127.0.0.1:8080:8080 \\
-  -e OCTOPAI_MASTER_KEY -v octopai-alpha-data:/var/lib/octopai octopai:1.0.1`
+# Local HTTP quickstart on loopback
+podman run -d --name octopai-alpha \\
+  -p 127.0.0.1:8080:8080 \\
+  -e OCTOPAI_ENV=development \\
+  -e OCTOPAI_PUBLIC_URL=http://127.0.0.1:8080 \\
+  -v octopai-alpha-data:/var/lib/octopai \\
+  octopai:1.1.0
+
+# Production run (requires OCTOPAI_MASTER_KEY + TLS or a TLS-terminating proxy)
+export OCTOPAI_MASTER_KEY="$(openssl rand -hex 32)"
+podman run -d --name octopai-prod -p 127.0.0.1:8443:8443 \\
+  -e OCTOPAI_BIND=0.0.0.0:8443 -e OCTOPAI_MASTER_KEY \\
+  -e OCTOPAI_PUBLIC_URL=https://octopai.example.com \\
+  -e OCTOPAI_ALLOWED_ORIGINS=https://octopai.example.com \\
+  -e OCTOPAI_TLS_CERT=/etc/octopai/tls/tls.crt -e OCTOPAI_TLS_KEY=/etc/octopai/tls/tls.key \\
+  -v /etc/octopai/tls:/etc/octopai/tls:ro,Z -v octopai-prod-data:/var/lib/octopai \\
+  octopai:1.1.0
+
+# Docker backup / fallback: swap podman for docker (omit --format docker and ,Z)`
     },
     compose: {
-      title: "Multi-Node Compose Mesh",
-      note: "Runs independent octopai-node instances with distinct node IDs, DIDs, and SQLite volumes, plus an optional adapters profile with pinned qdrant:v1.13.4 and ollama:0.6.2.",
-      code: `docker compose -f compose.yaml up -d
-docker compose -f compose.yaml ps
-docker compose -f compose.yaml config --profiles
-docker compose -f compose.yaml logs -f`
+      title: "Multi-Node Compose Mesh (Podman Primary, Docker Backup)",
+      note: "Runs independent octopai-node instances with distinct node IDs, DIDs, and SQLite volumes, plus an optional adapters profile with pinned qdrant:v1.13.4 and ollama:0.6.2 (restart: unless-stopped).",
+      code: `# Primary: Podman Compose
+podman compose -f compose.yaml up -d
+podman compose -f compose.yaml ps
+podman compose -f compose.yaml --profile adapters up -d
+podman compose -f compose.yaml logs -f
+
+# Backup / fallback: replace podman compose with docker compose`
     },
     tls: {
-      title: "TLS 1.3 via rustls (Local CA Example)",
-      note: "Enabling TLS 1.3 upgrades cookies to __Host-octopai_session and __Host-octopai_csrf with the Secure flag. Startup fails closed if only one of cert_path or key_path is set. Never commit generated keys.",
+      title: "TLS 1.3 / 1.2 via rustls (Local CA Example)",
+      note: "Enabling TLS 1.3 / 1.2 upgrades cookies to __Host-octopai_session and __Host-octopai_csrf with the Secure flag; OCTOPAI_ENV=production also forces Secure __Host- cookies and HSTS unconditionally. Startup fails closed if only one of cert_path or key_path is set. Never commit generated keys.",
       code: `mkdir -p /tmp/octopai-tls && chmod 700 /tmp/octopai-tls
 openssl req -x509 -newkey ed25519 -days 30 -nodes \\
   -keyout /tmp/octopai-tls/ca.key -out /tmp/octopai-tls/ca.crt -subj "/CN=OctopAI Local CA"
@@ -282,13 +303,16 @@ openssl x509 -req -in /tmp/octopai-tls/tls.csr -CA /tmp/octopai-tls/ca.crt \\
   -extfile <(printf "subjectAltName=IP:127.0.0.1,DNS:localhost\\n")
 
 OCTOPAI_ENV=production OCTOPAI_BIND=127.0.0.1:8443 \\
+OCTOPAI_DATA_DIR=./data OCTOPAI_WEB_DIR=./web/dist \\
+OCTOPAI_DOCS_DIR=./docs/site OCTOPAI_BRAND_DIR=./assets/brand \\
+OCTOPAI_PUBLIC_URL=https://127.0.0.1:8443 OCTOPAI_ALLOWED_ORIGINS=https://127.0.0.1:8443 \\
 OCTOPAI_TLS_CERT=/tmp/octopai-tls/tls.crt OCTOPAI_TLS_KEY=/tmp/octopai-tls/tls.key \\
 OCTOPAI_MASTER_KEY="$(openssl rand -hex 32)" \\
 ./target/release/octopai-node --config config/production.toml`
     },
     systemd: {
       title: "Linux systemd Unit",
-      note: "Store OCTOPAI_MASTER_KEY in /etc/octopai/octopai.env (mode 0600) and run as an unprivileged octopai user with ProtectSystem=strict (see deploy/octopai.service).",
+      note: "Run chown -R octopai:octopai /var/lib/octopai, keep OCTOPAI_MASTER_KEY in /etc/octopai/octopai.env (0640 root:octopai), and ensure TLS keys are readable only by octopai (0640 root:octopai or 0600 octopai:octopai). Matches deploy/octopai.service.",
       code: `[Unit]
 Description=OctopAI Distributed Cognitive Fabric Node
 After=network-online.target
@@ -302,18 +326,37 @@ EnvironmentFile=-/etc/octopai/octopai.env
 ExecStart=/usr/local/bin/octopai-node --config /etc/octopai/production.toml
 Restart=on-failure
 RestartSec=3
+TimeoutStopSec=65
+LimitNOFILE=65536
 WorkingDirectory=/var/lib/octopai
+
+# Hardening
 NoNewPrivileges=yes
 PrivateTmp=yes
 PrivateDevices=yes
+PrivateIPC=yes
 ProtectSystem=strict
 ProtectHome=yes
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectClock=yes
+ProtectHostname=yes
 ProtectControlGroups=yes
+ProtectProc=invisible
+ProcSubset=pid
+ReadOnlyPaths=/etc/octopai /opt/octopai
 ReadWritePaths=/var/lib/octopai
+CapabilityBoundingSet=
+AmbientCapabilities=
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
 RestrictRealtime=yes
 RestrictSUIDSGID=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
 UMask=0077
 
 [Install]
@@ -321,14 +364,13 @@ WantedBy=multi-user.target`
     },
     k8s: {
       title: "Kubernetes StatefulSet & Backup",
-      note: "Use a StatefulSet with one ReadWriteOnce PVC per node. Never share a single SQLite WAL file across pods or mount it on NFS.",
-      code: `# Probes & hardening checklist for your StatefulSet (see deploy/):
-#   livenessProbe:  GET /healthz
-#   readinessProbe: GET /readyz
-#   metrics:        GET /metrics (internal ServiceMonitor)
-#   automountServiceAccountToken: false, resources (250m/256Mi req, 2/1Gi limit)
-#   securityContext: runAsNonRoot: true, readOnlyRootFilesystem: true, drop: ["ALL"]
-#   secrets:        OCTOPAI_MASTER_KEY + kubernetes.io/tls at /etc/octopai/tls
+      note: "Use a StatefulSet with one ReadWriteOnce PVC per node. deploy/kubernetes.yaml includes a headless Service, ClusterIP octopai-api Service, starter NetworkPolicy, terminationGracePeriodSeconds: 65, startupProbe, and defaultMode: 0400 TLS Secret mount. Never share SQLite WAL across pods or NFS.",
+      code: `kubectl create secret generic octopai-secrets \\
+  --from-literal=master-key="$(openssl rand -hex 32)"
+kubectl create secret tls octopai-tls \\
+  --cert=/path/to/tls.crt --key=/path/to/tls.key
+kubectl apply -f deploy/kubernetes.yaml
+kubectl rollout status statefulset/octopai
 
 # Safe online SQLite WAL backup (never copy .db alone while running)
 sqlite3 /var/lib/octopai/octopai.db ".backup '/var/backups/octopai-snap.db'"`
@@ -337,20 +379,20 @@ sqlite3 /var/lib/octopai/octopai.db ".backup '/var/backups/octopai-snap.db'"`
 
   const STUDIO_VIEWS = [
     { num: "01", name: "Fabric", role: "viewer+ (admin adds arm)", desc: "Live 8-arm map, quorum indicator (n=8, f=2, q=6), circuit breakers, balances, and SSE event stream." },
-    { num: "02", name: "Router", role: "agent+", desc: "Dry-run score preview, 5 routing strategies, optional BFT & TOON payload compression, 2-phase escrow, 5-stage timings." },
+    { num: "02", name: "Router", role: "agent+", desc: "Dry-run score preview, 5 routing strategies, optional BFT, review & TOON payload compression, 2-phase escrow, 6-stage timings." },
     { num: "03", name: "Consensus", role: "operator+ (admin rehab)", desc: "Propose signed BFT rounds, run equivocate/silent/corrupt fault drills, inspect slashing proofs, verify genesis-to-head." },
     { num: "04", name: "Codecs", role: "operator+", desc: "Lossless TOON encode/decode, Graphlink v2 vector & context-delta workbench (f32/i8/bit1), real run history." },
     { num: "05", name: "Memory", role: "agent+ (operator deletes)", desc: "3-tier OS-paged store (Working, Semantic, Archival), hybrid cosine + 1-bit + lexical search, TOON+LZ4 paging." },
     { num: "06", name: "Sandbox", role: "operator+", desc: "Run 4 built-in Wasm kernels (including octo-spin-guard), tune fuel & page caps, upload custom .wasm up to 256 KiB." },
     { num: "07", name: "Exchange", role: "agent+ / operator+", desc: "Double-entry ledger, transfers, AP2 spending mandates, HTTP 402 (x402) marketplace, 5% royalties, Merkle anchor export." },
-    { num: "08", name: "Protocols & Voice", role: "operator+ (admin adds)", desc: "MCP 2026-07-28, A2A 1.0, key-expression pub/sub, peer probes, and 16 kHz PCM WebSocket 300 ms budgeter." },
+    { num: "08", name: "Protocols & Voice", role: "agent+ / operator+ (admin adds)", desc: "MCP 2026-07-28, A2A 1.0, key-expression pub/sub, peer probes, and 16 kHz PCM WebSocket 300 ms budgeter." },
     { num: "09", name: "Settings", role: "admin (own keys: viewer+)", desc: "AES-256-GCM sealed providers, scoped oct_ API keys, password rotation, workspace users, and audit log." }
   ];
 
   const TOON_PRESETS = {
     arms: JSON.stringify({
       fabric: "keyexchange-local",
-      version: "1.0.1",
+      version: "1.1.0",
       arms: [
         { id: "arm-coral", role: "reason", tier: "core", base_cost_ukex: 1200 },
         { id: "arm-nori", role: "memory", tier: "edge", base_cost_ukex: 600 },
@@ -483,24 +525,24 @@ sqlite3 /var/lib/octopai/octopai.db ".backup '/var/backups/octopai-snap.db'"`
       path: "crates/octopai-node",
       tier: "Tier 5",
       deps: ["axum 0.8", "tokio 1", "rustls 0.23", "rusqlite 0.32 (bundled)", "tower-http 0.6", "clap 4", "toml 0.8"],
-      summary: "Ships octopai-node (HTTP/TLS 1.3, SQLite WAL, auth/RBAC/CSRF/rate-limit/CSP, SSE, 16 kHz PCM WebSocket, static serving) and octopai-cli.",
+      summary: "Ships octopai-node (HTTP/TLS 1.3 / 1.2, SQLite WAL, auth/RBAC/CSRF/rate-limit/CSP, SSE, 16 kHz PCM WebSocket, static serving) and octopai-cli.",
       invariants: ["Method allow-list: GET, HEAD, POST, OPTIONS", "100% parameterized SQL", "Canonical path-boundary check; dotfiles blocked", "Fails closed in production without OCTOPAI_MASTER_KEY"]
     }
   ];
 
   const ENDPOINTS = [
-    { m: "GET", p: "/healthz", cat: "health", role: "public", desc: "Liveness probe returning node status, version, node_id, and uptime_ms.", req: "None", res: '{ "status": "ok", "version": "1.0.1", "node_id": "string", "uptime_ms": "integer" }', codes: "200", curl: "curl -sf http://127.0.0.1:8080/healthz" },
+    { m: "GET", p: "/healthz", cat: "health", role: "public", desc: "Liveness probe returning node status, version, node_id, and uptime_ms.", req: "None", res: '{ "status": "ok", "version": "1.1.0", "node_id": "string", "uptime_ms": "integer" }', codes: "200", curl: "curl -sf http://127.0.0.1:8080/healthz" },
     { m: "GET", p: "/readyz", cat: "health", role: "public", desc: "Readiness probe verifying SQLite, ledger balance, and BFT quorum readiness.", req: "None", res: '{ "ready": true, "db": "ok", "ledger_balanced": true, "bft_quorum_ready": true, "node_id": "string" }', codes: "200, 503", curl: "curl -sf http://127.0.0.1:8080/readyz" },
     { m: "GET", p: "/metrics", cat: "health", role: "public", desc: "Prometheus text exposition for tasks, BFT height, ledger entries, memory, Wasm runs, and uptime.", req: "None", res: "text/plain; version=0.0.4 (octopai_tasks_total, octopai_bft_height, ...)", codes: "200", curl: "curl -sf http://127.0.0.1:8080/metrics" },
     { m: "GET", p: "/.well-known/agent-card.json", cat: "protocols", role: "public", desc: "Public A2A 1.0 Agent Card describing node identity, skills, and endpoint.", req: "None", res: "A2A 1.0 AgentCard JSON", codes: "200", curl: "curl -sf http://127.0.0.1:8080/.well-known/agent-card.json" },
-    { m: "GET", p: "/api/v1/status", cat: "health", role: "public", desc: "Public non-sensitive node summary (latency percentiles are null when samples is zero).", req: "None", res: '{ "name": "OctopAI", "version": "1.0.1", "node_id": "...", "arms_total": 8, "bft_quorum_size": 6, "ledger_balanced": true, "latency_ms": { "p50": null, "budget_ms": 300, "samples": 0 } }', codes: "200", curl: "curl -sf http://127.0.0.1:8080/api/v1/status" },
+    { m: "GET", p: "/api/v1/status", cat: "health", role: "public", desc: "Public non-sensitive node summary (latency percentiles are null when finished task samples is zero).", req: "None", res: '{ "name": "OctopAI", "version": "1.1.0", "node_id": "...", "arms_total": 8, "bft_quorum_size": 6, "ledger_balanced": true, "latency_ms": { "p50": null, "budget_ms": 300, "samples": 0 } }', codes: "200", curl: "curl -sf http://127.0.0.1:8080/api/v1/status" },
 
     { m: "GET", p: "/api/v1/auth/csrf", cat: "auth", role: "public", desc: "Issues a CSRF token in JSON and sets the HttpOnly CSRF cookie.", req: "None", res: '{ "csrf_token": "<64-hex>" }', codes: "200", curl: "curl -sf -c /tmp/octo.jar http://127.0.0.1:8080/api/v1/auth/csrf" },
     { m: "GET", p: "/api/v1/auth/me", cat: "auth", role: "public", desc: "Returns current authentication state, setup_required flag, and user profile if signed in.", req: "Optional session cookie or Bearer key", res: '{ "authenticated": "bool", "setup_required": "bool", "user": "User|null" }', codes: "200", curl: "curl -sf -b /tmp/octo.jar http://127.0.0.1:8080/api/v1/auth/me" },
-    { m: "POST", p: "/api/v1/auth/setup", cat: "auth", role: "public", desc: "Creates the first admin user. Locked permanently (409) once any user exists. Requires X-CSRF-Token.", req: '{ "username": "string", "display_name": "string", "password": "string (12..256)" }', res: '{ "user": "User", "csrf_token": "string" }', codes: "200/201, 400, 403, 409", curl: 'curl -sf -b /tmp/octo.jar -c /tmp/octo.jar -X POST -H "X-CSRF-Token: $CSRF" -H "Content-Type: application/json" -d \'{"username":"ash","display_name":"Prof Ash","password":"<strong-12+-char-pass>"}\' http://127.0.0.1:8080/api/v1/auth/setup' },
+    { m: "POST", p: "/api/v1/auth/setup", cat: "auth", role: "public", desc: "Creates the first admin user and rotates both session and CSRF tokens. Locked permanently (409) once any user exists. Requires X-CSRF-Token.", req: '{ "username": "string", "display_name": "string", "password": "string (12..256)" }', res: '{ "user": "User", "csrf_token": "string" }', codes: "201, 400, 403, 409", curl: 'curl -sf -b /tmp/octo.jar -c /tmp/octo.jar -X POST -H "X-CSRF-Token: $CSRF" -H "Content-Type: application/json" -d \'{"username":"ash","display_name":"Prof Ash","password":"<strong-12+-char-pass>"}\' http://127.0.0.1:8080/api/v1/auth/setup' },
     { m: "POST", p: "/api/v1/auth/login", cat: "auth", role: "public", desc: "Authenticates with Argon2id and rotates both session and CSRF tokens.", req: '{ "username": "string", "password": "string" }', res: '{ "user": "User", "csrf_token": "string" }', codes: "200, 401, 403, 429", curl: 'curl -sf -b /tmp/octo.jar -c /tmp/octo.jar -X POST -H "X-CSRF-Token: $CSRF" -H "Content-Type: application/json" -d \'{"username":"ash","password":"<password>"}\' http://127.0.0.1:8080/api/v1/auth/login' },
-    { m: "POST", p: "/api/v1/auth/register", cat: "auth", role: "public", desc: "Self-registers an operator inside a new isolated ws_<id> workspace (when enabled in config).", req: '{ "username": "string", "display_name?": "string", "password": "string (12..256)" }', res: '{ "user": "User", "csrf_token": "string" }', codes: "201, 400, 403, 409", curl: 'curl -sf -b /tmp/octo.jar -X POST -H "X-CSRF-Token: $CSRF" -H "Content-Type: application/json" -d \'{"username":"alice","display_name":"Alice","password":"<strong-12+-char-pass>"}\' http://127.0.0.1:8080/api/v1/auth/register' },
-    { m: "POST", p: "/api/v1/auth/logout", cat: "auth", role: "viewer", desc: "Invalidates all active sessions for the current user and clears the session cookie.", req: "Session cookie + X-CSRF-Token", res: '{ "ok": true }', codes: "200, 401, 403", curl: 'curl -sf -b /tmp/octo.jar -X POST -H "X-CSRF-Token: $CSRF" http://127.0.0.1:8080/api/v1/auth/logout' },
+    { m: "POST", p: "/api/v1/auth/register", cat: "auth", role: "public", desc: "Self-registers an operator inside a new isolated ws_<id> workspace and rotates both session and CSRF tokens (when enabled in config).", req: '{ "username": "string", "display_name?": "string", "password": "string (12..256)" }', res: '{ "user": "User", "csrf_token": "string" }', codes: "201, 400, 403, 409", curl: 'curl -sf -b /tmp/octo.jar -X POST -H "X-CSRF-Token: $CSRF" -H "Content-Type: application/json" -d \'{"username":"alice","display_name":"Alice","password":"<strong-12+-char-pass>"}\' http://127.0.0.1:8080/api/v1/auth/register' },
+    { m: "POST", p: "/api/v1/auth/logout", cat: "auth", role: "viewer", desc: "Invalidates all active sessions for the current user and clears the session cookie.", req: "Session cookie + X-CSRF-Token, or Bearer API key", res: '{ "ok": true }', codes: "200, 401, 403", curl: 'curl -sf -b /tmp/octo.jar -X POST -H "X-CSRF-Token: $CSRF" http://127.0.0.1:8080/api/v1/auth/logout' },
     { m: "POST", p: "/api/v1/auth/password", cat: "auth", role: "viewer", desc: "Rotates password, invalidates all prior sessions, and issues a fresh session + CSRF token.", req: '{ "current_password": "string", "new_password": "string" }', res: '{ "user": "User", "csrf_token": "string" }', codes: "200, 400, 401, 403", curl: 'curl -sf -b /tmp/octo.jar -X POST -H "X-CSRF-Token: $CSRF" -H "Content-Type: application/json" -d \'{"current_password":"<old>","new_password":"<new-strong-pass>"}\' http://127.0.0.1:8080/api/v1/auth/password' },
     { m: "GET", p: "/api/v1/auth/api-keys", cat: "auth", role: "viewer", desc: "Lists caller's API keys (prefix and metadata only; never plaintext).", req: "None", res: '{ "keys": [{ "id", "label", "role", "prefix", "revoked", "created_at" }] }', codes: "200, 401", curl: 'curl -sf -H "Authorization: Bearer $OCTOPAI_API_KEY" http://127.0.0.1:8080/api/v1/auth/api-keys' },
     { m: "POST", p: "/api/v1/auth/api-keys", cat: "auth", role: "viewer", desc: "Mints a scoped oct_ Bearer API key (cannot exceed caller role). Shown once; stored BLAKE3-hashed.", req: '{ "label": "string", "role?": "viewer|agent|operator|admin" }', res: '{ "id", "label", "role", "prefix", "key": "oct_...", "created_at" }', codes: "201, 400, 403", curl: 'curl -sf -b /tmp/octo.jar -X POST -H "X-CSRF-Token: $CSRF" -H "Content-Type: application/json" -d \'{"label":"ci","role":"operator"}\' http://127.0.0.1:8080/api/v1/auth/api-keys' },
@@ -508,7 +550,7 @@ sqlite3 /var/lib/octopai/octopai.db ".backup '/var/backups/octopai-snap.db'"`
 
     { m: "GET", p: "/api/v1/arms", cat: "fabric", role: "viewer", desc: "Lists all arm actors, trust scores, wallets, circuit states, and live BFT quorum summary.", req: "None", res: '{ "arms": ["ArmSummary"], "quorum": { "n", "f", "required", "healthy", "quarantined", "can_finalize" } }', codes: "200, 401", curl: 'curl -sf -H "Authorization: Bearer $OCTOPAI_API_KEY" http://127.0.0.1:8080/api/v1/arms' },
     { m: "POST", p: "/api/v1/arms/{id}/fault", cat: "fabric", role: "operator", desc: "Sets real Byzantine fault mode for drills. Passing rehabilitate: true requires admin.", req: '{ "fault_mode": "none|equivocate|silent|corrupt", "rehabilitate": "bool?" }', res: '{ "arm": "ArmSummary" }', codes: "200, 400, 403, 404", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_API_KEY" -H "Content-Type: application/json" -d \'{"fault_mode":"silent"}\' http://127.0.0.1:8080/api/v1/arms/arm-vega/fault' },
-    { m: "POST", p: "/api/v1/arms", cat: "fabric", role: "admin", desc: "Registers a new custom arm actor with optional SSRF-checked endpoint_url and seeds a generated v1 brief.", req: '{ "name", "emoji", "role", "specialty", "accent", "tier", "capabilities", "base_cost_ukex", "endpoint_url?" }', res: '{ "arm": "ArmSummary" }', codes: "201, 400, 403", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_ADMIN_KEY" -H "Content-Type: application/json" -d \'{"name":"Kelp","emoji":"🪸","role":"bio","specialty":"Sensor Triage","accent":"#14B8A6","tier":"edge","capabilities":["classify"],"base_cost_ukex":450}\' http://127.0.0.1:8080/api/v1/arms' },
+    { m: "POST", p: "/api/v1/arms", cat: "fabric", role: "admin", desc: "Registers a new custom arm actor with optional SSRF-checked endpoint_url and seeds a generated v1 brief.", req: '{ "name", "emoji", "role", "specialty", "accent", "tier", "capabilities", "base_cost_ukex", "endpoint_url?" }', res: '{ "arm": "ArmSummary" }', codes: "201, 400, 403", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_ADMIN_KEY" -H "Content-Type: application/json" -d \'{"name":"Kelp","emoji":"K","role":"bio","specialty":"Sensor Triage","accent":"#14B8A6","tier":"edge","capabilities":["classify"],"base_cost_ukex":450}\' http://127.0.0.1:8080/api/v1/arms' },
     { m: "GET", p: "/api/v1/arms/{id}/brief", cat: "fabric", role: "viewer", desc: "Fetches an arm's current brief, full append-only version history, and default provider/model binding.", req: "Path: id", res: '{ "arm_id", "current": "ArmBrief|null", "history": ["ArmBrief"], "model": { "default_provider_id", "default_model" } }', codes: "200, 401, 404", curl: 'curl -sf -H "Authorization: Bearer $OCTOPAI_API_KEY" http://127.0.0.1:8080/api/v1/arms/arm-coral/brief' },
     { m: "POST", p: "/api/v1/arms/{id}/brief", cat: "fabric", role: "admin", desc: "Appends a new versioned, hash-anchored arm brief (purpose, refuse, good_result).", req: '{ "purpose": "string", "refuse": "string", "good_result": "string" }', res: '{ "brief": "ArmBrief" }', codes: "201, 400, 403, 404", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_ADMIN_KEY" -H "Content-Type: application/json" -d \'{"purpose":"Structured reasoning.","refuse":"Refuse to invent citations.","good_result":"Direct answer with assumptions."}\' http://127.0.0.1:8080/api/v1/arms/arm-coral/brief' },
     { m: "POST", p: "/api/v1/arms/{id}/model", cat: "fabric", role: "admin", desc: "Sets or clears an arm's default LLM provider and optional model override (validates inference kind and Gemini model IDs).", req: '{ "provider_id": "string|null", "model?": "string|null" }', res: '{ "arm_id": "string", "model": { "default_provider_id", "default_model" } }', codes: "200, 400, 403, 404", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_ADMIN_KEY" -H "Content-Type: application/json" -d \'{"provider_id":"prv_123456789abc","model":"qwen3.5-27b"}\' http://127.0.0.1:8080/api/v1/arms/arm-coral/model' },
@@ -556,11 +598,11 @@ sqlite3 /var/lib/octopai/octopai.db ".backup '/var/backups/octopai-snap.db'"`
     { m: "GET", p: "/api/v1/mesh/events", cat: "protocols", role: "viewer", desc: "Queries WAL-backed mesh events matching Zenoh-style key_expr (* and **).", req: "Query: limit=50, key_expr=octopai/**", res: '{ "events": ["MeshEvent"], "topics": [{ "key_expr", "count" }] }', codes: "200, 401", curl: 'curl -sf -H "Authorization: Bearer $OCTOPAI_API_KEY" "http://127.0.0.1:8080/api/v1/mesh/events?key_expr=octopai/**"' },
     { m: "POST", p: "/api/v1/mesh/publish", cat: "protocols", role: "operator", desc: "Publishes a JSON event to a key expression, persists to WAL, and broadcasts over SSE.", req: '{ "key_expr": "octopai/fabric/note", "payload": {} }', res: '{ "event": "MeshEvent" }', codes: "201, 400", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_API_KEY" -H "Content-Type: application/json" -d \'{"key_expr":"octopai/fabric/ping","payload":{"ok":true}}\' http://127.0.0.1:8080/api/v1/mesh/publish' },
     { m: "GET", p: "/api/v1/events", cat: "protocols", role: "viewer", desc: "Live Server-Sent Events stream (mesh, task, bft, ledger, heartbeat).", req: "None", res: "text/event-stream", codes: "200, 401", curl: 'curl -N -H "Authorization: Bearer $OCTOPAI_API_KEY" http://127.0.0.1:8080/api/v1/events' },
-    { m: "GET", p: "/api/v1/voice/ws", cat: "protocols", role: "viewer", desc: "WebSocket (cookie or Bearer key) for 16 kHz 16-bit mono PCM frames or JSON turn messages. Rejects cross-origin cookie upgrades with 403.", req: 'Binary PCM (32,000 B/s) or { "type": "turn", "transcript", "stt_ms?", "tts_ms?" }', res: "Streamed RMS energy, ZCR VAD, stage timings vs 300 ms budget", codes: "101, 401, 403", curl: "# Connect via authenticated browser WebSocket to ws://127.0.0.1:8080/api/v1/voice/ws" },
+    { m: "GET", p: "/api/v1/voice/ws", cat: "protocols", role: "viewer", desc: "WebSocket (cookie or Bearer key) for 16 kHz 16-bit mono PCM frames or JSON turn messages. Fails closed (403) on missing or cross-origin Origin headers for cookie auth.", req: 'Binary PCM (32,000 B/s) or { "type": "turn", "transcript", "stt_ms?", "tts_ms?" }', res: "Streamed RMS energy, ZCR VAD, stage timings vs 300 ms budget", codes: "101, 401, 403", curl: "# Connect via authenticated browser WebSocket to ws://127.0.0.1:8080/api/v1/voice/ws" },
     { m: "POST", p: "/api/v1/voice/probe", cat: "protocols", role: "operator", desc: "HTTP-based voice turn latency probe compared against the 300 ms design budget.", req: '{ "transcript": "string", "stt_ms?": "number", "tts_ms?": "number" }', res: "Measured stage timings and 300 ms budget comparison", codes: "200, 400", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_API_KEY" -H "Content-Type: application/json" -d \'{"transcript":"Check quorum","stt_ms":110,"tts_ms":90}\' http://127.0.0.1:8080/api/v1/voice/probe' },
     { m: "POST", p: "/mcp", cat: "protocols", role: "agent", desc: "Stateless MCP 2026-07-28 JSON-RPC 2.0 (8 built-in tools, resources, prompts, MCP-Thread-Id echo).", req: '{ "jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {} }', res: "JSON-RPC 2.0 response + MCP-Protocol-Version & MCP-Thread-Id", codes: "200, 400, 401", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_API_KEY" -H "MCP-Protocol-Version: 2026-07-28" -H "MCP-Thread-Id: t-1" -H "Content-Type: application/json" -d \'{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}\' http://127.0.0.1:8080/mcp' },
     { m: "GET", p: "/api/v1/mcp/catalog", cat: "protocols", role: "viewer", desc: "Convenience JSON view of built-in MCP tools/resources/prompts and registered external servers.", req: "None", res: '{ "protocolVersion", "tools", "resources", "prompts", "external_servers" }', codes: "200, 401", curl: 'curl -sf -H "Authorization: Bearer $OCTOPAI_API_KEY" http://127.0.0.1:8080/api/v1/mcp/catalog' },
-    { m: "POST", p: "/api/v1/mcp/servers", cat: "protocols", role: "admin", desc: "Registers an external HTTP MCP server (SSRF-validated; registration only in v1.0.1).", req: '{ "name": "string", "url": "https://...", "description?": "string" }', res: '{ "server": "McpServer" }', codes: "201, 400, 403", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_ADMIN_KEY" -H "Content-Type: application/json" -d \'{"name":"ext-tools","url":"https://mcp.example.com/mcp"}\' http://127.0.0.1:8080/api/v1/mcp/servers' },
+    { m: "POST", p: "/api/v1/mcp/servers", cat: "protocols", role: "admin", desc: "Registers an external HTTP MCP server (SSRF-validated; registration only in v1.1.0).", req: '{ "name": "string", "url": "https://...", "description?": "string" }', res: '{ "server": "McpServer" }', codes: "201, 400, 403", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_ADMIN_KEY" -H "Content-Type: application/json" -d \'{"name":"ext-tools","url":"https://mcp.example.com/mcp"}\' http://127.0.0.1:8080/api/v1/mcp/servers' },
     { m: "POST", p: "/a2a", cat: "protocols", role: "agent", desc: "A2A 1.0 JSON-RPC 2.0 (message/send, tasks/get, tasks/cancel, agent/authenticatedExtendedCard).", req: '{ "jsonrpc": "2.0", "id": "1", "method": "message/send", "params": { "message": {} } }', res: "Structured A2A Task + Artifact + signature", codes: "200, 400, 401", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_API_KEY" -H "Content-Type: application/json" -d \'{"jsonrpc":"2.0","id":"1","method":"message/send","params":{"message":{"role":"user","parts":[{"kind":"text","text":"Status?"}]}}}\' http://127.0.0.1:8080/a2a' },
 
     { m: "GET", p: "/api/v1/peers", cat: "admin", role: "viewer", desc: "Lists registered federated OctopAI peer nodes.", req: "None", res: '{ "peers": ["Peer"] }', codes: "200, 401", curl: 'curl -sf -H "Authorization: Bearer $OCTOPAI_API_KEY" http://127.0.0.1:8080/api/v1/peers' },
@@ -569,10 +611,10 @@ sqlite3 /var/lib/octopai/octopai.db ".backup '/var/backups/octopai-snap.db'"`
     { m: "GET", p: "/api/v1/providers", cat: "admin", role: "viewer", desc: "Lists configured external adapters (has_api_key + masked key_hint only).", req: "None", res: '{ "providers": ["ProviderSummary"] }', codes: "200, 401", curl: 'curl -sf -H "Authorization: Bearer $OCTOPAI_API_KEY" http://127.0.0.1:8080/api/v1/providers' },
     { m: "POST", p: "/api/v1/providers", cat: "admin", role: "admin", desc: "Adds openai_compat, anthropic, or gemini LLM adapter (Gemini model IDs restricted to [A-Za-z0-9._-], 1-128 chars, no ..), or registers qdrant/zenoh_rest (registration only; key sealed via AES-256-GCM).", req: '{ "name", "kind", "base_url", "model?", "api_key?" }', res: '{ "provider": "ProviderSummary" }', codes: "201, 400, 403", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_ADMIN_KEY" -H "Content-Type: application/json" -d \'{"name":"local-ollama","kind":"openai_compat","base_url":"http://127.0.0.1:11434/v1","model":"llama3.2:3b"}\' http://127.0.0.1:8080/api/v1/providers' },
     { m: "POST", p: "/api/v1/providers/{id}/delete", cat: "admin", role: "admin", desc: "Deletes a configured provider and its sealed credential.", req: "Path: id", res: '{ "ok": true, "id": "string" }', codes: "200, 403, 404", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_ADMIN_KEY" http://127.0.0.1:8080/api/v1/providers/<id>/delete' },
-    { m: "GET", p: "/api/v1/admin/users", cat: "admin", role: "admin", desc: "Lists users in the admin's workspace.", req: "None", res: '{ "users": ["User"] }', codes: "200, 403", curl: 'curl -sf -H "Authorization: Bearer $OCTOPAI_ADMIN_KEY" http://127.0.0.1:8080/api/v1/admin/users' },
+    { m: "GET", p: "/api/v1/admin/users", cat: "admin", role: "admin", desc: "Lists users across workspaces.", req: "None", res: '{ "users": ["User"] }', codes: "200, 403", curl: 'curl -sf -H "Authorization: Bearer $OCTOPAI_ADMIN_KEY" http://127.0.0.1:8080/api/v1/admin/users' },
     { m: "POST", p: "/api/v1/admin/users", cat: "admin", role: "admin", desc: "Creates a user with an explicit role in the admin's workspace.", req: '{ "username", "display_name?", "password", "role": "admin|operator|agent|viewer" }', res: '{ "user": "User" }', codes: "201, 400, 403, 409", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_ADMIN_KEY" -H "Content-Type: application/json" -d \'{"username":"bob","display_name":"Bob","password":"<strong-12+-char-pass>","role":"viewer"}\' http://127.0.0.1:8080/api/v1/admin/users' },
     { m: "POST", p: "/api/v1/admin/users/{id}/deactivate", cat: "admin", role: "admin", desc: "Deactivates a user and immediately invalidates all their sessions and API keys.", req: "Path: id", res: '{ "ok": true, "id": "string" }', codes: "200, 403, 404", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_ADMIN_KEY" http://127.0.0.1:8080/api/v1/admin/users/<id>/deactivate' },
-    { m: "GET", p: "/api/v1/audit", cat: "admin", role: "admin", desc: "Reads the tamper-evident security and action audit log (zero secrets logged).", req: "None", res: '{ "entries": ["AuditEntry"] }', codes: "200, 403", curl: 'curl -sf -H "Authorization: Bearer $OCTOPAI_ADMIN_KEY" http://127.0.0.1:8080/api/v1/audit' }
+    { m: "GET", p: "/api/v1/audit", cat: "admin", role: "admin", desc: "Audit log of security and administrative actions (zero secrets logged).", req: "None", res: '{ "entries": ["AuditEntry"] }', codes: "200, 403", curl: 'curl -sf -H "Authorization: Bearer $OCTOPAI_ADMIN_KEY" http://127.0.0.1:8080/api/v1/audit' }
   ];
 
   const WIRE_FORMATS = [
@@ -619,10 +661,9 @@ SignedVote fields:
     {
       title: "x402 PAYMENT-REQUIRED Header (HTTP 402)",
       tag: "octopai-ledger",
-      summary: "Returned base64-encoded in the PAYMENT-REQUIRED response header and as JSON body on unpaid marketplace access.",
+      summary: "Returned base64-encoded in the PAYMENT-REQUIRED response header on unpaid marketplace access (the JSON 402 response body also adds an error object).",
       sample: `{
   "x402_version": 1,
-  "error": { "code": "payment_required", "message": "Payment required" },
   "accepts": [{
     "scheme": "kex-exact",
     "network": "<fabric_name>",
@@ -651,7 +692,7 @@ Merkle Anchor (GET /api/v1/ledger/anchor):
 
   const CONFIG_VARS = [
     ["OCTOPAI_CONFIG", "config/local_mesh.toml", "/etc/octopai/production.toml", "Path to TOML configuration file (alternative to --config)"],
-    ["OCTOPAI_ENV", "development", "production", "Enables strict fail-closed checks when set to production"],
+    ["OCTOPAI_ENV", "development", "production", "Enables strict fail-closed checks and unconditionally forces Secure __Host- cookies and HSTS when set to production"],
     ["OCTOPAI_NODE_ID", "node-alpha", "octopai-prod-01", "Unique node identifier in /api/v1/status and Agent Card"],
     ["OCTOPAI_FABRIC_NAME", "keyexchange-local", "keyexchange-mainnet", "Logical fabric/mesh name"],
     ["OCTOPAI_BIND", "127.0.0.1:8080", "127.0.0.1:8443", "Listen address and port"],
@@ -661,22 +702,24 @@ Merkle Anchor (GET /api/v1/ledger/anchor):
     ["OCTOPAI_DOCS_DIR", "./docs/site", "/opt/octopai/docs", "Path to interactive Docs SPA"],
     ["OCTOPAI_BRAND_DIR", "./assets/brand", "/opt/octopai/brand", "Path to brand assets served under /brand/*"],
     ["OCTOPAI_MASTER_KEY", "Persisted .dev_master_key (warns)", "Required (64 hex)", "32-byte key for AES-256-GCM sealing of provider API keys"],
-    ["OCTOPAI_TLS_CERT", "Unset", "/etc/octopai/tls/tls.crt", "PEM certificate chain for rustls TLS 1.3 (fails closed if set without key)"],
+    ["OCTOPAI_TLS_CERT", "Unset", "/etc/octopai/tls/tls.crt", "PEM certificate chain for rustls TLS 1.3 / 1.2 (fails closed if set without key)"],
     ["OCTOPAI_TLS_KEY", "Unset", "/etc/octopai/tls/tls.key", "PEM private key matching OCTOPAI_TLS_CERT (fails closed if set without cert)"],
     ["OCTOPAI_ALLOWED_ORIGINS", "loopback 8080/5173", "https://octopai.example.com", "Comma-separated CORS allow-list (never *)"],
     ["OCTOPAI_ALLOW_PRIVATE_UPSTREAMS", "false", "false", "Opt in to loopback/RFC1918 upstreams for local Ollama/Qdrant/peers"],
     ["OCTOPAI_ALLOW_PUBLIC_REGISTRATION", "true", "false", "Overrides security.allow_public_registration in TOML"],
-    ["OCTOPAI_FORCE_SECURE_COOKIES", "false", "true", "Forces __Host- + Secure cookies and HSTS behind a TLS-terminating proxy"],
+    ["OCTOPAI_FORCE_SECURE_COOKIES", "false", "true", "Forces __Host- + Secure cookies and HSTS behind a TLS-terminating proxy (always forced when OCTOPAI_ENV=production)"],
+    ["OCTOPAI_TRUSTED_PROXIES", "Unset", "127.0.0.1,::1", "Comma-separated trusted reverse-proxy IPs allowed to supply X-Forwarded-For for rate limiting"],
     ["OCTOPAI_RATE_LIMIT_PER_MINUTE", "240", "180", "Overrides security.rate_limit_per_minute in TOML"],
     ["OCTOPAI_AUTH_RATE_LIMIT_PER_MINUTE", "30", "15", "Overrides security.auth_rate_limit_per_minute in TOML"],
-    ["OCTOPAI_MEMORY_SHARING", "local_only", "none", "Who may receive workspace memories: none, local_only, or all"],
+    ["OCTOPAI_MEMORY_SHARING", "local_only", "local_only", "Who may receive workspace memories: none, local_only, or all"],
     ["OCTOPAI_MAX_REFERENCE_CHARS", "8000", "8000", "Character budget for fenced memories + attached context_json"],
     ["OCTOPAI_MAX_OUTPUT_TOKENS", "1024", "1024", "Max output tokens per task execution call (1..=32768)"],
     ["OCTOPAI_EXECUTE_TIMEOUT_SECS", "30", "30", "Task execution LLM timeout (execute + review must be <= 58 s)"],
     ["OCTOPAI_REVIEW_REFUND_ON_REJECT", "true", "true", "Refund held KEX escrow when reviewers reject an answer"],
     ["OCTOPAI_REVIEW_DEFAULT_REVIEWERS", "2", "2", "Default reviewer arm count (1..=3) when review: true"],
     ["OCTOPAI_REVIEW_TIMEOUT_SECS", "20", "20", "Parallel reviewer LLM timeout in seconds"],
-    ["OCTOPAI_URL", "http://127.0.0.1:8080", "https://octopai.example.com", "Base URL used by octopai-cli (alternative to --url); GET /docs redirects (308) to /docs/ as the 75th route outside the 74 API routes"],
+    ["OCTOPAI_URL", "http://127.0.0.1:8080", "https://octopai.example.com", "Base URL used by octopai-cli (alternative to --url)"],
+    ["OCTOPAI_API_KEY", "Unset", "Unset", "Bearer API key (oct_...) used by octopai-cli (alternative to --api-key; never commit)"],
     ["RUST_LOG", "info,octopai=info", "info,octopai=info", "Tracing log filter"],
     ["security.session_ttl_seconds", "28800 (8 h)", "14400 (4 h)", "Absolute session lifetime in TOML"],
     ["security.session_idle_seconds", "3600 (1 h)", "1800 (30 m)", "Inactivity timeout in TOML"],
@@ -689,12 +732,16 @@ Merkle Anchor (GET /api/v1/ledger/anchor):
   const MATRIX = [
     ["React 19 Studio UI (9 views, dark/light, strict CSP)", "Tier 5", "Built-in", "IMPLEMENTED"],
     ["Interactive Docs SPA (/docs/, offline-ready)", "Tier 5", "Built-in", "IMPLEMENTED"],
-    ["Axum 0.8 + rustls TLS 1.3 + SSE + octopai-cli", "Tier 5", "Built-in", "IMPLEMENTED"],
+    ["Axum 0.8 + rustls TLS 1.3 / 1.2 + SSE + octopai-cli", "Tier 5", "Built-in", "IMPLEMENTED"],
     ["16 kHz PCM WebSocket, RMS/ZCR VAD & 300 ms budgeter", "Tier 5", "Built-in", "IMPLEMENTED"],
     ["External STT/TTS (Kyutai, Pulse, Lightning, Kokoro)", "Tier 5", "Optional external", "PLANNED"],
     ["WebRTC duplex audio transport", "Tier 5", "Roadmap v1.1.x", "PLANNED"],
     ["OAuth2/OIDC SSO, WebAuthn MFA, live HIBP check", "Tier 5", "Roadmap v1.1.x", "PLANNED"],
     ["8-arm router, 5 strategies, circuit breakers, local kernels", "Tier 4", "Built-in", "IMPLEMENTED"],
+    ["Detached task pipeline, atomic mandate reservation & crash recovery", "Tier 4", "Built-in", "IMPLEMENTED"],
+    ["Fenced reference grounding (memory_sharing: none / local_only / all)", "Tier 4", "Built-in", "IMPLEMENTED"],
+    ["Versioned append-only arm briefs & per-arm default model bindings", "Tier 4", "Built-in", "IMPLEMENTED"],
+    ["Optional parallel multi-arm answer review (review: true) & stats", "Tier 4", "Built-in", "IMPLEMENTED"],
     ["3-tier OS-paged memory + hybrid search + TOON/LZ4", "Tier 4", "Built-in", "IMPLEMENTED"],
     ["LLM adapters (openai_compat, anthropic, gemini)", "Tier 4", "Optional external adapter", "IMPLEMENTED"],
     ["Qdrant provider registration (no outbound sync yet)", "Tier 4", "Registry only", "IMPLEMENTED"],
@@ -711,6 +758,8 @@ Merkle Anchor (GET /api/v1/ledger/anchor):
     ["wasmi fuel-metered Wasm sandbox (4 built-ins + upload)", "Tier 1", "Built-in", "IMPLEMENTED"],
     ["WASI 0.3 component model & Firecracker microVM host", "Tier 1", "Roadmap v1.3.x", "PLANNED"],
     ["KeyExchange i128 ledger, escrow, AP2, x402, 5% royalties", "Tier 1", "Built-in", "IMPLEMENTED"],
+    ["Real USD cost tracking & dated append-only model price list", "Tier 1", "Built-in", "IMPLEMENTED"],
+    ["Append-only SQLite triggers (ledger, BFT, prices, briefs, reviews)", "Tier 1", "Built-in", "IMPLEMENTED"],
     ["Substrate / Polkadot-SDK Merkle anchor export", "Tier 1", "Built-in export", "IMPLEMENTED"],
     ["Live Substrate / Polkadot-SDK parachain relayer", "Tier 1", "Roadmap v1.3.x", "PLANNED"]
   ];
@@ -720,10 +769,13 @@ Merkle Anchor (GET /api/v1/ledger/anchor):
     ["unauthorized", "HTTP 401", "Missing, expired, or invalid session cookie or Bearer key.", "Sign in again via /api/v1/auth/login or verify your Authorization: Bearer oct_... header."],
     ["payment_required", "HTTP 402", "Unpaid x402 marketplace resource.", "Decode PAYMENT-REQUIRED header and call POST .../purchase with the nonce, or pass X-Payment."],
     ["forbidden", "HTTP 403", "Role or workspace_id cannot perform this action.", "Verify caller role (admin > operator > agent > viewer) and resource ownership."],
-    ["csrf_failed", "HTTP 403", "Missing or stale X-CSRF-Token on cookie-authenticated POST.", "Call GET /api/v1/auth/csrf and send X-CSRF-Token, or use a stateless Bearer API key."],
+    ["csrf_failed", "HTTP 403", "Missing or stale X-CSRF-Token on cookie-authenticated POST.", "Call GET /api/v1/auth/csrf and send X-CSRF-Token, or authenticate with Bearer (takes precedence over cookies and skips CSRF)."],
     ["mandate_exceeded", "HTTP 403", "AP2 mandate cap, category, revocation, or TTL rejected the spend.", "Check remaining ceiling and allowed_categories, or create a fresh mandate."],
     ["not_found", "HTTP 404", "Resource ID does not exist in the caller's workspace.", "Confirm the ID and workspace scope."],
+    ["(plain text)", "HTTP 405", "HTTP method outside GET, HEAD, POST, OPTIONS (middleware rejection).", "Use GET or POST endpoints (for example POST /api/v1/memory/{id}/delete)."],
+    ["(empty body)", "HTTP 408", "Request exceeded the 60 s HTTP timeout (middleware rejection).", "Check GET /api/v1/tasks; detached task pipelines still finish or refund safely."],
     ["conflict", "HTTP 409", "Duplicate entity or /api/v1/auth/setup called after first user exists.", "Sign in with the existing admin account or pick a unique identifier."],
+    ["(plain text)", "HTTP 413", "Request body exceeded the 2 MiB limit (middleware rejection).", "Reduce payload size or compress vectors/JSON before sending."],
     ["rate_limited", "HTTP 429", "Per-client request limit reached (general API or auth bucket).", "Back off and retry; tune rate_limit_per_minute in TOML for trusted batch workloads."],
     ["upstream_error", "HTTP 502", "Optional external LLM provider (openai_compat, anthropic, gemini) failed.", "Check upstream reachability and OCTOPAI_ALLOW_PRIVATE_UPSTREAMS for local services."],
     ["internal_error", "HTTP 500", "Unexpected server error (details logged server-side only).", "Inspect octopai-node logs (RUST_LOG=info,octopai=debug); no SQL is returned to clients."]

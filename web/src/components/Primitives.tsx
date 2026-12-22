@@ -1,8 +1,22 @@
-// OctopAI v1.0.1 — Reusable UI primitives with strict runtime polarity & honest empty states
+// OctopAI v1.1.0 — Reusable UI primitives with strict runtime polarity & honest empty states
 // Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
 
-import { useState, type ReactNode } from 'react';
-import { AlertTriangle, Check, Copy, RefreshCw } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  AlertTriangle,
+  Box,
+  Check,
+  Compass,
+  Copy,
+  Layers,
+  Minimize2,
+  Network,
+  Radio,
+  RefreshCw,
+  Scale,
+  Settings,
+  Shield,
+} from 'lucide-react';
 import {
   copyToClipboard,
   evaluatePassword,
@@ -12,7 +26,31 @@ import {
   toneClass,
   type Tone,
 } from '../lib/format';
+import type { NavIconName } from '../lib/presets';
 import type { OttiMood, StickerName } from '../lib/types';
+
+export function NavIcon({ name, className = 'h-4 w-4' }: { name: NavIconName; className?: string }) {
+  switch (name) {
+    case 'network':
+      return <Network className={className} aria-hidden="true" />;
+    case 'compass':
+      return <Compass className={className} aria-hidden="true" />;
+    case 'shield':
+      return <Shield className={className} aria-hidden="true" />;
+    case 'minimize':
+      return <Minimize2 className={className} aria-hidden="true" />;
+    case 'layers':
+      return <Layers className={className} aria-hidden="true" />;
+    case 'box':
+      return <Box className={className} aria-hidden="true" />;
+    case 'scale':
+      return <Scale className={className} aria-hidden="true" />;
+    case 'radio':
+      return <Radio className={className} aria-hidden="true" />;
+    case 'settings':
+      return <Settings className={className} aria-hidden="true" />;
+  }
+}
 
 interface KpiCardProps {
   label: string;
@@ -147,11 +185,22 @@ export function CopyButton({
   className?: string;
 }) {
   const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle');
+  const timerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+    };
+  }, []);
 
   const handleCopy = async () => {
     const ok = await copyToClipboard(text);
     setState(ok ? 'copied' : 'failed');
-    window.setTimeout(() => setState('idle'), 1800);
+    if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+    timerRef.current = window.setTimeout(() => {
+      timerRef.current = null;
+      setState('idle');
+    }, 1800);
   };
 
   return (

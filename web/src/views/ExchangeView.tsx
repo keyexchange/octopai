@@ -1,4 +1,4 @@
-// OctopAI v1.0.1 — KeyExchange Ledger, AP2 Mandates, x402 & Marketplace View
+// OctopAI v1.1.0 — KeyExchange Ledger, AP2 Mandates, x402 & Marketplace View
 // Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
 
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
@@ -53,6 +53,15 @@ interface ExchangeViewProps {
 
 type SubTab = 'market' | 'wallets' | 'mandates' | 'journal';
 
+function isMandateExpired(m: Mandate): boolean {
+  if (m.status === 'expired') return true;
+  if (m.expires_at) {
+    const exp = Date.parse(m.expires_at);
+    if (!Number.isNaN(exp) && exp <= Date.now()) return true;
+  }
+  return false;
+}
+
 export function ExchangeView({ user, arms, onRefreshStatus, notify }: ExchangeViewProps) {
   const [tab, setTab] = useState<SubTab>('market');
   const [ledger, setLedger] = useState<LedgerOverviewResponse | null>(null);
@@ -62,6 +71,8 @@ export function ExchangeView({ user, arms, onRefreshStatus, notify }: ExchangeVi
 
   // Publish product form
   const [pubOpen, setPubOpen] = useState(false);
+  const [pubErr, setPubErr] = useState<string | null>(null);
+  const [pubBusy, setPubBusy] = useState(false);
   const [pTitle, setPTitle] = useState('');
   const [pSummary, setPSummary] = useState('');
   const [pCategory, setPCategory] = useState('research');
@@ -93,15 +104,18 @@ export function ExchangeView({ user, arms, onRefreshStatus, notify }: ExchangeVi
   const [txAmount, setTxAmount] = useState('1.00');
   const [txMemo, setTxMemo] = useState('');
   const [txMandate, setTxMandate] = useState('');
+  const [transferBusy, setTransferBusy] = useState(false);
 
   // Mandate form
   const [mLabel, setMLabel] = useState('');
   const [mAccount, setMAccount] = useState(user.wallet_id || 'acct:operator');
   const [mMaxTotal, setMMaxTotal] = useState('10.00');
   const [mMaxTx, setMMaxTx] = useState('2.00');
-  const [mCats, setMCats] = useState('research, task, compute');
+  const [mCats, setMCats] = useState('reason, research, transfer, compute');
   const [mTtl, setMTtl] = useState('3600');
+  const [mandateBusy, setMandateBusy] = useState(false);
   const [revokeTarget, setRevokeTarget] = useState<Mandate | null>(null);
+  const [revokeBusy, setRevokeBusy] = useState(false);
 
   // Verify & anchor
   const [verifyRes, setVerifyRes] = useState<LedgerVerifyResponse | null>(null);
@@ -135,7 +149,7 @@ export function ExchangeView({ user, arms, onRefreshStatus, notify }: ExchangeVi
   }, [load]);
 
   const activeMandates = (ledger?.mandates ?? []).filter(
-    (m) => !m.revoked && (!m.status || m.status === 'active'),
+    (m) => !m.revoked && (!m.status || m.status === 'active') && !isMandateExpired(m),
   );
 
   const handlePublish = async (e: FormEvent) => {
@@ -143,9 +157,11 @@ export function ExchangeView({ user, arms, onRefreshStatus, notify }: ExchangeVi
     const priceUkex = parseKexToUkex(pPriceKex);
     const tokens = Number(pTokens);
     if (!pTitle.trim() || !pContent.trim() || priceUkex === null || priceUkex <= 0 || !Number.isFinite(tokens)) {
-      setErrMsg('Provide a title, content, and valid positive KEX price.');
+      setPubErr('Provide a title, content, and valid positive KEX price.');
       return;
     }
+    setPubErr(null);
+    setPubBusy(true);
     try {
       const res = await api.publishProduct({
         title: pTitle.trim(),
@@ -170,7 +186,9 @@ export function ExchangeView({ user, arms, onRefreshStatus, notify }: ExchangeVi
       });
       await Promise.all([load(), Promise.resolve(onRefreshStatus())]);
     } catch (err) {
-      setErrMsg(errorMessage(err));
+      setPubErr(errorMessage(err));
+    } finally {
+      setPubBusy(false);
     }
   };
 
@@ -211,7 +229,7 @@ export function ExchangeView({ user, arms, onRefreshStatus, notify }: ExchangeVi
       });
       notify({
         title: `Purchased ${product.title}`,
-        message: `Settled via double-entry ledger (${formatKexCompact(res.entry.amount_ukex)}).`,
+        message: `Settled via double-entry ledger (${formatKexCompact(res.receipt?.amount_ukex ?? res.entry.amount_ukex)}).`,
         tone: 'good',
         sticker: 'settled',
       });
@@ -231,6 +249,7 @@ export function ExchangeView({ user, arms, onRefreshStatus, notify }: ExchangeVi
       return;
     }
     setErrMsg(null);
+    setTransferBusy(true);
     try {
       const res = await api.transfer({
         from_account: txFrom,
@@ -249,6 +268,8 @@ export function ExchangeView({ user, arms, onRefreshStatus, notify }: ExchangeVi
       await Promise.all([load(), Promise.resolve(onRefreshStatus())]);
     } catch (err) {
       setErrMsg(errorMessage(err));
+    } finally {
+      setTransferBusy(false);
     }
   };
 
@@ -257,21 +278,27 @@ export function ExchangeView({ user, arms, onRefreshStatus, notify }: ExchangeVi
     const total = parseKexToUkex(mMaxTotal);
     const perTx = parseKexToUkex(mMaxTx);
     const ttl = Number(mTtl);
+    const categories = mCats
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
     if (!mLabel.trim() || !total || !perTx || !Number.isFinite(ttl) || ttl <= 0) {
       setErrMsg('Provide a label, positive KEX ceilings, and TTL in seconds.');
       return;
     }
+    if (categories.length === 0) {
+      setErrMsg('Enter at least one allowed category (or * for all).');
+      return;
+    }
     setErrMsg(null);
+    setMandateBusy(true);
     try {
       const res = await api.createMandate({
         label: mLabel.trim(),
         account_id: mAccount,
         max_total_ukex: total,
         max_per_tx_ukex: perTx,
-        allowed_categories: mCats
-          .split(',')
-          .map((s) => s.trim())
-          .filter(Boolean),
+        allowed_categories: categories,
         ttl_seconds: Math.round(ttl),
       });
       setMLabel('');
@@ -284,11 +311,14 @@ export function ExchangeView({ user, arms, onRefreshStatus, notify }: ExchangeVi
       await load();
     } catch (err) {
       setErrMsg(errorMessage(err));
+    } finally {
+      setMandateBusy(false);
     }
   };
 
   const handleRevoke = async () => {
     if (!revokeTarget) return;
+    setRevokeBusy(true);
     try {
       await api.revokeMandate(revokeTarget.id);
       notify({ title: 'Mandate revoked', message: revokeTarget.label, tone: 'warn' });
@@ -296,6 +326,8 @@ export function ExchangeView({ user, arms, onRefreshStatus, notify }: ExchangeVi
       await load();
     } catch (err) {
       notify({ title: 'Revoke failed', message: errorMessage(err), tone: 'bad' });
+    } finally {
+      setRevokeBusy(false);
     }
   };
 
@@ -409,7 +441,10 @@ export function ExchangeView({ user, arms, onRefreshStatus, notify }: ExchangeVi
               type="button"
               className="octo-btn octo-btn-primary"
               disabled={!canAgent}
-              onClick={() => setPubOpen(true)}
+              onClick={() => {
+                setPubErr(null);
+                setPubOpen(true);
+              }}
             >
               <Plus className="h-4 w-4" />
               Publish Product
@@ -426,7 +461,10 @@ export function ExchangeView({ user, arms, onRefreshStatus, notify }: ExchangeVi
                   <button
                     type="button"
                     className="octo-btn octo-btn-primary octo-btn-sm"
-                    onClick={() => setPubOpen(true)}
+                    onClick={() => {
+                      setPubErr(null);
+                      setPubOpen(true);
+                    }}
                   >
                     Publish first product
                   </button>
@@ -438,11 +476,15 @@ export function ExchangeView({ user, arms, onRefreshStatus, notify }: ExchangeVi
               {products.map((prod) => {
                 const price = productPriceUkex(prod);
                 const parents = prod.parent_product_ids ?? [];
+                const isOwned = Boolean(prod.purchased || prod.owned);
                 return (
                   <article key={prod.id} className="octo-card octo-card-interactive p-5 flex flex-col justify-between gap-4">
                     <div className="space-y-2">
                       <div className="flex items-start justify-between gap-2">
-                        <StatusPill tone="info">{prod.category}</StatusPill>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <StatusPill tone="info">{prod.category}</StatusPill>
+                          {isOwned ? <StatusPill tone="good">Owned</StatusPill> : null}
+                        </div>
                         <span className="font-mono text-sm font-bold text-coral tabular">
                           {formatKexCompact(price)}
                         </span>
@@ -465,24 +507,37 @@ export function ExchangeView({ user, arms, onRefreshStatus, notify }: ExchangeVi
                       ) : null}
                     </div>
                     <div className="flex flex-wrap gap-2 pt-2 border-t border-[var(--border)]">
-                      <button
-                        type="button"
-                        className="octo-btn octo-btn-sm flex-1"
-                        disabled={busyId === prod.id}
-                        onClick={() => void handleTryAccess(prod)}
-                      >
-                        <Lock className="h-3.5 w-3.5" />
-                        Try x402 Access
-                      </button>
-                      <button
-                        type="button"
-                        className="octo-btn octo-btn-primary octo-btn-sm flex-1"
-                        disabled={!canAgent || busyId === prod.id}
-                        onClick={() => void handlePurchase(prod)}
-                      >
-                        <ShoppingBag className="h-3.5 w-3.5" />
-                        Purchase & Open
-                      </button>
+                      {isOwned ? (
+                        <button
+                          type="button"
+                          className="octo-btn octo-btn-teal octo-btn-sm flex-1"
+                          disabled={busyId === prod.id}
+                          onClick={() => void handleTryAccess(prod)}
+                        >
+                          Open
+                        </button>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            className="octo-btn octo-btn-sm flex-1"
+                            disabled={busyId === prod.id}
+                            onClick={() => void handleTryAccess(prod)}
+                          >
+                            <Lock className="h-3.5 w-3.5" />
+                            Try x402 Access
+                          </button>
+                          <button
+                            type="button"
+                            className="octo-btn octo-btn-primary octo-btn-sm flex-1"
+                            disabled={!canAgent || busyId === prod.id}
+                            onClick={() => void handlePurchase(prod)}
+                          >
+                            <ShoppingBag className="h-3.5 w-3.5" />
+                            Purchase & Open
+                          </button>
+                        </>
+                      )}
                     </div>
                   </article>
                 );
@@ -603,9 +658,9 @@ export function ExchangeView({ user, arms, onRefreshStatus, notify }: ExchangeVi
                 ))}
               </select>
             </div>
-            <button type="submit" className="octo-btn octo-btn-primary w-full" disabled={!canOperator}>
+            <button type="submit" className="octo-btn octo-btn-primary w-full" disabled={!canOperator || transferBusy}>
               <ArrowRightLeft className="h-4 w-4" />
-              Post Transfer
+              {transferBusy ? 'Posting…' : 'Post Transfer'}
             </button>
           </form>
         </div>
@@ -639,15 +694,15 @@ export function ExchangeView({ user, arms, onRefreshStatus, notify }: ExchangeVi
               </div>
             </div>
             <div>
-              <label htmlFor="m-cats" className="octo-label">Allowed categories</label>
-              <input id="m-cats" className="octo-input" value={mCats} onChange={(e) => setMCats(e.target.value)} />
+              <label htmlFor="m-cats" className="octo-label">Allowed categories (use * for all)</label>
+              <input id="m-cats" className="octo-input" value={mCats} onChange={(e) => setMCats(e.target.value)} placeholder="reason, research, transfer, compute (or *)" />
             </div>
             <div>
               <label htmlFor="m-ttl" className="octo-label">TTL (seconds)</label>
               <input id="m-ttl" className="octo-input font-mono" value={mTtl} onChange={(e) => setMTtl(e.target.value)} />
             </div>
-            <button type="submit" className="octo-btn octo-btn-primary w-full" disabled={!canOperator}>
-              Sign & Create Mandate
+            <button type="submit" className="octo-btn octo-btn-primary w-full" disabled={!canOperator || mandateBusy}>
+              {mandateBusy ? 'Signing…' : 'Sign & Create Mandate'}
             </button>
           </form>
 
@@ -659,7 +714,7 @@ export function ExchangeView({ user, arms, onRefreshStatus, notify }: ExchangeVi
               <div className="space-y-3">
                 {ledger?.mandates.map((m) => {
                   const isRevoked = Boolean(m.revoked || m.status === 'revoked');
-                  const isExpired = m.status === 'expired';
+                  const isExpired = !isRevoked && isMandateExpired(m);
                   const usedPct = clampPct((m.spent_ukex / Math.max(1, m.max_total_ukex)) * 100);
                   return (
                     <div key={m.id} className="octo-inset p-4 space-y-2 text-xs">
@@ -787,8 +842,16 @@ export function ExchangeView({ user, arms, onRefreshStatus, notify }: ExchangeVi
       ) : null}
 
       {/* Publish product modal */}
-      <Modal open={pubOpen} title="Publish value-add product" onClose={() => setPubOpen(false)}>
+      <Modal
+        open={pubOpen}
+        title="Publish value-add product"
+        onClose={() => {
+          setPubErr(null);
+          setPubOpen(false);
+        }}
+      >
         <form onSubmit={handlePublish} className="space-y-3">
+          {pubErr ? <ErrorBanner message={pubErr} /> : null}
           <div>
             <label htmlFor="pub-title" className="octo-label">Title</label>
             <input id="pub-title" className="octo-input" value={pTitle} onChange={(e) => setPTitle(e.target.value)} required />
@@ -848,8 +911,20 @@ export function ExchangeView({ user, arms, onRefreshStatus, notify }: ExchangeVi
             <textarea id="pub-content" className="octo-textarea" rows={4} value={pContent} onChange={(e) => setPContent(e.target.value)} required />
           </div>
           <div className="flex justify-end gap-2 pt-2">
-            <button type="button" className="octo-btn" onClick={() => setPubOpen(false)}>Cancel</button>
-            <button type="submit" className="octo-btn octo-btn-primary">Sign & Publish</button>
+            <button
+              type="button"
+              className="octo-btn"
+              disabled={pubBusy}
+              onClick={() => {
+                setPubErr(null);
+                setPubOpen(false);
+              }}
+            >
+              Cancel
+            </button>
+            <button type="submit" className="octo-btn octo-btn-primary" disabled={pubBusy}>
+              {pubBusy ? 'Publishing…' : 'Sign & Publish'}
+            </button>
           </div>
         </form>
       </Modal>
@@ -935,6 +1010,7 @@ export function ExchangeView({ user, arms, onRefreshStatus, notify }: ExchangeVi
         }
         confirmLabel="Revoke mandate"
         danger
+        busy={revokeBusy}
         onConfirm={() => void handleRevoke()}
         onCancel={() => setRevokeTarget(null)}
       />

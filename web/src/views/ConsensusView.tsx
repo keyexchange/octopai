@@ -1,4 +1,4 @@
-// OctopAI v1.0.1 — BFT Consensus & Byzantine Fault-Tolerance Lab
+// OctopAI v1.1.0 — BFT Consensus & Byzantine Fault-Tolerance Lab
 // Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
 
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
@@ -88,7 +88,14 @@ export function ConsensusView({
 
   const applyPreset = (rogueCount: number) => {
     const next: Record<string, FaultMode> = {};
-    const healthy = arms.filter((a) => a.status !== 'quarantined');
+    const pool =
+      arms.length > 0
+        ? arms.map((a) => ({ id: a.id, status: a.status }))
+        : (bft?.validators ?? []).map((v, idx) => ({
+            id: v.arm_id ?? v.id ?? `validator-${idx}`,
+            status: v.status ?? 'healthy',
+          }));
+    const healthy = pool.filter((a) => a.status !== 'quarantined');
     for (let i = 0; i < Math.min(rogueCount, healthy.length); i += 1) {
       next[healthy[i].id] = i % 2 === 0 ? 'equivocate' : 'silent';
     }
@@ -169,36 +176,80 @@ export function ConsensusView({
   }
 
   const quorum = bft?.quorum;
-  const validators = arms.length > 0 ? arms : [];
+  const validators: Array<{
+    id: string;
+    name: string;
+    emoji: string;
+    status: string;
+    fault_mode: FaultMode;
+    arm: ArmSummary | null;
+  }> =
+    arms.length > 0
+      ? arms.map((a) => ({
+          id: a.id,
+          name: a.name,
+          emoji: a.emoji,
+          status: a.status,
+          fault_mode: a.fault_mode,
+          arm: a,
+        }))
+      : (bft?.validators ?? []).map((v, idx) => {
+          const id = v.arm_id ?? v.id ?? `validator-${idx}`;
+          return {
+            id,
+            name: v.name ?? id,
+            emoji: '',
+            status: v.status ?? 'healthy',
+            fault_mode: v.fault_mode ?? 'none',
+            arm: null,
+          };
+        });
   const expectedHonest = quorum
-    ? Math.max(
-        0,
-        quorum.healthy -
-          activeDrills.filter(([id]) => {
-            const a = arms.find((item) => item.id === id);
-            return a && a.status !== 'quarantined';
-          }).length,
-      )
+    ? validators.length > 0
+      ? validators.filter(
+          (v) =>
+            v.status !== 'quarantined' &&
+            v.fault_mode === 'none' &&
+            (drills[v.id] ?? 'none') === 'none',
+        ).length
+      : Math.max(0, quorum.healthy - activeDrills.length)
     : 0;
   const slashes: SlashEvent[] = bft?.slashing_evidence ?? [];
 
+  const reqQuorum = lastResult?.round.quorum_required ?? quorum?.required ?? 0;
+  const prevotesValid =
+    lastResult?.round.prevotes_valid ??
+    lastResult?.round.prevote_count ??
+    lastResult?.round.prevotes?.length ??
+    null;
+  const precommitsValid =
+    lastResult?.round.precommits_valid ??
+    lastResult?.round.precommit_count ??
+    lastResult?.round.precommits?.length ??
+    null;
+
   const phases = [
-    { id: 'propose', label: 'Propose', detail: lastResult?.round.proposer_id ?? lastResult?.round.leader_id ?? 'Leader signs' },
+    {
+      id: 'propose',
+      label: 'Propose',
+      detail: lastResult?.round.proposer_id ?? lastResult?.round.leader_id ?? 'Leader signs',
+      failed: false,
+    },
     {
       id: 'prevote',
       label: 'Prevote',
-      detail:
-        lastResult
-          ? `${lastResult.round.prevotes_valid ?? lastResult.round.prevote_count ?? lastResult.round.prevotes?.length ?? '—'} valid`
-          : 'Ed25519 votes',
+      detail: lastResult ? `${prevotesValid ?? '—'} valid` : 'Ed25519 votes',
+      failed: Boolean(
+        lastResult && prevotesValid !== null && reqQuorum > 0 && prevotesValid < reqQuorum,
+      ),
     },
     {
       id: 'precommit',
       label: 'Precommit',
-      detail:
-        lastResult
-          ? `${lastResult.round.precommits_valid ?? lastResult.round.precommit_count ?? lastResult.round.precommits?.length ?? '—'} valid`
-          : 'Quorum lock',
+      detail: lastResult ? `${precommitsValid ?? '—'} valid` : 'Quorum lock',
+      failed: Boolean(
+        lastResult && precommitsValid !== null && reqQuorum > 0 && precommitsValid < reqQuorum,
+      ),
     },
     {
       id: 'finalized',
@@ -208,6 +259,7 @@ export function ConsensusView({
           ? `Block #${lastResult.block?.height ?? ''}`
           : 'Failed closed'
         : 'ML-DSA-65 seal',
+      failed: Boolean(lastResult && !lastResult.committed),
     },
   ];
 
@@ -277,14 +329,16 @@ export function ConsensusView({
                 return (
                   <g
                     key={arm.id}
-                    role="button"
-                    tabIndex={0}
+                    role={arm.arm ? 'button' : undefined}
+                    tabIndex={arm.arm ? 0 : undefined}
                     aria-label={`Validator ${arm.name}`}
-                    onClick={() => onSelectArm(arm)}
+                    onClick={() => {
+                      if (arm.arm) onSelectArm(arm.arm);
+                    }}
                     onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
+                      if (arm.arm && (e.key === 'Enter' || e.key === ' ')) {
                         e.preventDefault();
-                        onSelectArm(arm);
+                        onSelectArm(arm.arm);
                       }
                     }}
                   >
@@ -413,7 +467,8 @@ export function ConsensusView({
                     className="octo-inset flex items-center justify-between gap-2 px-3 py-2 text-xs"
                   >
                     <span className="font-semibold text-ink truncate">
-                      {arm.emoji} {arm.name}
+                      {arm.emoji ? `${arm.emoji} ` : ''}
+                      {arm.name}
                       {arm.status === 'quarantined' ? (
                         <span className="ml-1.5 text-[10px] text-[var(--rose)]">(quarantined)</span>
                       ) : null}
@@ -471,12 +526,12 @@ export function ConsensusView({
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
           {phases.map((ph, idx) => {
             const done = Boolean(lastResult);
-            const failedEnd = done && !lastResult?.committed && idx === 3;
+            const failed = done && ph.failed;
             return (
               <div
                 key={ph.id}
                 className={`octo-panel p-3.5 transition-all ${
-                  failedEnd
+                  failed
                     ? 'border-[var(--rose)]'
                     : done
                       ? 'border-[var(--teal)]'
@@ -486,7 +541,7 @@ export function ConsensusView({
                 <div className="flex items-center justify-between text-xs text-muted">
                   <span className="font-mono">0{idx + 1}</span>
                   {done ? (
-                    failedEnd ? (
+                    failed ? (
                       <XCircle className="h-4 w-4 text-[var(--rose)]" />
                     ) : (
                       <CheckCircle2 className="h-4 w-4 text-[var(--kelp)]" />
@@ -573,7 +628,7 @@ export function ConsensusView({
       <Drawer
         open={slashDrawerOpen}
         title="Slashing evidence"
-        subtitle="Cryptographic fault proofs transferred to acct:slash-pool"
+        subtitle="Cryptographic fault proofs transferred to the slash pool"
         onClose={() => setSlashDrawerOpen(false)}
       >
         {slashes.length === 0 ? (

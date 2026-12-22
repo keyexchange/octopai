@@ -1,4 +1,4 @@
-// OctopAI v1.0.1 — Fabric Overview & Live 8-Arm Map View
+// OctopAI v1.1.0 — Fabric Overview & Live 8-Arm Map View
 // Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
 
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
@@ -60,6 +60,7 @@ const STAGE_COLORS = [
   { key: 'route_ms', label: 'Route', color: '#06B6D4' },
   { key: 'memory_ms', label: 'Memory', color: '#10B981' },
   { key: 'execute_ms', label: 'Execute', color: '#F06449' },
+  { key: 'review_ms', label: 'Review', color: '#A855F7' },
   { key: 'bft_ms', label: 'BFT', color: '#6366F1' },
   { key: 'settle_ms', label: 'Settle', color: '#F59E0B' },
 ] as const;
@@ -122,11 +123,11 @@ export function FabricView({
         context_json: null,
       });
       onPulseArm(res.task.selected_arm_id);
-      onMoodFlash('joy');
+      onMoodFlash(res.task.status === 'completed' ? 'joy' : 'alert');
       setQuickPrompt('');
       notify({
-        title: `Routed to ${res.task.selected_arm_name}`,
-        message: `${formatMs(res.task.latency_ms)} · ${formatKexCompact(res.task.cost_ukex)} · ${res.task.execution_engine}`,
+        title: `Routed to ${res.task.selected_arm_name ?? 'Unknown'}`,
+        message: `${formatMs(res.task.latency_ms)} · ${formatKexCompact(res.task.cost_ukex)} · ${res.task.execution_engine ?? 'unknown'}`,
         tone: res.task.status === 'completed' ? 'good' : 'warn',
         sticker: 'routed',
       });
@@ -152,8 +153,8 @@ export function FabricView({
     1,
     ...chartTasks.map((t) => {
       const s = t.stage_timings_ms;
-      const sum = s.route_ms + s.memory_ms + s.execute_ms + s.bft_ms + s.settle_ms;
-      return Math.max(t.latency_ms, sum);
+      const sum = STAGE_COLORS.reduce((acc, stage) => acc + Math.max(0, s?.[stage.key] ?? 0), 0);
+      return Math.max(t.latency_ms ?? 0, sum);
     }),
   );
   const chartCeil = maxLatency > budgetMs * 0.65 ? Math.max(maxLatency * 1.15, budgetMs * 1.1) : maxLatency * 1.2;
@@ -502,10 +503,10 @@ export function FabricView({
                 return (
                   <g key={task.id}>
                     <title>
-                      {`${task.selected_arm_name}: ${formatMs(task.latency_ms)} (${task.capability})`}
+                      {`${task.selected_arm_name ?? 'Unknown'}: ${formatMs(task.latency_ms)} (${task.capability ?? ''}${task.prompt ? ` · ${task.prompt.slice(0, 60)}` : ''})`}
                     </title>
                     {STAGE_COLORS.map((stage) => {
-                      const ms = Math.max(0, task.stage_timings_ms[stage.key] ?? 0);
+                      const ms = Math.max(0, task.stage_timings_ms?.[stage.key] ?? 0);
                       const h = (ms / chartCeil) * 126;
                       cursorY -= h;
                       return (
@@ -527,7 +528,7 @@ export function FabricView({
                       fontSize="9.5"
                       fill="var(--ink-muted)"
                     >
-                      {task.selected_arm_name.slice(0, 7)}
+                      {(task.selected_arm_name ?? 'Unknown').slice(0, 7)}
                     </text>
                   </g>
                 );

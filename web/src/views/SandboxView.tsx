@@ -1,7 +1,7 @@
-// OctopAI v1.0.1 — Fuel-Metered WebAssembly Actor Sandbox View
+// OctopAI v1.1.0 — Fuel-Metered WebAssembly Actor Sandbox View
 // Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
 
-import { useCallback, useEffect, useState, type ChangeEvent, type DragEvent, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type DragEvent, type FormEvent } from 'react';
 import { Box, Play, ShieldAlert, Upload } from 'lucide-react';
 import {
   EmptyState,
@@ -40,6 +40,8 @@ export function SandboxView({ userRole, onRefreshStatus, notify }: SandboxViewPr
   const [errMsg, setErrMsg] = useState<string | null>(null);
 
   const [selectedId, setSelectedId] = useState('');
+  const selectedIdRef = useRef('');
+  selectedIdRef.current = selectedId;
   const [fnName, setFnName] = useState('');
   const [argInputs, setArgInputs] = useState<string[]>([]);
   const [fuelLimit, setFuelLimit] = useState(50_000);
@@ -88,22 +90,17 @@ export function SandboxView({ userRole, onRefreshStatus, notify }: SandboxViewPr
       setRuns(res.recent_runs ?? []);
       setErrMsg(null);
       if (res.modules?.length) {
-        setSelectedId((prev) => {
-          if (prev && res.modules.some((m) => m.id === prev)) return prev;
-          const first = res.modules[0];
-          const exps = (first.exports ?? []).map(normalizeWasmExport);
-          if (exps.length > 0) {
-            selectFunction(exps[0].name, exps[0].params.length);
-          }
-          return first.id;
-        });
+        const currentId = selectedIdRef.current;
+        if (!currentId || !res.modules.some((m) => m.id === currentId)) {
+          selectModule(res.modules[0]);
+        }
       }
     } catch (err) {
       setErrMsg(errorMessage(err));
     } finally {
       setLoading(false);
     }
-  }, [selectFunction]);
+  }, [selectModule]);
 
   useEffect(() => {
     void load();
@@ -119,9 +116,14 @@ export function SandboxView({ userRole, onRefreshStatus, notify }: SandboxViewPr
     setErrMsg(null);
     const parsedArgs: number[] = [];
     for (const raw of argInputs) {
-      const n = Number(raw.trim());
-      if (!Number.isInteger(n)) {
+      const trimmed = raw.trim();
+      if (!/^-?\d+$/.test(trimmed)) {
         setErrMsg(`Argument "${raw}" must be an integer.`);
+        return;
+      }
+      const n = Number(trimmed);
+      if (!Number.isSafeInteger(n)) {
+        setErrMsg(`Argument "${raw}" is outside safe integer range.`);
         return;
       }
       parsedArgs.push(n);
@@ -161,7 +163,13 @@ export function SandboxView({ userRole, onRefreshStatus, notify }: SandboxViewPr
       setErrMsg(`File is ${formatBytes(file.size)}; maximum allowed is 256 KiB.`);
       return;
     }
-    const buf = await file.arrayBuffer();
+    let buf: ArrayBuffer;
+    try {
+      buf = await file.arrayBuffer();
+    } catch {
+      setErrMsg('Could not read the selected file.');
+      return;
+    }
     const bytes = new Uint8Array(buf);
     if (!isValidWasmHeader(bytes)) {
       setErrMsg('Not a valid WebAssembly binary (missing \\0asm v1 header).');
@@ -176,6 +184,7 @@ export function SandboxView({ userRole, onRefreshStatus, notify }: SandboxViewPr
 
   const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (file) void ingestFile(file);
   };
 
@@ -288,7 +297,7 @@ export function SandboxView({ userRole, onRefreshStatus, notify }: SandboxViewPr
               }}
               onDragLeave={() => setDragging(false)}
               onDrop={handleDrop}
-              className={`flex flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed p-4 text-center text-xs cursor-pointer transition ${
+              className={`flex flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed p-4 text-center text-xs cursor-pointer transition focus-within:ring-2 focus-within:ring-[var(--focus-ring)] ${
                 dragging
                   ? 'border-[var(--teal)] bg-[var(--teal-soft)]'
                   : 'border-[var(--border-strong)] bg-[var(--bg-inset)]'

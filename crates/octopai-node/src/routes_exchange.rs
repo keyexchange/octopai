@@ -72,11 +72,12 @@ pub async fn ledger_overview(
         .collect();
     let mandates =
         db::list_mandates(&conn, &user.workspace_id).map_err(|e| ApiError::internal("ldg_m", e))?;
-    let escrows: Vec<_> = db::list_escrows(&conn, 50)
-        .map_err(|e| ApiError::internal("ldg_esc", e))?
-        .into_iter()
-        .filter(|e| user.workspace_id == db::DEFAULT_WORKSPACE || e.payer_account == user.wallet_id)
-        .collect();
+    let escrows = if user.workspace_id == db::DEFAULT_WORKSPACE {
+        db::list_escrows(&conn, 50).map_err(|e| ApiError::internal("ldg_esc", e))?
+    } else {
+        db::list_escrows_for_workspace(&conn, &user.workspace_id, 50)
+            .map_err(|e| ApiError::internal("ldg_esc", e))?
+    };
 
     Ok(Json(json!({
         "accounts": visible_accounts,
@@ -102,9 +103,19 @@ pub async fn ledger_transfer(
     Json(req): Json<TransferReq>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
     let user = authenticate(&state, &headers, Role::Operator, true)?;
-    if !can_debit_account(&user, req.from_account.trim()) {
+    let from_account = req.from_account.trim();
+    let to_account = req.to_account.trim();
+    if !can_debit_account(&user, from_account) {
         return Err(ApiError::forbidden(
             "You are not authorized to debit that account.",
+        ));
+    }
+    if matches!(
+        to_account,
+        db::ACCT_RESERVE | db::ACCT_ESCROW | db::ACCT_SLASH_POOL
+    ) {
+        return Err(ApiError::bad_request(
+            "Direct transfers to system reserve, escrow, or slash pool accounts are not permitted.",
         ));
     }
     let memo = req
@@ -123,7 +134,7 @@ pub async fn ledger_transfer(
             .ok_or_else(|| ApiError::not_found("Mandate not found."))?;
         check_mandate(
             &m,
-            req.from_account.trim(),
+            from_account,
             req.amount_ukex,
             "transfer",
             &state.identity.ed25519.public_key_hex(),
@@ -134,11 +145,30 @@ pub async fn ledger_transfer(
     let tx = conn
         .unchecked_transaction()
         .map_err(|e| ApiError::internal("tx_begin", e))?;
+    if from_account.starts_with("acct:arm-") && user.role != Role::Admin {
+        let arm_bal: Option<(i64, i64)> = tx
+            .query_row(
+                "SELECT ac.balance_ukex, a.stake_ukex
+                 FROM accounts ac JOIN arms a ON a.wallet_id = ac.id
+                 WHERE ac.id = ?1",
+                params![from_account],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+            .map_err(|e| ApiError::internal("tx_arm_stake", e))?;
+        if let Some((bal, stake)) = arm_bal {
+            if bal.saturating_sub(req.amount_ukex) < stake {
+                return Err(ApiError::forbidden(
+                    "Debiting an arm wallet below its BFT stake requires admin role.",
+                ));
+            }
+        }
+    }
     let entry = db::post_ledger_entry_in_tx(
         &tx,
         &state.identity.ed25519,
-        req.from_account.trim(),
-        req.to_account.trim(),
+        from_account,
+        to_account,
         req.amount_ukex,
         "transfer",
         &memo,
@@ -163,8 +193,9 @@ pub async fn ledger_transfer(
     }
     tx.commit()
         .map_err(|e| ApiError::internal("tx_commit", e))?;
-    state.emit_event(
+    state.emit_workspace_event(
         &conn,
+        &user.workspace_id,
         &format!("octopai/{}/ledger/transfer", state.config.node.fabric_name),
         "ledger",
         json!({ "entry_id": entry.id, "from": entry.debit_account, "to": entry.credit_account, "amount_ukex": entry.amount_ukex }),
@@ -177,15 +208,17 @@ pub async fn ledger_verify(
     headers: HeaderMap,
 ) -> ApiResult<Json<Value>> {
     let _user = authenticate(&state, &headers, Role::Viewer, false)?;
-    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
-    let accounts = db::list_accounts(&conn).map_err(|e| ApiError::internal("lv_a", e))?;
-    let entries =
-        db::list_ledger_entries(&conn, None).map_err(|e| ApiError::internal("lv_e", e))?;
-    let inv = verify_ledger(
-        &accounts,
-        &entries,
-        &state.identity.ed25519.public_key_hex(),
-    );
+    let (accounts, entries) = {
+        let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+        let accounts = db::list_accounts(&conn).map_err(|e| ApiError::internal("lv_a", e))?;
+        let entries =
+            db::list_ledger_entries(&conn, None).map_err(|e| ApiError::internal("lv_e", e))?;
+        (accounts, entries)
+    };
+    let pub_hex = state.identity.ed25519.public_key_hex();
+    let inv = tokio::task::spawn_blocking(move || verify_ledger(&accounts, &entries, &pub_hex))
+        .await
+        .map_err(|e| ApiError::internal("lv_join", e))?;
     Ok(Json(serde_json::to_value(inv).unwrap_or(Value::Null)))
 }
 
@@ -256,12 +289,18 @@ pub async fn create_mandate(
         .map(|s| s.trim().to_lowercase())
         .filter(|s| !s.is_empty())
         .collect();
+    if cats.is_empty() {
+        return Err(ApiError::bad_request(
+            "allowed_categories cannot be empty; pass [\"*\"] for all categories.",
+        ));
+    }
     let id = format!("mnd_{}", Uuid::new_v4().simple());
     let now = Utc::now();
     let expires_at = (now + Duration::seconds(ttl)).to_rfc3339();
     let created_at = now.to_rfc3339();
     let sig = state.identity.ed25519.sign_hex(&mandate_sign_bytes(
         &id,
+        &user.workspace_id,
         &account_id,
         req.max_total_ukex,
         req.max_per_tx_ukex,
@@ -417,9 +456,13 @@ pub async fn create_product(
         .map_err(|e| ApiError::internal("prod_arm", e))?
         .ok_or_else(|| ApiError::bad_request("Unknown producer_arm_id."))?;
 
-    let mut parents: Vec<String> = req
-        .parent_product_ids
-        .unwrap_or_default()
+    let raw_parents = req.parent_product_ids.unwrap_or_default();
+    if raw_parents.len() > 16 {
+        return Err(ApiError::bad_request(
+            "At most 16 parent_product_ids are allowed.",
+        ));
+    }
+    let mut parents: Vec<String> = raw_parents
         .into_iter()
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
@@ -754,8 +797,9 @@ pub async fn purchase_product(
     tx.commit()
         .map_err(|e| ApiError::internal("buy_tx_commit", e))?;
 
-    state.emit_event(
+    state.emit_workspace_event(
         &conn,
+        &user.workspace_id,
         &format!("octopai/{}/ledger/purchase", state.config.node.fabric_name),
         "ledger",
         json!({ "product_id": id, "title": title, "buyer": buyer, "amount_ukex": price, "royalties": royalties_paid.len() }),

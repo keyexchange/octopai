@@ -4,7 +4,7 @@
 //!    lowest-salience / oldest entries are automatically paged out to Semantic.
 //! 2. **Semantic Memory**: 256-d normalized vectors with a **1-bit binary-quantized
 //!    code** (32 bytes, popcount Hamming prefilter inspired by RaBitQ/BQ) + exact
-//!    cosine rerank + BM25-like lexical overlap.
+//!    cosine rerank + weighted query-term coverage.
 //! 3. **Archival Storage**: Cold pages serialized to **TOON** and compressed with
 //!    **LZ4**, reporting exact saved bytes and supporting instant page-in.
 
@@ -104,26 +104,34 @@ pub fn binary_quantize(vec: &[f32]) -> [u8; BINARY_CODE_BYTES] {
     code
 }
 
+fn sanitize_finite(v: f64) -> f64 {
+    if v.is_finite() {
+        v
+    } else {
+        0.0
+    }
+}
+
 /// Normalized Hamming similarity in `[0.0, 1.0]` using fast `count_ones` popcount.
+/// Returns `0.0` if either slice is empty or lengths differ.
 pub fn hamming_similarity(a: &[u8], b: &[u8]) -> f64 {
-    let len = a.len().min(b.len());
-    if len == 0 {
+    if a.is_empty() || a.len() != b.len() {
         return 0.0;
     }
-    let diff_bits: u32 = a[..len]
+    let diff_bits: u32 = a
         .iter()
-        .zip(&b[..len])
+        .zip(b.iter())
         .map(|(&x, &y)| (x ^ y).count_ones())
         .sum();
-    let total_bits = (len * 8) as f64;
+    let total_bits = (a.len() * 8) as f64;
     1.0 - (diff_bits as f64 / total_bits)
 }
 
-/// Tokenize text into lowercase alphanumeric terms for lexical scoring.
+/// Tokenize text into lowercase alphanumeric terms of at least 2 Unicode scalar values.
 fn tokenize(s: &str) -> BTreeSet<String> {
     s.to_lowercase()
         .split(|c: char| !c.is_alphanumeric())
-        .filter(|w| w.len() >= 2)
+        .filter(|w| w.chars().count() >= 2)
         .map(str::to_string)
         .collect()
 }
@@ -152,18 +160,34 @@ pub fn lexical_overlap(
 }
 
 /// Pack a memory entry into TOON + LZ4 archival bytes, returning `(compressed_bytes, raw_json_bytes)`.
-pub fn pack_archival(title: &str, content: &str, tags: &[String]) -> (Vec<u8>, usize) {
+/// Rejects payloads whose TOON encoding exceeds `MAX_ARCHIVE_BYTES`.
+pub fn try_pack_archival(
+    title: &str,
+    content: &str,
+    tags: &[String],
+) -> Result<(Vec<u8>, usize), CodecError> {
     let val = serde_json::json!({
         "title": title,
         "content": content,
         "tags": tags,
     });
-    let raw_json_len = serde_json::to_string_pretty(&val)
+    let raw_json_len = serde_json::to_string(&val)
         .map(|s| s.len())
         .unwrap_or(content.len());
     let toon = encode_toon(&val);
+    if toon.len() > MAX_ARCHIVE_BYTES {
+        return Err(CodecError::InvalidPacket(format!(
+            "archival payload exceeds maximum size of {MAX_ARCHIVE_BYTES} bytes ({} bytes)",
+            toon.len()
+        )));
+    }
     let compressed = lz4_compress(toon.as_bytes());
-    (compressed, raw_json_len)
+    Ok((compressed, raw_json_len))
+}
+
+/// Pack a memory entry into TOON + LZ4 archival bytes, returning `(compressed_bytes, raw_json_bytes)`.
+pub fn pack_archival(title: &str, content: &str, tags: &[String]) -> (Vec<u8>, usize) {
+    try_pack_archival(title, content, tags).unwrap_or_default()
 }
 
 /// Unpack a TOON + LZ4 archival blob back into UTF-8 TOON string.
@@ -184,16 +208,19 @@ pub fn select_evictions(
     budget_tokens: usize,
     keep_id: &str,
 ) -> Vec<String> {
-    let mut total: usize = working_items.iter().map(|i| i.token_count).sum();
+    let mut total: usize = working_items
+        .iter()
+        .map(|i| i.token_count)
+        .fold(0usize, usize::saturating_add);
     if total <= budget_tokens {
         return Vec::new();
     }
     let mut candidates: Vec<&MemoryItem> =
         working_items.iter().filter(|i| i.id != keep_id).collect();
-    // Evict lowest salience first, then oldest updated_at
+    // Evict lowest sanitized salience first, then oldest updated_at
     candidates.sort_by(|a, b| {
-        a.salience
-            .total_cmp(&b.salience)
+        sanitize_finite(a.salience)
+            .total_cmp(&sanitize_finite(b.salience))
             .then_with(|| a.updated_at.cmp(&b.updated_at))
     });
     let mut evicted = Vec::new();
@@ -217,38 +244,54 @@ pub fn search_memories(
     let start = Instant::now();
     let k = top_k.clamp(1, 50);
     let q_vec = embed_text_local(query);
+    let q_nonzero = q_vec.iter().any(|&v| v.is_finite() && v != 0.0);
     let q_bin = binary_quantize(&q_vec);
     let q_terms = tokenize(query);
 
-    // Stage 1: fast 1-bit Hamming prefilter when enabled and corpus is larger than 4*k
+    // Stage 1: fast 1-bit Hamming prefilter when enabled, query is non-zero, and corpus > 4*k
     let mut pre: Vec<(usize, f64)> = items
         .iter()
         .enumerate()
-        .map(|(idx, (_, _, bin))| (idx, hamming_similarity(&q_bin, bin)))
+        .map(|(idx, (_, _, bin))| {
+            let h = if q_nonzero {
+                hamming_similarity(&q_bin, bin)
+            } else {
+                0.0
+            };
+            (idx, h)
+        })
         .collect();
 
     let shortlist_cap = (k * 4).max(16);
-    if use_binary_prefilter && pre.len() > shortlist_cap {
+    if use_binary_prefilter && q_nonzero && pre.len() > shortlist_cap {
         pre.sort_by(|a, b| b.1.total_cmp(&a.1));
         pre.truncate(shortlist_cap);
     }
     let candidates_scanned = pre.len();
 
-    // Stage 2: exact cosine + lexical + mild salience rerank
+    // Stage 2: exact cosine + weighted query-term coverage + mild salience rerank
     let mut hits: Vec<MemorySearchHit> = pre
         .into_iter()
         .map(|(idx, h_sim)| {
             let (item, vec, _) = &items[idx];
-            let cos = cosine_similarity(&q_vec, vec).max(0.0);
-            let lex = lexical_overlap(&q_terms, &item.title, &item.content, &item.tags);
+            let cos = sanitize_finite(cosine_similarity(&q_vec, vec)).max(0.0);
+            let lex = sanitize_finite(lexical_overlap(
+                &q_terms,
+                &item.title,
+                &item.content,
+                &item.tags,
+            ))
+            .clamp(0.0, 1.0);
+            let h_sim_clean = sanitize_finite(h_sim).clamp(0.0, 1.0);
+            let salience = sanitize_finite(item.salience).clamp(0.0, 1.0);
             let score =
-                0.50 * cos + 0.35 * lex + 0.10 * h_sim + 0.05 * item.salience.clamp(0.0, 1.0);
+                sanitize_finite(0.50 * cos + 0.35 * lex + 0.10 * h_sim_clean + 0.05 * salience);
             MemorySearchHit {
                 item: item.clone(),
                 score: (score * 10_000.0).round() / 10_000.0,
                 cosine: (cos * 10_000.0).round() / 10_000.0,
                 lexical: (lex * 10_000.0).round() / 10_000.0,
-                hamming_similarity: (h_sim * 10_000.0).round() / 10_000.0,
+                hamming_similarity: (h_sim_clean * 10_000.0).round() / 10_000.0,
             }
         })
         .collect();
@@ -272,9 +315,18 @@ pub fn encode_f32_blob(vec: &[f32]) -> Vec<u8> {
 }
 
 pub fn decode_f32_blob(blob: &[u8]) -> Vec<f32> {
-    blob.chunks_exact(4)
-        .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
-        .collect()
+    if blob.len() % 4 != 0 {
+        return Vec::new();
+    }
+    let mut out = Vec::with_capacity(blob.len() / 4);
+    for c in blob.chunks_exact(4) {
+        let v = f32::from_le_bytes([c[0], c[1], c[2], c[3]]);
+        if !v.is_finite() {
+            return Vec::new();
+        }
+        out.push(v);
+    }
+    out
 }
 
 #[cfg(test)]
@@ -357,5 +409,61 @@ mod tests {
         assert!(toon.contains("Title"));
         assert_eq!(MemoryTier::parse("archival"), Some(MemoryTier::Archival));
         assert_eq!(MemoryTier::parse("nope"), None);
+    }
+
+    #[test]
+    fn sanitizes_non_finite_salience_and_saturates_eviction_totals() {
+        let items = vec![
+            mk("nan", "a", "a", f64::NAN, usize::MAX),
+            mk("high", "b", "b", 0.9, 10),
+            mk("keep", "c", "c", 0.5, 10),
+        ];
+        // NaN salience is sanitized to 0.0, so "nan" is evicted first without overflowing total.
+        let evicted = select_evictions(&items, 20, "keep");
+        assert_eq!(evicted, vec!["nan".to_string()]);
+
+        let indexed = vec![(
+            mk("nan_doc", "hello world", "some content", f64::NAN, 10),
+            embed_text_local("hello world"),
+            binary_quantize(&embed_text_local("hello world")).to_vec(),
+        )];
+        let res = search_memories(&indexed, "hello", 5, true);
+        assert!(res.results[0].score.is_finite());
+    }
+
+    #[test]
+    fn memory_edge_cases_unicode_zero_query_hamming_blob_and_archival_limit() {
+        // Single-char multibyte Unicode token is excluded by chars().count() >= 2.
+        assert!(tokenize("é").is_empty());
+        assert_eq!(tokenize("éa").len(), 1);
+
+        // Hamming similarity rejects empty or mismatched lengths.
+        assert_eq!(hamming_similarity(&[], &[]), 0.0);
+        assert_eq!(hamming_similarity(&[0xff], &[0xff, 0xff]), 0.0);
+
+        // decode_f32_blob rejects misaligned lengths and non-finite floats.
+        assert!(decode_f32_blob(&[1, 2, 3]).is_empty());
+        let bad_blob = encode_f32_blob(&[1.0, f32::NAN, 2.0]);
+        assert!(decode_f32_blob(&bad_blob).is_empty());
+        let inf_blob = encode_f32_blob(&[f32::INFINITY]);
+        assert!(decode_f32_blob(&inf_blob).is_empty());
+
+        // All-zero query must not award Hamming similarity to empty docs or prefilter them.
+        let empty_vec = vec![0.0f32; EMBED_DIMS];
+        let empty_bin = binary_quantize(&empty_vec).to_vec();
+        let indexed = vec![(mk("e", "", "", 0.0, 1), empty_vec, empty_bin)];
+        let res = search_memories(&indexed, "   ", 5, true);
+        assert_eq!(res.results[0].hamming_similarity, 0.0);
+        assert_eq!(res.results[0].score, 0.0);
+
+        // try_pack_archival rejects oversized TOON payloads and uses compact JSON for raw_json_len.
+        let huge = "a".repeat(MAX_ARCHIVE_BYTES + 128);
+        assert!(try_pack_archival("t", &huge, &[]).is_err());
+        let (_, raw_len) = try_pack_archival("t", "body", &[]).unwrap();
+        let compact_len =
+            serde_json::to_string(&serde_json::json!({"title":"t","content":"body","tags":[]}))
+                .unwrap()
+                .len();
+        assert_eq!(raw_len, compact_len);
     }
 }

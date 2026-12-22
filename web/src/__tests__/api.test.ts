@@ -30,6 +30,14 @@ describe('api client', () => {
     expect(getCachedCsrfToken()).toBe('tok-1');
     expect(window.localStorage.length).toBe(0);
 
+    // Concurrent forceRefresh calls are also deduplicated
+    const spy2 = vi.fn().mockResolvedValue(jsonResponse({ csrf_token: 'tok-2' }));
+    vi.stubGlobal('fetch', spy2);
+    const [c, d] = await Promise.all([ensureCsrfToken(true), ensureCsrfToken(true)]);
+    expect(c).toBe('tok-2');
+    expect(d).toBe('tok-2');
+    expect(spy2).toHaveBeenCalledTimes(1);
+
     clearCsrfToken();
     expect(getCachedCsrfToken()).toBeNull();
   });
@@ -83,7 +91,7 @@ describe('api client', () => {
     expect(getCachedCsrfToken()).toBeNull();
   });
 
-  it('invokes unauthorized handler on 401 for non-auth GET and POST', async () => {
+  it('invokes unauthorized handler on 401 for non-auth endpoints and /api/v1/auth/api-keys, not login', async () => {
     const onUnauth = vi.fn();
     setUnauthorizedHandler(onUnauth);
     setCsrfToken('tok');
@@ -92,11 +100,15 @@ describe('api client', () => {
       vi
         .fn()
         .mockResolvedValueOnce(new Response('plain text error', { status: 401 }))
-        .mockResolvedValueOnce(jsonResponse({ error: { code: 'unauthorized', message: 'expired' } }, 401)),
+        .mockResolvedValueOnce(jsonResponse({ error: { code: 'unauthorized', message: 'expired' } }, 401))
+        .mockResolvedValueOnce(jsonResponse({ error: { code: 'unauthorized', message: 'expired key list' } }, 401))
+        .mockResolvedValueOnce(jsonResponse({ error: { code: 'unauthorized', message: 'bad pass' } }, 401)),
     );
     await expect(api.getArms()).rejects.toBeInstanceOf(ApiError);
     await expect(api.publishMesh({ key_expr: 'octopai/x', payload: {} })).rejects.toThrow('expired');
-    expect(onUnauth).toHaveBeenCalledTimes(2);
+    await expect(api.listApiKeys()).rejects.toThrow('expired key list');
+    await expect(api.login({ username: 'ash', password: 'wrong' })).rejects.toThrow('bad pass');
+    expect(onUnauth).toHaveBeenCalledTimes(3);
   });
 
   it('handles x402 payment_required, granted, and error responses', async () => {
@@ -160,7 +172,7 @@ describe('api client', () => {
     await api.revokeApiKey('k2');
     await api.setArmFault('arm-coral', { fault_mode: 'none' });
     await api.createArm({ name: 'Kelp', emoji: '🐙', role: 'r', specialty: 's', accent: '#14B8A6', tier: 'edge', capabilities: ['a'], base_cost_ukex: 500 });
-    await api.previewRoute({ prompt: 'hi' });
+    await api.previewRoute({ prompt: 'hi', max_budget_ukex: 50000 });
     await api.routeTask({ prompt: 'hi', strategy: 'balanced', require_bft: false, compress_payload: false, max_budget_ukex: 1000, mandate_id: null, preferred_provider_id: null, context_json: null });
     await api.listTasks();
     await api.getTask('t1');

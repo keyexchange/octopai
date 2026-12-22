@@ -1,4 +1,4 @@
-// OctopAI v1.0.1 — TOON & Graphlink v2 Codecs Workbench
+// OctopAI v1.1.0 — TOON & Graphlink v2 Codecs Workbench
 // Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
 
 import { useCallback, useEffect, useState } from 'react';
@@ -68,13 +68,15 @@ export function CodecsView({ userRole, notify }: CodecsViewProps) {
   const [vecRes, setVecRes] = useState<GraphlinkCompressResponse | null>(null);
 
   const [history, setHistory] = useState<CodecHistoryItem[]>([]);
+  const [historyErr, setHistoryErr] = useState<string | null>(null);
 
   const loadHistory = useCallback(async () => {
     try {
       const items = await api.getCodecHistory();
       setHistory(items);
-    } catch {
-      // History stays empty if endpoint unavailable; primary actions report their own errors.
+      setHistoryErr(null);
+    } catch (err) {
+      setHistoryErr(errorMessage(err, 'Could not load compression history.'));
     }
   }, []);
 
@@ -646,7 +648,13 @@ export function CodecsView({ userRole, notify }: CodecsViewProps) {
       {/* Live Compression History SVG chart */}
       <section className="octo-card p-5 space-y-3">
         <h2 className="text-base font-bold text-ink">Compression history</h2>
-        {recentHistory.length === 0 ? (
+        {historyErr ? (
+          <ErrorBanner
+            title="Could not load history"
+            message={historyErr}
+            onRetry={() => void loadHistory()}
+          />
+        ) : recentHistory.length === 0 ? (
           <EmptyState
             compact
             sticker="compressed"

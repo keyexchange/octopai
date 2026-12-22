@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ArmInspectorDrawer } from '../components/ArmInspectorDrawer';
 import { AuthScreen } from '../components/AuthScreen';
 import { CommandPalette } from '../components/CommandPalette';
+import { ErrorBoundary } from '../components/ErrorBoundary';
 import { FabricMap } from '../components/FabricMap';
 import { ConfirmModal, Drawer, Modal } from '../components/Modal';
 import {
@@ -23,10 +24,13 @@ import { installFetchStub, jsonResponse, makeTestArms, TEST_QUORUM, TEST_STATUS,
 describe('shared UI components', () => {
   beforeEach(() => clearCsrfToken());
 
-  it('renders ToastHost with sticker and dismisses', async () => {
+  it('renders ToastHost with mounted aria-live region when empty, sticker, and dismisses', async () => {
     const onDismiss = vi.fn();
     const { rerender } = render(<ToastHost toasts={[]} onDismiss={onDismiss} />);
-    expect(screen.queryByLabelText('Notifications')).toBeNull();
+    const live = screen.getByLabelText('Notifications');
+    expect(live.getAttribute('aria-live')).toBe('polite');
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
 
     rerender(
       <ToastHost
@@ -311,5 +315,40 @@ describe('shared UI components', () => {
 
     await userEvent.click(screen.getByLabelText('Switch to dark theme'));
     expect(onToggle).toHaveBeenCalled();
+
+    // Hides Create Workspace tab when allow_public_registration is false
+    rerender(
+      <AuthScreen
+        status={{ ...TEST_STATUS, allow_public_registration: false }}
+        statusError={null}
+        setupRequired={false}
+        theme="dark"
+        onToggleTheme={onToggle}
+        onRetryStatus={onRetry}
+        onAuthenticated={onAuth}
+      />,
+    );
+    expect(screen.queryByRole('tab', { name: 'Create Workspace' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Sign In' })).toBeTruthy();
+  });
+
+  it('catches rendering crashes inside ErrorBoundary and offers reload recovery', () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    function Boom(): never {
+      throw new Error('Synthetic render boom');
+    }
+    try {
+      render(
+        <ErrorBoundary>
+          <Boom />
+        </ErrorBoundary>,
+      );
+      expect(screen.getByRole('alert')).toBeTruthy();
+      expect(screen.getByText('Something went wrong')).toBeTruthy();
+      expect(screen.getByText('Synthetic render boom')).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Reload Studio' })).toBeTruthy();
+    } finally {
+      errSpy.mockRestore();
+    }
   });
 });

@@ -22,6 +22,7 @@ use thiserror::Error;
 pub const GRAPHLINK_MAGIC: &[u8; 4] = b"GLK2";
 pub const MAX_VECTOR_DIMS: usize = 65_536;
 pub const EMBED_DIMS: usize = 256;
+pub const MAX_TOON_DEPTH: usize = 128;
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum CodecError {
@@ -337,7 +338,11 @@ pub fn decode_toon(input: &str) -> Result<Value, CodecError> {
         if raw.trim().is_empty() {
             continue;
         }
-        if raw.contains('\t') && raw.starts_with('\t') {
+        if raw
+            .bytes()
+            .take_while(|&b| b == b' ' || b == b'\t')
+            .any(|b| b == b'\t')
+        {
             return Err(CodecError::ToonParse {
                 line: idx + 1,
                 message: "tabs are not allowed for indentation".into(),
@@ -368,6 +373,7 @@ pub fn decode_toon(input: &str) -> Result<Value, CodecError> {
                 len,
                 cols,
                 rest,
+                0,
             )?;
             if pos != lines.len() {
                 return Err(CodecError::ToonParse {
@@ -381,7 +387,7 @@ pub fn decode_toon(input: &str) -> Result<Value, CodecError> {
     if lines.len() == 1 && !has_unquoted_colon(lines[0].text) {
         return parse_primitive(lines[0].text, lines[0].num);
     }
-    let obj = parse_object(&lines, &mut pos, lines[0].indent)?;
+    let obj = parse_object(&lines, &mut pos, lines[0].indent, 0)?;
     if pos != lines.len() {
         return Err(CodecError::ToonParse {
             line: lines[pos].num,
@@ -546,7 +552,15 @@ fn parse_object(
     lines: &[Line<'_>],
     pos: &mut usize,
     indent: usize,
+    depth: usize,
 ) -> Result<Map<String, Value>, CodecError> {
+    if depth > MAX_TOON_DEPTH {
+        let line_num = lines.get(*pos).map_or(1, |l| l.num);
+        return Err(CodecError::ToonParse {
+            line: line_num,
+            message: format!("maximum nesting depth ({MAX_TOON_DEPTH}) exceeded"),
+        });
+    }
     let mut map = Map::new();
     while *pos < lines.len() {
         let line = &lines[*pos];
@@ -563,7 +577,16 @@ fn parse_object(
             let line_num = line.num;
             let line_indent = line.indent;
             *pos += 1;
-            let arr = parse_array_body(lines, pos, line_indent, line_num, len, cols, rest)?;
+            let arr = parse_array_body(
+                lines,
+                pos,
+                line_indent,
+                line_num,
+                len,
+                cols,
+                rest,
+                depth + 1,
+            )?;
             map.insert(key, arr);
             continue;
         }
@@ -589,7 +612,7 @@ fn parse_object(
             map.insert(key, parse_primitive(rest, line_num)?);
         } else if *pos < lines.len() && lines[*pos].indent > indent {
             let child_indent = lines[*pos].indent;
-            let inner = parse_object(lines, pos, child_indent)?;
+            let inner = parse_object(lines, pos, child_indent, depth + 1)?;
             map.insert(key, Value::Object(inner));
         } else {
             map.insert(key, Value::Object(Map::new()));
@@ -598,6 +621,7 @@ fn parse_object(
     Ok(map)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn parse_array_body(
     lines: &[Line<'_>],
     pos: &mut usize,
@@ -606,7 +630,20 @@ fn parse_array_body(
     expected_len: usize,
     cols: Option<Vec<String>>,
     inline_rest: &str,
+    depth: usize,
 ) -> Result<Value, CodecError> {
+    if depth > MAX_TOON_DEPTH {
+        return Err(CodecError::ToonParse {
+            line: header_line,
+            message: format!("maximum nesting depth ({MAX_TOON_DEPTH}) exceeded"),
+        });
+    }
+    if cols.is_some() && !inline_rest.is_empty() {
+        return Err(CodecError::ToonParse {
+            line: header_line,
+            message: "tabular array header cannot include inline values".into(),
+        });
+    }
     if expected_len == 0 && inline_rest.is_empty() {
         return Ok(Value::Array(Vec::new()));
     }
@@ -625,7 +662,16 @@ fn parse_array_body(
         return Ok(Value::Array(out));
     }
     if let Some(cols) = cols {
-        let mut out = Vec::with_capacity(expected_len);
+        let remaining = lines.len().saturating_sub(*pos);
+        if expected_len > remaining {
+            return Err(CodecError::ToonParse {
+                line: header_line,
+                message: format!(
+                    "expected {expected_len} tabular rows, but only {remaining} lines remain"
+                ),
+            });
+        }
+        let mut out = Vec::with_capacity(expected_len.min(1024));
         for _ in 0..expected_len {
             if *pos >= lines.len() || lines[*pos].indent <= header_indent {
                 return Err(CodecError::ToonParse {
@@ -651,7 +697,16 @@ fn parse_array_body(
         return Ok(Value::Array(out));
     }
     // Dash list
-    let mut out = Vec::with_capacity(expected_len);
+    let remaining = lines.len().saturating_sub(*pos);
+    if expected_len > remaining {
+        return Err(CodecError::ToonParse {
+            line: header_line,
+            message: format!(
+                "expected {expected_len} list items, but only {remaining} lines remain"
+            ),
+        });
+    }
+    let mut out = Vec::with_capacity(expected_len.min(1024));
     for _ in 0..expected_len {
         if *pos >= lines.len() || lines[*pos].indent <= header_indent {
             return Err(CodecError::ToonParse {
@@ -671,14 +726,23 @@ fn parse_array_body(
                     let hi = lines[*pos].indent;
                     let hn = lines[*pos].num;
                     *pos += 1;
-                    out.push(parse_array_body(lines, pos, hi, hn, ilen, icols, irest)?);
+                    out.push(parse_array_body(
+                        lines,
+                        pos,
+                        hi,
+                        hn,
+                        ilen,
+                        icols,
+                        irest,
+                        depth + 1,
+                    )?);
                 } else {
                     let ci = lines[*pos].indent;
-                    out.push(Value::Object(parse_object(lines, pos, ci)?));
+                    out.push(Value::Object(parse_object(lines, pos, ci, depth + 1)?));
                 }
             } else {
                 let ci = lines[*pos].indent;
-                out.push(Value::Object(parse_object(lines, pos, ci)?));
+                out.push(Value::Object(parse_object(lines, pos, ci, depth + 1)?));
             }
         } else if let Some(rest) = item_line.text.strip_prefix("- ") {
             *pos += 1;
@@ -799,8 +863,14 @@ pub fn graphlink_compress(
     let dims = baseline.len();
     let mut deltas: Vec<(usize, f32)> = Vec::new();
     for (i, (&b, &c)) in baseline.iter().zip(current.iter()).enumerate() {
-        let d = c - b;
-        if d.abs() > eps {
+        let d_f64 = (c as f64) - (b as f64);
+        let d = d_f64 as f32;
+        if !d.is_finite() {
+            return Err(CodecError::InvalidVector(
+                "delta overflows finite f32 range".into(),
+            ));
+        }
+        if d_f64.abs() > eps as f64 {
             deltas.push((i, d));
         }
     }
@@ -847,9 +917,17 @@ pub fn graphlink_compress(
             s
         }
         QuantMode::Bit1 => {
-            // Mean absolute residual magnitude (optimal L2 1-bit sign scale)
+            // Mean absolute residual magnitude (optimal L2 1-bit sign scale), accumulated in f64.
             let s = if kept > 0 {
-                deltas.iter().map(|&(_, d)| d.abs()).sum::<f32>() / (kept as f32)
+                let mean =
+                    deltas.iter().map(|&(_, d)| (d as f64).abs()).sum::<f64>() / (kept as f64);
+                let mean_f32 = mean as f32;
+                if !mean_f32.is_finite() {
+                    return Err(CodecError::InvalidVector(
+                        "bit1 scale overflows finite f32 range".into(),
+                    ));
+                }
+                mean_f32
             } else {
                 0.0
             };
@@ -879,10 +957,10 @@ pub fn graphlink_compress(
     header.extend_from_slice(&(kept as u32).to_le_bytes());
     header.extend_from_slice(&scale.to_le_bytes());
 
-    let mut check_input = Vec::with_capacity(header.len() + payload.len());
-    check_input.extend_from_slice(&header);
-    check_input.extend_from_slice(&payload);
-    let digest = blake3_bytes(&check_input);
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(&header);
+    hasher.update(&payload);
+    let digest = *hasher.finalize().as_bytes();
 
     let mut packet = Vec::with_capacity(26 + payload.len());
     packet.extend_from_slice(&header);
@@ -949,6 +1027,11 @@ pub fn graphlink_decompress(baseline: &[f32], packet: &[u8]) -> Result<Vec<f32>,
     }
     let mode = QuantMode::from_tag(packet[4])?;
     let flags = packet[5];
+    if flags & !1 != 0 {
+        return Err(CodecError::InvalidPacket(format!(
+            "unsupported flags: 0x{flags:02x}"
+        )));
+    }
     let dims = u32::from_le_bytes(packet[6..10].try_into().unwrap()) as usize;
     let kept = u32::from_le_bytes(packet[10..14].try_into().unwrap()) as usize;
     let scale = f32::from_le_bytes(packet[14..18].try_into().unwrap());
@@ -958,15 +1041,20 @@ pub fn graphlink_decompress(baseline: &[f32], packet: &[u8]) -> Result<Vec<f32>,
     if dims != baseline.len() {
         return Err(CodecError::DimensionMismatch(baseline.len(), dims));
     }
+    if baseline.iter().any(|v| !v.is_finite()) {
+        return Err(CodecError::InvalidVector(
+            "baseline must contain only finite numbers".into(),
+        ));
+    }
     if kept > dims {
         return Err(CodecError::InvalidPacket("kept_dims exceeds dims".into()));
     }
     let tag = &packet[18..26];
     let body = &packet[26..];
-    let mut check_input = Vec::with_capacity(18 + body.len());
-    check_input.extend_from_slice(&packet[..18]);
-    check_input.extend_from_slice(body);
-    let expected = blake3_bytes(&check_input);
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(&packet[..18]);
+    hasher.update(body);
+    let expected = *hasher.finalize().as_bytes();
     if !octopai_crypto::ct_eq(tag, &expected[..8]) {
         return Err(CodecError::ChecksumMismatch);
     }
@@ -992,9 +1080,20 @@ pub fn graphlink_decompress(baseline: &[f32], packet: &[u8]) -> Result<Vec<f32>,
                 "decompressed size exceeds limit".into(),
             ));
         }
-        lz4_flex::decompress_size_prepended(body)
-            .map_err(|e| CodecError::InvalidPacket(format!("lz4: {e}")))?
+        let decompressed = lz4_flex::decompress_size_prepended(body)
+            .map_err(|e| CodecError::InvalidPacket(format!("lz4: {e}")))?;
+        if decompressed.len() > max_payload {
+            return Err(CodecError::InvalidPacket(
+                "decompressed payload exceeds limit".into(),
+            ));
+        }
+        decompressed
     } else {
+        if body.len() > max_payload {
+            return Err(CodecError::InvalidPacket(
+                "uncompressed payload exceeds limit".into(),
+            ));
+        }
         body.to_vec()
     };
 
@@ -1031,6 +1130,11 @@ pub fn graphlink_decompress(baseline: &[f32], packet: &[u8]) -> Result<Vec<f32>,
                 }
                 cursor += 4;
                 out[idx] += d;
+                if !out[idx].is_finite() {
+                    return Err(CodecError::InvalidPacket(
+                        "reconstructed f32 value is not finite".into(),
+                    ));
+                }
             }
         }
         QuantMode::I8 => {
@@ -1041,6 +1145,11 @@ pub fn graphlink_decompress(baseline: &[f32], packet: &[u8]) -> Result<Vec<f32>,
                 let q = raw[cursor] as i8;
                 cursor += 1;
                 out[idx] += (q as f32) * scale;
+                if !out[idx].is_finite() {
+                    return Err(CodecError::InvalidPacket(
+                        "reconstructed i8 value is not finite".into(),
+                    ));
+                }
             }
         }
         QuantMode::Bit1 => {
@@ -1051,8 +1160,19 @@ pub fn graphlink_decompress(baseline: &[f32], packet: &[u8]) -> Result<Vec<f32>,
             for (k, &idx) in indices.iter().enumerate() {
                 let bit = (raw[cursor + k / 8] >> (k % 8)) & 1;
                 out[idx] += if bit == 1 { scale } else { -scale };
+                if !out[idx].is_finite() {
+                    return Err(CodecError::InvalidPacket(
+                        "reconstructed bit1 value is not finite".into(),
+                    ));
+                }
             }
+            cursor += need;
         }
+    }
+    if cursor != raw.len() {
+        return Err(CodecError::InvalidPacket(
+            "trailing bytes in graphlink payload".into(),
+        ));
     }
     Ok(out)
 }
@@ -1090,19 +1210,23 @@ pub fn cosine_similarity(a: &[f32], b: &[f32]) -> f64 {
     let mut na = 0.0f64;
     let mut nb = 0.0f64;
     for (&x, &y) in a.iter().zip(b.iter()) {
+        if !x.is_finite() || !y.is_finite() {
+            return 0.0;
+        }
         let xf = x as f64;
         let yf = y as f64;
         dot += xf * yf;
         na += xf * xf;
         nb += yf * yf;
     }
-    if na == 0.0 && nb == 0.0 {
-        return 1.0;
-    }
-    if na == 0.0 || nb == 0.0 {
+    if na == 0.0 || nb == 0.0 || !na.is_finite() || !nb.is_finite() || !dot.is_finite() {
         return 0.0;
     }
-    (dot / (na.sqrt() * nb.sqrt())).clamp(-1.0, 1.0)
+    let denom = na.sqrt() * nb.sqrt();
+    if denom == 0.0 || !denom.is_finite() {
+        return 0.0;
+    }
+    (dot / denom).clamp(-1.0, 1.0)
 }
 
 /// Deterministic local 256-d signed feature-hashed embedding (unigrams + word bigrams + char 3-grams,
@@ -1417,5 +1541,89 @@ mod tests {
         assert_eq!(decode_toon(&encoded).unwrap(), edge);
         // Non-uniform array must NOT fold to tabular syntax
         assert!(!encoded.contains("non_uniform[2]{"));
+    }
+
+    #[test]
+    fn regression_toon_oom_depth_tabs_inline_tabular_and_graphlink_hardening() {
+        // [C-1] Huge declared array length must fail cleanly without OOM
+        assert!(decode_toon("items[999999999]{a}:\n  1").is_err());
+        assert!(decode_toon("items[999999999]:\n  - 1").is_err());
+
+        // [C-1] Excessive nesting depth must be rejected
+        let mut deep = String::new();
+        for i in 0..=(MAX_TOON_DEPTH + 4) {
+            deep.push_str(&"  ".repeat(i));
+            deep.push_str(&format!("k{i}:\n"));
+        }
+        deep.push_str(&"  ".repeat(MAX_TOON_DEPTH + 5));
+        deep.push_str("leaf: 1\n");
+        assert!(decode_toon(&deep).is_err());
+
+        // [L-5] Tabs anywhere in leading indentation and inline tabular syntax rejected
+        assert!(decode_toon("  \ta: 1").is_err());
+        assert!(decode_toon("a[1]{x}: 1").is_err());
+
+        // [H-6] cosine_similarity returns 0.0 for zero vectors and non-finite inputs
+        assert_eq!(cosine_similarity(&[0.0, 0.0], &[0.0, 0.0]), 0.0);
+        assert_eq!(cosine_similarity(&[f32::NAN, 1.0], &[1.0, 1.0]), 0.0);
+        assert_eq!(cosine_similarity(&[f32::INFINITY, 1.0], &[1.0, 1.0]), 0.0);
+
+        // [M-3] Delta overflow in f32 rejected cleanly via f64 arithmetic
+        assert!(graphlink_compress(&[-f32::MAX], &[f32::MAX], 0.0, QuantMode::F32, None).is_err());
+
+        // [M-3] Graphlink decompress rejects reserved flags, non-finite baseline, trailing bytes,
+        //       and oversized uncompressed payloads
+        let build_raw_pkt =
+            |mode: u8, flags: u8, dims: u32, kept: u32, scale: f32, payload: &[u8]| -> Vec<u8> {
+                let mut header = Vec::with_capacity(18);
+                header.extend_from_slice(GRAPHLINK_MAGIC);
+                header.push(mode);
+                header.push(flags);
+                header.extend_from_slice(&dims.to_le_bytes());
+                header.extend_from_slice(&kept.to_le_bytes());
+                header.extend_from_slice(&scale.to_le_bytes());
+                let mut hasher = blake3::Hasher::new();
+                hasher.update(&header);
+                hasher.update(payload);
+                let digest = *hasher.finalize().as_bytes();
+                let mut pkt = header;
+                pkt.extend_from_slice(&digest[..8]);
+                pkt.extend_from_slice(payload);
+                pkt
+            };
+
+        let reserved_flags_pkt = build_raw_pkt(1, 0x02, 2, 1, 1.0, &[0u8, 1u8]);
+        assert!(matches!(
+            graphlink_decompress(&[0.0, 0.0], &reserved_flags_pkt),
+            Err(CodecError::InvalidPacket(_))
+        ));
+
+        let trailing_pkt = build_raw_pkt(1, 0, 2, 1, 1.0, &[0u8, 1u8, 0xde, 0xad]);
+        assert!(matches!(
+            graphlink_decompress(&[0.0, 0.0], &trailing_pkt),
+            Err(CodecError::InvalidPacket(_))
+        ));
+
+        let valid_pkt = build_raw_pkt(1, 0, 2, 1, 1.0, &[0u8, 1u8]);
+        assert!(matches!(
+            graphlink_decompress(&[f32::NAN, 0.0], &valid_pkt),
+            Err(CodecError::InvalidVector(_))
+        ));
+
+        let overflow_reconstruct = build_raw_pkt(
+            0,
+            0,
+            1,
+            1,
+            1.0,
+            &[0u8]
+                .into_iter()
+                .chain(f32::MAX.to_le_bytes())
+                .collect::<Vec<u8>>(),
+        );
+        assert!(matches!(
+            graphlink_decompress(&[f32::MAX], &overflow_reconstruct),
+            Err(CodecError::InvalidPacket(_))
+        ));
     }
 }

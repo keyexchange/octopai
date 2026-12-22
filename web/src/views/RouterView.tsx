@@ -1,7 +1,7 @@
-// OctopAI v1.0.1 — Cognitive Task Router Studio View
+// OctopAI v1.1.0 — Cognitive Task Router Studio View
 // Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Compass, Eye, Search, Send, ShieldCheck } from 'lucide-react';
 import {
   CopyButton,
@@ -36,6 +36,7 @@ import type {
   ProviderRecord,
   RoutingStrategy,
   TaskRecord,
+  TaskUsage,
   UserRole,
 } from '../lib/types';
 
@@ -72,6 +73,25 @@ function taskStatusTone(status: string): 'good' | 'info' | 'warn' | 'bad' {
   return 'bad';
 }
 
+function formatTaskRealCost(usage: TaskUsage): string {
+  if (usage.real_cost_usd_micros != null) {
+    return `$${(usage.real_cost_usd_micros / 1_000_000).toFixed(6)}`;
+  }
+  if (usage.cost_status === 'partial' && usage.known_cost_usd_micros != null) {
+    return `partial (≥$${(usage.known_cost_usd_micros / 1_000_000).toFixed(6)})`;
+  }
+  return usage.cost_status === 'partial' ? 'partial' : 'unknown';
+}
+
+function isMandateActive(m: Mandate): boolean {
+  if (m.revoked || (m.status && m.status !== 'active')) return false;
+  if (m.expires_at) {
+    const exp = Date.parse(m.expires_at);
+    if (!Number.isNaN(exp) && exp <= Date.now()) return false;
+  }
+  return true;
+}
+
 export function RouterView({
   userRole,
   initialCapability = '',
@@ -95,6 +115,7 @@ export function RouterView({
   const [providers, setProviders] = useState<ProviderRecord[]>([]);
   const [previewCandidates, setPreviewCandidates] = useState<CandidateScore[]>([]);
   const [inferredCap, setInferredCap] = useState<string | null>(null);
+  const [scoredStrategy, setScoredStrategy] = useState<RoutingStrategy | null>(null);
   const [previewBusy, setPreviewBusy] = useState(false);
 
   const [activeTask, setActiveTask] = useState<TaskRecord | null>(null);
@@ -104,6 +125,7 @@ export function RouterView({
   const [searchQuery, setSearchQuery] = useState('');
   const [dispatching, setDispatching] = useState(false);
   const [errMsg, setErrMsg] = useState<string | null>(null);
+  const inspectSeqRef = useRef(0);
 
   useEffect(() => {
     if (initialCapability) setCapability(initialCapability);
@@ -121,11 +143,7 @@ export function RouterView({
       setErrMsg(errorMessage(taskRes.reason));
     }
     if (ledgerRes.status === 'fulfilled') {
-      setMandates(
-        (ledgerRes.value.mandates ?? []).filter(
-          (m) => !m.revoked && (!m.status || m.status === 'active'),
-        ),
-      );
+      setMandates((ledgerRes.value.mandates ?? []).filter(isMandateActive));
     }
     if (provRes.status === 'fulfilled') {
       setProviders(
@@ -149,13 +167,16 @@ export function RouterView({
     }
     setErrMsg(null);
     setPreviewBusy(true);
+    const parsedBudget = parseKexToUkex(maxBudgetKex);
     try {
       const res = await api.previewRoute({
         prompt: promptText.trim(),
         ...(capability ? { capability } : {}),
         strategy,
+        ...(parsedBudget !== null && parsedBudget > 0 ? { max_budget_ukex: parsedBudget } : {}),
       });
       setInferredCap(res.inferred_capability);
+      setScoredStrategy(strategy);
       setPreviewCandidates(res.candidates ?? []);
     } catch (err) {
       setErrMsg(errorMessage(err));
@@ -205,14 +226,15 @@ export function RouterView({
       setActiveSettlement(res.settlement);
       setPreviewCandidates(res.candidates ?? []);
       setInferredCap(res.task.capability);
+      setScoredStrategy(strategy);
       setResultTab('output');
       onPulseArm(res.task.selected_arm_id);
       onMoodFlash(res.task.status === 'completed' ? 'joy' : 'alert');
       notify({
         title:
           res.task.status === 'completed'
-            ? `Completed on ${res.task.selected_arm_name}`
-            : `Task ended: ${res.task.status.replace('_', ' ')}`,
+            ? `Completed on ${res.task.selected_arm_name ?? 'Unknown'}`
+            : `Task ended: ${(res.task.status ?? 'failed').replace('_', ' ')}`,
         message: `${formatMs(res.task.latency_ms)} · ${formatKexCompact(res.task.cost_ukex)}`,
         tone: res.task.status === 'completed' ? 'good' : 'bad',
         sticker: res.task.status === 'completed' ? 'routed' : 'slashed',
@@ -227,13 +249,16 @@ export function RouterView({
   };
 
   const inspectTask = async (id: string) => {
+    const seq = ++inspectSeqRef.current;
     try {
       const detail = await api.getTask(id);
+      if (seq !== inspectSeqRef.current) return;
       setActiveTask(detail.task);
       setActiveSettlement(null);
       if (detail.candidates?.length) setPreviewCandidates(detail.candidates);
       setResultTab('output');
     } catch (err) {
+      if (seq !== inspectSeqRef.current) return;
       notify({ title: 'Could not load task', message: errorMessage(err), tone: 'bad' });
     }
   };
@@ -243,10 +268,10 @@ export function RouterView({
     if (!q) return tasks;
     return tasks.filter(
       (t) =>
-        t.prompt.toLowerCase().includes(q) ||
-        t.selected_arm_name.toLowerCase().includes(q) ||
-        t.capability.toLowerCase().includes(q) ||
-        t.id.toLowerCase().includes(q),
+        (t.prompt ?? '').toLowerCase().includes(q) ||
+        (t.selected_arm_name ?? 'Unknown').toLowerCase().includes(q) ||
+        (t.capability ?? '').toLowerCase().includes(q) ||
+        (t.id ?? '').toLowerCase().includes(q),
     );
   }, [tasks, searchQuery]);
 
@@ -255,13 +280,15 @@ export function RouterView({
     ...previewCandidates.map((c) => Math.max(c.total_score, 0.001)),
   );
 
-  const isLocalKernel = activeTask?.execution_engine.startsWith('local-kernel') ?? false;
+  const isLocalKernel = activeTask?.execution_engine?.startsWith('local-kernel') ?? false;
   const stageTotal = activeTask
     ? Math.max(
         0.001,
-        WATERFALL_STAGES.reduce((acc, s) => acc + Math.max(0, activeTask.stage_timings_ms[s.key] ?? 0), 0),
+        WATERFALL_STAGES.reduce((acc, s) => acc + Math.max(0, activeTask.stage_timings_ms?.[s.key] ?? 0), 0),
       )
     : 1;
+  const hasCustomCapability =
+    Boolean(capability) && !CAPABILITY_OPTIONS.some((opt) => opt.id === capability);
 
   return (
     <div className="space-y-5 octo-view-enter">
@@ -344,6 +371,9 @@ export function RouterView({
                 value={capability}
                 onChange={(e) => setCapability(e.target.value)}
               >
+                {hasCustomCapability ? (
+                  <option value={capability}>{capability}</option>
+                ) : null}
                 {CAPABILITY_OPTIONS.map((opt) => (
                   <option key={opt.id || 'auto'} value={opt.id}>
                     {opt.label}
@@ -392,7 +422,7 @@ export function RouterView({
                 value={providerId}
                 onChange={(e) => setProviderId(e.target.value)}
               >
-                <option value="">Local cognitive kernel (default)</option>
+                <option value="">Arm default (or local kernel if unset)</option>
                 {providers.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name} ({p.kind})
@@ -419,7 +449,7 @@ export function RouterView({
                 onChange={(e) => setCompressPayload(e.target.checked)}
                 className="accent-[var(--teal)] h-4 w-4"
               />
-              Compress with TOON + Graphlink
+              Compress with TOON
             </label>
             <label
               className="inline-flex items-center gap-2 cursor-pointer text-secondary"
@@ -482,7 +512,7 @@ export function RouterView({
               <h2 className="text-base font-bold text-ink">Arm score breakdown</h2>
               <p className="text-xs text-muted">
                 {inferredCap
-                  ? `Scored for capability: ${inferredCap} · strategy: ${strategy.replace('_', ' ')}`
+                  ? `Scored for capability: ${inferredCap} · strategy: ${(scoredStrategy ?? strategy).replace('_', ' ')}`
                   : 'Preview a route or dispatch a task to compare all arms.'}
               </p>
             </div>
@@ -560,19 +590,22 @@ export function RouterView({
             <div className="flex items-center gap-3">
               <img
                 src={armAvatarSrc(activeTask.selected_arm_id)}
-                alt={activeTask.selected_arm_name}
+                alt={activeTask.selected_arm_name ?? 'Unknown'}
                 className="h-12 w-12 rounded-2xl"
               />
               <div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="text-base font-bold text-ink">{activeTask.selected_arm_name}</h2>
+                  <h2 className="text-base font-bold text-ink">
+                    {activeTask.selected_arm_name ?? 'Unknown'}
+                  </h2>
                   <StatusPill tone={taskStatusTone(activeTask.status)}>
-                    {activeTask.status.replace('_', ' ')}
+                    {(activeTask.status ?? 'unknown').replace('_', ' ')}
                   </StatusPill>
                   <StatusPill tone={isLocalKernel ? 'info' : 'coral'}>
-                    {isLocalKernel ? 'Local kernel' : 'External provider'} · {activeTask.execution_engine}
+                    {isLocalKernel ? 'Local kernel' : 'External provider'} ·{' '}
+                    {activeTask.execution_engine ?? 'unknown'}
                   </StatusPill>
-                  {activeTask.bft_height !== null ? (
+                  {activeTask.bft_height != null ? (
                     <StatusPill tone="indigo">
                       <ShieldCheck className="h-3 w-3" />
                       BFT #{activeTask.bft_height}
@@ -595,13 +628,10 @@ export function RouterView({
                   ) : null}
                   {activeTask.usage && activeTask.usage.cost_status !== 'no_external_calls' ? (
                     <StatusPill tone="neutral">
-                      Real cost:{' '}
-                      {activeTask.usage.real_cost_usd_micros !== null
-                        ? `$${(activeTask.usage.real_cost_usd_micros / 1_000_000).toFixed(6)}`
-                        : 'unknown'}
+                      Real cost: {formatTaskRealCost(activeTask.usage)}
                     </StatusPill>
                   ) : null}
-                  {activeTask.compression_saved_pct !== null ? (
+                  {activeTask.compression_saved_pct != null ? (
                     <StatusPill tone="neutral">
                       Saved {formatPct(activeTask.compression_saved_pct)}
                     </StatusPill>
@@ -639,7 +669,7 @@ export function RouterView({
             </div>
             <div className="h-3 w-full rounded-full overflow-hidden flex bg-[var(--bg-subtle)]">
               {WATERFALL_STAGES.map((st) => {
-                const ms = Math.max(0, activeTask.stage_timings_ms[st.key] ?? 0);
+                const ms = Math.max(0, activeTask.stage_timings_ms?.[st.key] ?? 0);
                 return (
                   <div
                     key={st.key}
@@ -656,7 +686,7 @@ export function RouterView({
               {WATERFALL_STAGES.map((st) => (
                 <span key={st.key} className="inline-flex items-center gap-1">
                   <span className="h-2 w-2 rounded-xs" style={{ backgroundColor: st.color }} />
-                  {st.label} {formatMs(activeTask.stage_timings_ms[st.key] ?? 0)}
+                  {st.label} {formatMs(activeTask.stage_timings_ms?.[st.key] ?? 0)}
                 </span>
               ))}
             </div>
@@ -664,9 +694,14 @@ export function RouterView({
 
           {resultTab === 'output' ? (
             <div className="space-y-2">
-              <div className="octo-inset p-4 text-sm text-ink whitespace-pre-wrap leading-relaxed">
-                {activeTask.output_text || activeTask.error || 'No text output returned.'}
-              </div>
+              {activeTask.error ? (
+                <ErrorBanner title="Task error" message={activeTask.error} />
+              ) : null}
+              {activeTask.output_text || !activeTask.error ? (
+                <div className="octo-inset p-4 text-sm text-ink whitespace-pre-wrap leading-relaxed">
+                  {activeTask.output_text || 'No text output returned.'}
+                </div>
+              ) : null}
               {activeTask.review && activeTask.review.status !== 'not_requested' ? (
                 <div className="octo-inset p-3 space-y-1.5 text-xs">
                   <div className="font-semibold text-secondary">
@@ -717,10 +752,10 @@ export function RouterView({
               {activeTask.integrity ? (
                 <div className="octo-inset p-3 space-y-1 md:col-span-2">
                   <div className="text-muted">Integrity vs. answer quality</div>
-                  <div className="font-mono text-ink">
-                    signed={String(activeTask.integrity.signed)} · reviewed=
-                    {String(activeTask.integrity.reviewed)} · bft_includes_reviews=
-                    {String(activeTask.integrity.bft_payload_includes_reviews)}
+                  <div className="text-ink">
+                    Signed: {activeTask.integrity.signed ? 'Yes' : 'No'} · Reviewed:{' '}
+                    {activeTask.integrity.reviewed ? 'Yes' : 'No'} · BFT includes reviews:{' '}
+                    {activeTask.integrity.bft_payload_includes_reviews ? 'Yes' : 'No'}
                   </div>
                   {activeTask.integrity.meaning ? (
                     <div className="text-muted">{activeTask.integrity.meaning}</div>
@@ -741,13 +776,12 @@ export function RouterView({
               {activeTask.usage ? (
                 <div className="octo-inset p-3 space-y-1">
                   <div className="text-muted">Real provider usage &amp; cost</div>
-                  <div className="font-mono text-ink">
-                    calls={activeTask.usage.model_calls} · in=
-                    {activeTask.usage.input_tokens ?? 'unknown'} · out=
-                    {activeTask.usage.output_tokens ?? 'unknown'} · cost=
-                    {activeTask.usage.real_cost_usd_micros !== null
-                      ? `$${(activeTask.usage.real_cost_usd_micros / 1_000_000).toFixed(6)}`
-                      : activeTask.usage.cost_status}
+                  <div className="text-ink tabular">
+                    Calls: {activeTask.usage.model_calls} · Input:{' '}
+                    {activeTask.usage.input_tokens != null ? activeTask.usage.input_tokens : 'unknown'}{' '}
+                    · Output:{' '}
+                    {activeTask.usage.output_tokens != null ? activeTask.usage.output_tokens : 'unknown'}{' '}
+                    · Cost: {formatTaskRealCost(activeTask.usage)}
                   </div>
                 </div>
               ) : null}
@@ -822,16 +856,16 @@ export function RouterView({
                     }}
                     className="cursor-pointer"
                   >
-                    <td className="max-w-xs truncate font-medium text-ink" title={t.prompt}>
-                      {t.prompt}
+                    <td className="max-w-xs truncate font-medium text-ink" title={t.prompt ?? ''}>
+                      {t.prompt ?? ''}
                     </td>
-                    <td className="whitespace-nowrap">{t.selected_arm_name}</td>
+                    <td className="whitespace-nowrap">{t.selected_arm_name ?? 'Unknown'}</td>
                     <td className="font-mono text-xs text-muted whitespace-nowrap">
-                      {shortHash(t.execution_engine, 20, 4)}
+                      {shortHash(t.execution_engine ?? '', 20, 4)}
                     </td>
                     <td>
                       <StatusPill tone={taskStatusTone(t.status)}>
-                        {t.status.replace('_', ' ')}
+                        {(t.status ?? 'unknown').replace('_', ' ')}
                       </StatusPill>
                     </td>
                     <td className="font-mono tabular whitespace-nowrap">{formatMs(t.latency_ms)}</td>
@@ -839,7 +873,7 @@ export function RouterView({
                       {formatKexCompact(t.cost_ukex)}
                     </td>
                     <td className="font-mono tabular whitespace-nowrap">
-                      {t.bft_height !== null ? `#${t.bft_height}` : '—'}
+                      {t.bft_height != null ? `#${t.bft_height}` : '—'}
                     </td>
                     <td className="text-muted whitespace-nowrap">{formatDateTime(t.created_at)}</td>
                   </tr>

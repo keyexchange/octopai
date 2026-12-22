@@ -4,7 +4,7 @@ metadata:
   name: octopai
   labels:
     app.kubernetes.io/name: octopai
-    app.kubernetes.io/version: "1.0.1"
+    app.kubernetes.io/version: "1.1.0"
 spec:
   serviceName: octopai
   replicas: 1
@@ -17,6 +17,7 @@ spec:
         app.kubernetes.io/name: octopai
     spec:
       automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 65
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
@@ -26,7 +27,10 @@ spec:
           type: RuntimeDefault
       containers:
         - name: octopai-node
-          image: octopai:1.0.1
+          # Prefix with your container registry (e.g., ghcr.io/<org>/octopai:1.1.0) for remote clusters.
+          image: octopai:1.1.0
+          imagePullPolicy: IfNotPresent
+          args: ["--config", "/etc/octopai/production.toml"]
           ports:
             - name: https
               containerPort: 8443
@@ -35,6 +39,16 @@ spec:
               value: "production"
             - name: OCTOPAI_BIND
               value: "0.0.0.0:8443"
+            - name: OCTOPAI_NODE_ID
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: OCTOPAI_PUBLIC_URL
+              value: "https://octopai.example.com"
+            - name: OCTOPAI_ALLOWED_ORIGINS
+              value: "https://octopai.example.com"
+            - name: OCTOPAI_ALLOW_PUBLIC_REGISTRATION
+              value: "false"
             - name: OCTOPAI_MASTER_KEY
               valueFrom:
                 secretKeyRef:
@@ -56,6 +70,15 @@ spec:
             limits:
               cpu: "2"
               memory: "1Gi"
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: https
+              scheme: HTTPS
+            initialDelaySeconds: 2
+            periodSeconds: 3
+            timeoutSeconds: 3
+            failureThreshold: 20
           livenessProbe:
             httpGet:
               path: /healthz
@@ -63,6 +86,8 @@ spec:
               scheme: HTTPS
             initialDelaySeconds: 5
             periodSeconds: 15
+            timeoutSeconds: 3
+            failureThreshold: 3
           readinessProbe:
             httpGet:
               path: /readyz
@@ -70,6 +95,8 @@ spec:
               scheme: HTTPS
             initialDelaySeconds: 5
             periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
           volumeMounts:
             - name: data
               mountPath: /var/lib/octopai
@@ -82,6 +109,7 @@ spec:
         - name: tls
           secret:
             secretName: octopai-tls
+            defaultMode: 0400
         - name: tmp
           emptyDir:
             sizeLimit: 64Mi
@@ -98,10 +126,49 @@ apiVersion: v1
 kind: Service
 metadata:
   name: octopai
+  labels:
+    app.kubernetes.io/name: octopai
 spec:
+  clusterIP: None
   selector:
     app.kubernetes.io/name: octopai
   ports:
     - name: https
       port: 443
       targetPort: https
+---
+# Separate ClusterIP Service for Ingress or load-balanced internal callers.
+apiVersion: v1
+kind: Service
+metadata:
+  name: octopai-api
+  labels:
+    app.kubernetes.io/name: octopai
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: octopai
+  ports:
+    - name: https
+      port: 443
+      targetPort: https
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: octopai
+  labels:
+    app.kubernetes.io/name: octopai
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: octopai
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - ports:
+        - protocol: TCP
+          port: 8443
+  egress:
+    - {}

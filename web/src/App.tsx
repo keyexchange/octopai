@@ -1,4 +1,4 @@
-// OctopAI v1.0.1 — Main Studio Application Shell
+// OctopAI v1.1.0 — Main Studio Application Shell
 // Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -19,7 +19,7 @@ import { ArmInspectorDrawer } from './components/ArmInspectorDrawer';
 import { AuthScreen } from './components/AuthScreen';
 import { CommandPalette } from './components/CommandPalette';
 import { Drawer } from './components/Modal';
-import { EmptyState, LoadingBlock, StatusPill } from './components/Primitives';
+import { EmptyState, LoadingBlock, NavIcon, StatusPill } from './components/Primitives';
 import { ToastHost, type NotifyFn, type ToastItem } from './components/ToastHost';
 import { api, clearCsrfToken, errorMessage, setUnauthorizedHandler } from './lib/api';
 import { formatTime, ottiMoodSrc } from './lib/format';
@@ -79,11 +79,19 @@ export function App() {
   const [events, setEvents] = useState<LiveStreamItem[]>([]);
   const [moodOverride, setMoodOverride] = useState<OttiMood | null>(null);
   const moodTimerRef = useRef<number | null>(null);
+  const toastTimersRef = useRef<Map<string, number>>(new Map());
+  const pulseTimersRef = useRef<Map<string, number>>(new Map());
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
   useEffect(() => {
+    const toastTimers = toastTimersRef.current;
+    const pulseTimers = pulseTimersRef.current;
     return () => {
       if (moodTimerRef.current !== null) window.clearTimeout(moodTimerRef.current);
+      for (const timer of toastTimers.values()) window.clearTimeout(timer);
+      toastTimers.clear();
+      for (const timer of pulseTimers.values()) window.clearTimeout(timer);
+      pulseTimers.clear();
     };
   }, []);
 
@@ -96,6 +104,11 @@ export function App() {
   }, []);
 
   const dismissToast = useCallback((id: string) => {
+    const existing = toastTimersRef.current.get(id);
+    if (existing !== undefined) {
+      window.clearTimeout(existing);
+      toastTimersRef.current.delete(id);
+    }
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
@@ -103,9 +116,11 @@ export function App() {
     toastSeq += 1;
     const id = `toast-${Date.now()}-${toastSeq}`;
     setToasts((prev) => [...prev.slice(-4), { ...input, id }]);
-    window.setTimeout(() => {
+    const timer = window.setTimeout(() => {
+      toastTimersRef.current.delete(id);
       setToasts((prev) => prev.filter((t) => t.id !== id));
     }, 5200);
+    toastTimersRef.current.set(id, timer);
   }, []);
 
   const flashMood = useCallback((next: OttiMood) => {
@@ -123,7 +138,10 @@ export function App() {
       next.add(armId);
       return next;
     });
-    window.setTimeout(() => {
+    const prevTimer = pulseTimersRef.current.get(armId);
+    if (prevTimer !== undefined) window.clearTimeout(prevTimer);
+    const timer = window.setTimeout(() => {
+      pulseTimersRef.current.delete(armId);
       setActiveArmIds((prev) => {
         if (!prev.has(armId)) return prev;
         const next = new Set(prev);
@@ -131,6 +149,7 @@ export function App() {
         return next;
       });
     }, 2800);
+    pulseTimersRef.current.set(armId, timer);
   }, []);
 
   const refreshStatus = useCallback(async () => {
@@ -180,25 +199,27 @@ export function App() {
     void bootstrap();
   }, [bootstrap]);
 
+  const clearSessionState = useCallback(() => {
+    setUser(null);
+    setArms([]);
+    setQuorum(null);
+    setArmsError(null);
+    setEvents([]);
+    setSelectedArmId(null);
+    setRouterCap('');
+    setMoodOverride(null);
+    setPaletteOpen(false);
+    setActivityOpen(false);
+    setUserMenuOpen(false);
+    setMobileNavOpen(false);
+    clearCsrfToken();
+  }, []);
+
   // Clear local session cleanly on unexpected 401
   useEffect(() => {
-    setUnauthorizedHandler(() => {
-      setUser(null);
-      setArms([]);
-      setQuorum(null);
-      setArmsError(null);
-      setEvents([]);
-      setSelectedArmId(null);
-      setRouterCap('');
-      setMoodOverride(null);
-      setPaletteOpen(false);
-      setActivityOpen(false);
-      setUserMenuOpen(false);
-      setMobileNavOpen(false);
-      clearCsrfToken();
-    });
+    setUnauthorizedHandler(clearSessionState);
     return () => setUnauthorizedHandler(null);
-  }, []);
+  }, [clearSessionState]);
 
   // Load arms & subscribe to live SSE stream when authenticated (with exponential backoff if closed)
   useEffect(() => {
@@ -243,10 +264,26 @@ export function App() {
           teardownEs();
           const wait = retryDelayMs;
           retryDelayMs = Math.min(retryDelayMs * 2, 15_000);
-          reconnectTimer = window.setTimeout(() => {
-            reconnectTimer = null;
-            connect();
-          }, wait);
+          const scheduleReconnect = () => {
+            if (cancelled) return;
+            reconnectTimer = window.setTimeout(() => {
+              reconnectTimer = null;
+              connect();
+            }, wait);
+          };
+          void api
+            .getMe()
+            .then((me) => {
+              if (cancelled) return;
+              if (!me.authenticated) {
+                clearSessionState();
+                return;
+              }
+              scheduleReconnect();
+            })
+            .catch(() => {
+              scheduleReconnect();
+            });
         }
       };
 
@@ -275,7 +312,7 @@ export function App() {
       if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
       teardownEs();
     };
-  }, [user, refreshAll, pulseArm]);
+  }, [user, refreshAll, pulseArm, clearSessionState]);
 
   // Close transient menus/mobile nav on Escape
   useEffect(() => {
@@ -300,6 +337,7 @@ export function App() {
         return;
       }
       if (e.metaKey || e.ctrlKey || e.altKey || isTypingTarget(e.target)) return;
+      if (document.querySelector('[aria-modal="true"]')) return;
       const found = NAV_ITEMS.find((n) => n.shortcut === e.key);
       if (found) {
         setView(found.id);
@@ -411,7 +449,7 @@ export function App() {
                   Octop<span className="text-teal">AI</span>
                 </div>
                 <div className="mt-0.5 text-[10.5px] font-mono text-muted truncate">
-                  v{status?.version ?? '1.0.1'} · {mood}
+                  v{status?.version ?? '1.1.0'} · {mood}
                 </div>
               </div>
             ) : null}
@@ -445,6 +483,7 @@ export function App() {
                 key={item.id}
                 type="button"
                 aria-current={active ? 'page' : undefined}
+                aria-label={collapsed && !isMobile ? item.label : undefined}
                 title={collapsed && !isMobile ? `${item.label} (${item.shortcut})` : undefined}
                 onClick={() => {
                   setView(item.id);
@@ -457,9 +496,7 @@ export function App() {
                 }`}
               >
                 <span className="flex items-center gap-2.5 min-w-0">
-                  <span className="text-base leading-none shrink-0" aria-hidden="true">
-                    {item.emoji}
-                  </span>
+                  <NavIcon name={item.icon} className="h-4 w-4 shrink-0" />
                   {!collapsed || isMobile ? <span className="truncate">{item.label}</span> : null}
                 </span>
                 {!collapsed || isMobile ? (
@@ -578,7 +615,12 @@ export function App() {
             if (e.target === e.currentTarget) setMobileNavOpen(false);
           }}
         >
-          <aside className="h-full w-64 bg-[var(--bg-surface)] border-r border-[var(--border)]">
+          <aside
+            role="dialog"
+            aria-modal="true"
+            aria-label="Navigation menu"
+            className="h-full w-64 bg-[var(--bg-surface)] border-r border-[var(--border)]"
+          >
             {renderNav(true)}
           </aside>
         </div>
@@ -598,7 +640,7 @@ export function App() {
             </button>
             <div className="min-w-0">
               <h1 className="font-display text-lg font-bold text-ink leading-tight truncate">
-                {activeNav.emoji} {activeNav.label}
+                {activeNav.label}
               </h1>
               <p className="text-xs text-muted truncate hidden sm:block">{activeNav.subtitle}</p>
             </div>

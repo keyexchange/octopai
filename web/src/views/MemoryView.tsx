@@ -1,4 +1,4 @@
-// OctopAI v1.0.1 — 3-Tier OS-Paged Cognitive Memory View
+// OctopAI v1.1.0 — 3-Tier OS-Paged Cognitive Memory View
 // Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
 
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
@@ -453,12 +453,23 @@ export function MemoryView({ userRole, onRefreshStatus, notify }: MemoryViewProp
               title="No memories stored yet"
               description="Save a note on the left to test live working-context budgets, TOON archival paging, and hybrid recall."
             />
-          ) : (
-            <div className="space-y-2.5 max-h-[520px] overflow-y-auto pr-1">
-              {items
-                .filter((it) => filterTiers.includes(it.tier))
-                .map((item) => {
+          ) : (() => {
+            const visibleItems = items.filter((it) => filterTiers.includes(it.tier));
+            if (visibleItems.length === 0) {
+              return (
+                <EmptyState
+                  compact
+                  sticker="memory"
+                  title="No memories in selected tiers"
+                  description="Enable additional tiers above to view stored memories."
+                />
+              );
+            }
+            return (
+              <div className="space-y-2.5 max-h-[520px] overflow-y-auto pr-1">
+                {visibleItems.map((item) => {
                   const tierMeta = TIERS.find((t) => t.id === item.tier) ?? TIERS[1];
+                  const uniqueTags = Array.from(new Set(item.tags));
                   return (
                     <article key={item.id} className="octo-inset p-3.5 space-y-2 text-xs">
                       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -476,9 +487,9 @@ export function MemoryView({ userRole, onRefreshStatus, notify }: MemoryViewProp
                       <p className="text-secondary leading-relaxed whitespace-pre-wrap">
                         {item.content}
                       </p>
-                      {item.tags.length > 0 ? (
+                      {uniqueTags.length > 0 ? (
                         <div className="flex flex-wrap gap-1">
-                          {item.tags.map((tag) => (
+                          {uniqueTags.map((tag) => (
                             <span key={tag} className="octo-pill text-[10px]">
                               #{tag}
                             </span>
@@ -514,8 +525,9 @@ export function MemoryView({ userRole, onRefreshStatus, notify }: MemoryViewProp
                     </article>
                   );
                 })}
-            </div>
-          )}
+              </div>
+            );
+          })()}
         </section>
       </div>
 

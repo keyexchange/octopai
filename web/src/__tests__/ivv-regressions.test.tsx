@@ -16,8 +16,10 @@ import { CodecsView } from '../views/CodecsView';
 import { ConsensusView } from '../views/ConsensusView';
 import { ExchangeView } from '../views/ExchangeView';
 import { FabricView } from '../views/FabricView';
+import { MemoryView } from '../views/MemoryView';
 import { ProtocolsView } from '../views/ProtocolsView';
 import { RouterView } from '../views/RouterView';
+import { SandboxView } from '../views/SandboxView';
 import { SettingsView } from '../views/SettingsView';
 import {
   FakeEventSource,
@@ -431,16 +433,19 @@ describe('IV&V regression suite', () => {
     expect(onClosePal).toHaveBeenCalledTimes(1);
   });
 
-  it('reconnects SSE with backoff when closed and cleans up on unmount', async () => {
+  it('reconnects SSE with backoff when closed and authenticated, and clears session when unauthenticated', async () => {
     class ClosableEventSource extends FakeEventSource {
       static CLOSED = 2;
       readyState = 1;
     }
     vi.stubGlobal('EventSource', ClosableEventSource);
 
+    let authed = true;
     installFetchStub((url) => {
       if (url === '/api/v1/status') return jsonResponse(TEST_STATUS);
-      if (url === '/api/v1/auth/me') return jsonResponse({ authenticated: true, setup_required: false, user: TEST_USER });
+      if (url === '/api/v1/auth/me') {
+        return jsonResponse({ authenticated: authed, setup_required: false, user: authed ? TEST_USER : null });
+      }
       if (url === '/api/v1/arms') return jsonResponse({ arms: makeTestArms(), quorum: TEST_QUORUM });
       if (url.startsWith('/api/v1/tasks')) return jsonResponse({ tasks: [], total: 0 });
       return jsonResponse({});
@@ -452,18 +457,34 @@ describe('IV&V regression suite', () => {
 
     vi.useFakeTimers();
     try {
-      act(() => {
+      await act(async () => {
         const first = ClosableEventSource.instances[0] as ClosableEventSource;
         first.readyState = ClosableEventSource.CLOSED;
         first.onerror?.();
+        await Promise.resolve();
+        await Promise.resolve();
       });
       expect(ClosableEventSource.instances[0].closed).toBe(true);
-      act(() => {
+      await act(async () => {
         vi.advanceTimersByTime(1050);
       });
       expect(ClosableEventSource.instances).toHaveLength(2);
+
+      // When session has expired, CLOSED clears session instead of reconnecting
+      authed = false;
+      await act(async () => {
+        const second = ClosableEventSource.instances[1] as ClosableEventSource;
+        second.readyState = ClosableEventSource.CLOSED;
+        second.onerror?.();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      await act(async () => {
+        vi.advanceTimersByTime(5000);
+      });
+      expect(ClosableEventSource.instances).toHaveLength(2);
+      expect(screen.getByText('Welcome back')).toBeTruthy();
       unmount();
-      expect(ClosableEventSource.instances[1].closed).toBe(true);
     } finally {
       vi.useRealTimers();
     }
@@ -675,10 +696,221 @@ describe('IV&V regression suite', () => {
     expect(await screen.findByText(/The Moon is silicate rock\./)).toBeTruthy();
     expect(screen.getByText(/Real cost: \$0\.010500/)).toBeTruthy();
 
-    // Provenance tab surfaces integrity vs quality, brief v2, and real token usage
+    // Provenance tab surfaces integrity vs quality, brief v2, and real token usage in plain labels
     await userEvent.click(screen.getByRole('tab', { name: /provenance/i }));
-    expect(await screen.findByText(/signed=true · reviewed=true/)).toBeTruthy();
+    expect(await screen.findByText(/Signed: Yes · Reviewed: Yes/)).toBeTruthy();
     expect(screen.getByText(/brief v2/)).toBeTruthy();
-    expect(screen.getByText(/calls=3 · in=200 · out=50/)).toBeTruthy();
+    expect(screen.getByText(/Calls: 3 · Input: 200 · Output: 50/)).toBeTruthy();
+  });
+
+  it('renders partial real USD cost, owned marketplace badge, modal publish errors, and plain Audit log heading', async () => {
+    installFetchStub((url) => {
+      if (url === '/api/v1/ledger/overview') {
+        return jsonResponse({
+          accounts: [{ id: 'acct:operator', kind: 'operator', balance_ukex: 50_000_000 }],
+          entries: [],
+          mandates: [
+            {
+              id: 'm_past',
+              label: 'Past TTL',
+              account_id: 'acct:operator',
+              max_total_ukex: 10_000_000,
+              max_per_tx_ukex: 1_000_000,
+              spent_ukex: 0,
+              allowed_categories: ['reason'],
+              status: 'active',
+              expires_at: '2020-01-01T00:00:00Z',
+              created_at: '2020-01-01T00:00:00Z',
+            },
+          ],
+          escrows: [],
+          invariant: { balanced: true, total_debits_ukex: '0', total_credits_ukex: '0', entries_count: 0, head_hash: 'h', chain_valid: true },
+        });
+      }
+      if (url === '/api/v1/marketplace/products') {
+        return jsonResponse({
+          products: [
+            {
+              id: 'prod-owned',
+              title: 'Owned Brief',
+              summary: 'Already purchased',
+              category: 'research',
+              producer_arm_id: 'arm-coral',
+              base_price_ukex: 1_000_000,
+              compute_tokens: 400,
+              purchased: true,
+              created_at: '2026-12-22T00:00:00Z',
+            },
+          ],
+        });
+      }
+      if (url === '/api/v1/providers') return jsonResponse({ providers: [] });
+      if (url === '/api/v1/admin/users') return jsonResponse({ users: [] });
+      if (url === '/api/v1/audit') return jsonResponse({ entries: [] });
+      return jsonResponse({});
+    });
+
+    const { unmount } = render(
+      <ExchangeView user={TEST_USER} arms={makeTestArms()} onRefreshStatus={vi.fn()} notify={vi.fn()} />,
+    );
+    expect(await screen.findByText('Owned')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Open' })).toBeTruthy();
+
+    // Past-TTL mandate shows Expired pill even if backend status says active
+    await userEvent.click(screen.getByRole('tab', { name: 'AP2 Mandates' }));
+    expect(await screen.findByText('Expired')).toBeTruthy();
+    unmount();
+
+    // Audit log heading is plain "Audit log" (not "Tamper-evident audit log")
+    render(<SettingsView user={TEST_USER} status={TEST_STATUS} onRefreshAll={vi.fn()} notify={vi.fn()} />);
+    await userEvent.click(screen.getByRole('tab', { name: 'Users & Audit' }));
+    expect(await screen.findByRole('heading', { name: 'Audit log' })).toBeTruthy();
+    expect(screen.queryByText(/Tamper-evident/)).toBeNull();
+  });
+
+  it('covers v1.1.0 remediation edges across RouterView, ConsensusView, SandboxView, MemoryView, CodecsView, and ProtocolsView', async () => {
+    const partialTask = {
+      id: 'tsk_partial',
+      workspace_id: 'ws_default',
+      prompt: 'Partial cost check',
+      capability: 'custom_cap',
+      strategy: 'balanced',
+      selected_arm_id: 'arm-coral',
+      selected_arm_name: 'Coral',
+      status: 'failed',
+      execution_engine: 'provider:anthropic',
+      output_text: 'Partial answer',
+      error: 'Second reviewer timed out',
+      output_toon: '',
+      latency_ms: 25,
+      stage_timings_ms: { route_ms: 1, memory_ms: 1, execute_ms: 20, bft_ms: 2, settle_ms: 1 },
+      cost_ukex: 1200,
+      bft_height: null,
+      bft_commit_hash: null,
+      provenance_hash: 'ph_p',
+      ed25519_sig: 'sig_p',
+      pq_sig_fingerprint: 'pq_p',
+      compression_saved_pct: null,
+      created_at: '2026-12-22T00:00:00Z',
+      usage: {
+        model_calls: 2,
+        input_tokens: 100,
+        output_tokens: null,
+        real_cost_usd_micros: null,
+        known_cost_usd_micros: 5000,
+        cost_status: 'partial' as const,
+      },
+    };
+    installFetchStub((url) => {
+      if (url.startsWith('/api/v1/tasks?')) return jsonResponse({ tasks: [partialTask], total: 1 });
+      if (url === '/api/v1/tasks/tsk_partial') return jsonResponse({ task: partialTask, candidates: [], bft_round: null });
+      if (url === '/api/v1/ledger/overview') return jsonResponse({ accounts: [], entries: [], mandates: [], escrows: [] });
+      if (url === '/api/v1/providers') return jsonResponse({ providers: [] });
+      if (url === '/api/v1/bft/status') {
+        return jsonResponse({
+          height: 1,
+          head_hash: 'h1',
+          protocol: 'OctopAI-BFT',
+          validators: [
+            { id: 'arm-coral', name: 'Coral', status: 'healthy', fault_mode: 'equivocate' },
+            { id: 'arm-nori', name: 'Nori', status: 'healthy', fault_mode: 'none' },
+          ],
+          quorum: { n: 2, f: 0, required: 2, healthy: 2, quarantined: 0, can_finalize: true },
+          recent_blocks: [],
+          slashing_evidence: [],
+        });
+      }
+      if (url === '/api/v1/sandbox/modules') {
+        return jsonResponse({
+          modules: [{ id: 'octo-math', name: 'octo-math', description: 'Math', exports: ['fibonacci(n: i32) -> i64'] }],
+          recent_runs: [],
+        });
+      }
+      if (url === '/api/v1/memory') {
+        return jsonResponse({
+          items: [
+            { id: 'm1', title: 'Working only', content: 'Body', tier: 'working', tags: ['dup', 'dup'], salience: 0.5, created_at: '2026-12-22T00:00:00Z' },
+          ],
+          stats: { working_count: 1, working_tokens: 10, working_budget_tokens: 4096, semantic_count: 0, archival_count: 0, total_count: 1, archival_saved_bytes: 0, qdrant_bridge: 'not_configured' },
+        });
+      }
+      if (url === '/api/v1/codec/history') {
+        return jsonResponse({ error: { code: 'internal_error', message: 'History DB offline' } }, 500);
+      }
+      if (url === '/api/v1/mcp/catalog') {
+        return jsonResponse({ tools: [{ name: 'octopai_bft_verify' }], resources: [], prompts: [], external_servers: [] });
+      }
+      if (url === '/mcp') {
+        return jsonResponse({ jsonrpc: '2.0', error: { code: -32000, message: 'tool error' } });
+      }
+      return jsonResponse({});
+    });
+
+    // RouterView: custom capability option, partial cost badge, separate ErrorBanner
+    const r = render(
+      <RouterView
+        userRole="agent"
+        initialCapability="custom_cap"
+        onPulseArm={vi.fn()}
+        onMoodFlash={vi.fn()}
+        onRefreshStatus={vi.fn()}
+        notify={vi.fn()}
+      />,
+    );
+    expect((screen.getByLabelText('Capability') as HTMLSelectElement).value).toBe('custom_cap');
+    expect(screen.getByText('Arm default (or local kernel if unset)')).toBeTruthy();
+    await userEvent.click(await screen.findByText('Partial cost check'));
+    expect(await screen.findByText('Second reviewer timed out')).toBeTruthy();
+    expect(screen.getByText('Partial answer')).toBeTruthy();
+    expect(screen.getByText(/Real cost: partial \(≥\$0\.005000\)/)).toBeTruthy();
+    r.unmount();
+
+    // ConsensusView: falls back to bft.validators when arms is empty and excludes persistent fault_mode from expectedHonest
+    const c = render(
+      <ConsensusView
+        arms={[]}
+        userRole="operator"
+        onSelectArm={vi.fn()}
+        onRefreshAll={vi.fn()}
+        onMoodFlash={vi.fn()}
+        notify={vi.fn()}
+      />,
+    );
+    expect(await screen.findByText('1 honest vs 2 required')).toBeTruthy();
+    c.unmount();
+
+    // SandboxView: rejects blank and unsafe integer args
+    const s = render(<SandboxView userRole="operator" onRefreshStatus={vi.fn()} notify={vi.fn()} />);
+    const argInput = await screen.findByLabelText('n: i32');
+    await userEvent.clear(argInput);
+    await userEvent.click(screen.getByRole('button', { name: 'Run in Sandbox' }));
+    expect(screen.getByText(/must be an integer/)).toBeTruthy();
+    await userEvent.type(argInput, '99999999999999999999');
+    await userEvent.click(screen.getByRole('button', { name: 'Run in Sandbox' }));
+    expect(screen.getByText(/outside safe integer range/)).toBeTruthy();
+    s.unmount();
+
+    // MemoryView: deduplicates tags and shows EmptyState when tier filter hides all items
+    const m = render(<MemoryView userRole="operator" onRefreshStatus={vi.fn()} notify={vi.fn()} />);
+    expect(await screen.findByText('Working only')).toBeTruthy();
+    expect(screen.getAllByText('#dup')).toHaveLength(1);
+    await userEvent.click(screen.getByRole('button', { name: 'Working' }));
+    expect(screen.getByText('No memories in selected tiers')).toBeTruthy();
+    m.unmount();
+
+    // CodecsView: surfaces history load error instead of swallowing it
+    const co = render(<CodecsView userRole="operator" notify={vi.fn()} />);
+    expect(await screen.findByText('History DB offline')).toBeTruthy();
+    co.unmount();
+
+    // ProtocolsView: MCP JSON-RPC error produces bad toast tone
+    const protoNotify = vi.fn();
+    const p = render(<ProtocolsView userRole="admin" notify={protoNotify} />);
+    await screen.findByLabelText('Tool');
+    await userEvent.click(screen.getByRole('button', { name: 'Invoke Tool' }));
+    await waitFor(() =>
+      expect(protoNotify).toHaveBeenCalledWith(expect.objectContaining({ tone: 'bad' })),
+    );
+    p.unmount();
   });
 });

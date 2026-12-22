@@ -1,4 +1,4 @@
-// OctopAI v1.0.1 — Strict GET/POST API client with in-memory CSRF & HttpOnly cookies
+// OctopAI v1.1.0 — Strict GET/POST API client with in-memory CSRF & HttpOnly cookies
 // Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
 
 import type {
@@ -28,7 +28,6 @@ import type {
   McpCatalogResponse,
   McpExternalServer,
   MemoryCreateResponse,
-  MemoryItem,
   MemoryListResponse,
   MemorySearchResponse,
   MemoryTier,
@@ -80,7 +79,22 @@ export class ApiError extends Error {
 // Stored strictly in JS module memory — never in localStorage or sessionStorage.
 let csrfTokenMemory: string | null = null;
 let csrfInflight: Promise<string> | null = null;
+let csrfInflightForced = false;
 let onUnauthorizedHandler: (() => void) | null = null;
+
+const UNAUTHORIZED_EXCLUDED_PATHS = new Set([
+  '/api/v1/auth/login',
+  '/api/v1/auth/setup',
+  '/api/v1/auth/register',
+  '/api/v1/auth/password',
+  '/api/v1/auth/me',
+  '/api/v1/auth/csrf',
+]);
+
+function shouldTriggerUnauthorized(path: string): boolean {
+  const clean = path.split('?')[0];
+  return !UNAUTHORIZED_EXCLUDED_PATHS.has(clean);
+}
 
 export function setUnauthorizedHandler(handler: (() => void) | null): void {
   onUnauthorizedHandler = handler;
@@ -89,6 +103,7 @@ export function setUnauthorizedHandler(handler: (() => void) | null): void {
 export function clearCsrfToken(): void {
   csrfTokenMemory = null;
   csrfInflight = null;
+  csrfInflightForced = false;
 }
 
 export function setCsrfToken(token: string | null): void {
@@ -126,8 +141,11 @@ function toApiError(status: number, body: unknown, fallback: string): ApiError {
 
 export async function ensureCsrfToken(forceRefresh = false): Promise<string> {
   if (!forceRefresh && csrfTokenMemory) return csrfTokenMemory;
-  if (!forceRefresh && csrfInflight) return csrfInflight;
-  csrfInflight = (async () => {
+  if (csrfInflight && (!forceRefresh || csrfInflightForced)) return csrfInflight;
+  if (forceRefresh) {
+    csrfTokenMemory = null;
+  }
+  const p = (async () => {
     const res = await fetch('/api/v1/auth/csrf', {
       method: 'GET',
       credentials: 'same-origin',
@@ -145,10 +163,15 @@ export async function ensureCsrfToken(forceRefresh = false): Promise<string> {
     csrfTokenMemory = token;
     return token;
   })();
+  csrfInflight = p;
+  csrfInflightForced = forceRefresh;
   try {
-    return await csrfInflight;
+    return await p;
   } finally {
-    csrfInflight = null;
+    if (csrfInflight === p) {
+      csrfInflight = null;
+      csrfInflightForced = false;
+    }
   }
 }
 
@@ -165,7 +188,7 @@ async function requestGet<T>(path: string, extraHeaders?: Record<string, string>
   const body = await parseJsonSafe(res);
   if (!res.ok) {
     const err = toApiError(res.status, body, `Request failed (${res.status}).`);
-    if (res.status === 401 && !path.startsWith('/api/v1/auth/') && onUnauthorizedHandler) {
+    if (res.status === 401 && shouldTriggerUnauthorized(path) && onUnauthorizedHandler) {
       onUnauthorizedHandler();
     }
     throw err;
@@ -199,7 +222,7 @@ async function requestPostRaw(
       await ensureCsrfToken(true);
       return requestPostRaw(path, payload, extraHeaders, false);
     }
-    if (res.status === 401 && !path.startsWith('/api/v1/auth/') && onUnauthorizedHandler) {
+    if (res.status === 401 && shouldTriggerUnauthorized(path) && onUnauthorizedHandler) {
       onUnauthorizedHandler();
     }
     throw err;
@@ -287,7 +310,7 @@ export const api = {
     const raw = await requestGet<unknown>('/api/v1/auth/api-keys');
     return unwrapList<ApiKeyRecord>(raw, ['api_keys', 'keys', 'items']);
   },
-  async createApiKey(input: { label: string; role: 'agent' | 'operator' | 'viewer' }): Promise<ApiKeyRecord> {
+  async createApiKey(input: { label: string; role: UserRole }): Promise<ApiKeyRecord> {
     const raw = await requestPost<unknown>('/api/v1/auth/api-keys', input);
     return unwrapItem<ApiKeyRecord>(raw, 'api_key');
   },
@@ -321,8 +344,12 @@ export const api = {
 
   // Router & tasks
   routeTask: (input: RouteTaskRequest) => requestPost<RouteTaskResponse>('/api/v1/tasks/route', input),
-  previewRoute: (input: { prompt: string; capability?: string; strategy?: RoutingStrategy }) =>
-    requestPost<PreviewRouteResponse>('/api/v1/tasks/preview-route', input),
+  previewRoute: (input: {
+    prompt: string;
+    capability?: string;
+    strategy?: RoutingStrategy;
+    max_budget_ukex?: number | null;
+  }) => requestPost<PreviewRouteResponse>('/api/v1/tasks/preview-route', input),
   listTasks: (limit = 50) =>
     requestGet<TasksListResponse>(`/api/v1/tasks?limit=${encodeURIComponent(String(limit))}`),
   getTask: (id: string) => requestGet<TaskDetailResponse>(`/api/v1/tasks/${encodeURIComponent(id)}`),
@@ -330,7 +357,7 @@ export const api = {
     requestGet<{ prices: ModelPrice[]; unit: string; note: string }>('/api/v1/model-prices'),
   addModelPrice: (input: {
     model: string;
-    provider_kind?: ProviderKind | null;
+    provider_kind?: 'openai_compat' | 'anthropic' | 'gemini' | null;
     input_usd_per_mtok: number;
     output_usd_per_mtok: number;
     effective_from?: string | null;
@@ -394,7 +421,7 @@ export const api = {
     use_binary_prefilter?: boolean;
   }) => requestPost<MemorySearchResponse>('/api/v1/memory/search', input),
   pageMemory: (id: string, target_tier: MemoryTier) =>
-    requestPost<{ item?: MemoryItem; evicted_to_semantic?: string[] }>(
+    requestPost<{ ok: boolean; id: string; tier: string; raw_bytes: number; stored_bytes: number }>(
       `/api/v1/memory/${encodeURIComponent(id)}/page`,
       { target_tier },
     ),

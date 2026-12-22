@@ -261,43 +261,87 @@ pub const REVIEW_JOBS: &[(&str, &str)] = &[
     ),
 ];
 
+fn strip_think_blocks(input: &str) -> String {
+    let mut s = input.to_string();
+    loop {
+        let lower = s.to_ascii_lowercase();
+        if let Some(a) = lower.find("<think>") {
+            if let Some(rel_b) = lower[a + 7..].find("</think>") {
+                let end = a + 7 + rel_b + 8;
+                s.replace_range(a..end, "");
+            } else {
+                // Unclosed <think> block: truncate to EOF so reasoning cannot spoof a verdict.
+                s.truncate(a);
+                break;
+            }
+        } else if let Some(b) = lower.find("</think>") {
+            s.replace_range(b..b + 8, "");
+        } else {
+            break;
+        }
+    }
+    s
+}
+
+fn extract_verdict_object(v: &Value) -> Option<(&'static str, String)> {
+    let raw = v.get("verdict")?.as_str()?;
+    let reason = v
+        .get("reason")
+        .and_then(|r| r.as_str())
+        .unwrap_or("")
+        .trim();
+    let (reason, _) = truncate_chars(
+        if reason.is_empty() {
+            "(no reason given)"
+        } else {
+            reason
+        },
+        500,
+    );
+    let verdict = match raw.trim().to_ascii_lowercase().as_str() {
+        "approve" | "approved" | "pass" | "accept" => "approve",
+        "reject" | "rejected" | "fail" => "reject",
+        _ => "abstain",
+    };
+    Some((verdict, reason))
+}
+
 /// Parse a reviewer reply into `(verdict, reason)`. Anything unparseable is `abstain`, never
 /// `approve`.
 pub fn parse_review_verdict(text: &str) -> (&'static str, String) {
-    let mut s = text.to_string();
-    while let (Some(a), Some(b)) = (s.find("<think>"), s.find("</think>")) {
-        if b < a {
-            break;
+    let cleaned = strip_think_blocks(text);
+    let trimmed = cleaned.trim();
+    let unfenced = if let Some(rest) = trimmed.strip_prefix("```") {
+        let body = match rest.find('\n') {
+            Some(nl) => &rest[nl + 1..],
+            None => rest,
+        };
+        body.trim().strip_suffix("```").unwrap_or(body).trim()
+    } else {
+        trimmed
+    };
+
+    if let Ok(v) = serde_json::from_str::<Value>(unfenced) {
+        if let Some(parsed) = extract_verdict_object(&v) {
+            return parsed;
         }
-        s.replace_range(a..b + "</think>".len(), "");
     }
-    for (i, _) in s.match_indices('{') {
-        let mut it = serde_json::Deserializer::from_str(&s[i..]).into_iter::<Value>();
+
+    let mut last_valid: Option<(&'static str, String)> = None;
+    for (i, _) in unfenced.match_indices('{').take(64) {
+        let mut it = serde_json::Deserializer::from_str(&unfenced[i..]).into_iter::<Value>();
         if let Some(Ok(v)) = it.next() {
-            let Some(raw) = v["verdict"].as_str() else {
-                continue;
-            };
-            let reason = v["reason"].as_str().unwrap_or("").trim();
-            let (reason, _) = truncate_chars(
-                if reason.is_empty() {
-                    "(no reason given)"
-                } else {
-                    reason
-                },
-                500,
-            );
-            let verdict = match raw.trim().to_lowercase().as_str() {
-                "approve" | "approved" | "pass" | "accept" => "approve",
-                "reject" | "rejected" | "fail" => "reject",
-                _ => "abstain",
-            };
-            return (verdict, reason);
+            if let Some(parsed) = extract_verdict_object(&v) {
+                last_valid = Some(parsed);
+            }
         }
     }
-    (
-        "abstain",
-        "Reviewer output could not be parsed as a verdict.".into(),
-    )
+    last_valid.unwrap_or_else(|| {
+        (
+            "abstain",
+            "Reviewer output could not be parsed as a verdict.".into(),
+        )
+    })
 }
 
 /// Combine individual verdicts: any reject rejects; all-approve (with at least one valid review)
@@ -317,7 +361,8 @@ pub fn usage_summary(calls: &[CallCost]) -> Value {
     if calls.is_empty() {
         return json!({
             "model_calls": 0, "input_tokens": 0, "output_tokens": 0,
-            "real_cost_usd_micros": 0, "cost_status": "no_external_calls",
+            "real_cost_usd_micros": 0, "known_cost_usd_micros": 0,
+            "cost_status": "no_external_calls",
         });
     }
     let all = |f: fn(&CallCost) -> Option<i64>| -> Option<i64> {
@@ -339,7 +384,10 @@ pub fn usage_summary(calls: &[CallCost]) -> Value {
         "input_tokens": all(|c| c.input_tokens),
         "output_tokens": all(|c| c.output_tokens),
         "real_cost_usd_micros": all(|c| c.cost_usd_micros),
-        "known_cost_usd_micros": calls.iter().filter_map(|c| c.cost_usd_micros).sum::<i64>(),
+        "known_cost_usd_micros": calls
+            .iter()
+            .filter_map(|c| c.cost_usd_micros)
+            .fold(0i64, |acc, v| acc.saturating_add(v)),
         "cost_status": status,
     })
 }
@@ -349,17 +397,25 @@ pub fn usage_summary(calls: &[CallCost]) -> Value {
 // ---------------------------------------------------------------------------
 
 /// Entry point. Runs the pipeline on a detached Tokio task so it always reaches settlement even if
-/// the caller disconnects or the HTTP timeout fires.
+/// the caller disconnects or the HTTP timeout fires. Bounded by `state.task_semaphore`.
 pub async fn execute_routed_task(
     state: &SharedState,
     user: &AuthUser,
     req: RouteTaskReq,
 ) -> ApiResult<Value> {
+    let permit = state
+        .task_semaphore
+        .clone()
+        .try_acquire_owned()
+        .map_err(|_| ApiError::rate_limited())?;
     let st = state.clone();
     let u = user.clone();
-    tokio::spawn(async move { run_task(&st, &u, req).await })
-        .await
-        .map_err(|e| ApiError::internal("task_join", e))?
+    tokio::spawn(async move {
+        let _permit = permit;
+        run_task(&st, &u, req).await
+    })
+    .await
+    .map_err(|e| ApiError::internal("task_join", e))?
 }
 
 struct Reviewer {
@@ -442,31 +498,29 @@ fn abort_reserved_task(
         params![now, arm_id],
     )
     .map_err(|e| ApiError::internal("fail_arm_stats", e))?;
-    // Totals are reported only when every call reported them (same rule as usage_summary).
-    let (calls_count, known_cost, in_sum, out_sum, cost_sum): (
-        i64,
-        i64,
-        Option<i64>,
-        Option<i64>,
-        Option<i64>,
-    ) = tx
-        .query_row(
-            "SELECT COUNT(*), COALESCE(SUM(cost_usd_micros), 0),
-                    CASE WHEN COUNT(*) = COUNT(input_tokens) THEN COALESCE(SUM(input_tokens), 0) END,
-                    CASE WHEN COUNT(*) = COUNT(output_tokens) THEN COALESCE(SUM(output_tokens), 0) END,
-                    CASE WHEN COUNT(*) = COUNT(cost_usd_micros) THEN COALESCE(SUM(cost_usd_micros), 0) END
-             FROM model_calls WHERE task_id = ?1",
-            params![task_id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
-        )
-        .map_err(|e| ApiError::internal("fail_usage", e))?;
-    let costed = tx
-        .query_row(
-            "SELECT COUNT(cost_usd_micros) FROM model_calls WHERE task_id = ?1",
-            params![task_id],
-            |r| r.get::<_, i64>(0),
-        )
-        .map_err(|e| ApiError::internal("fail_usage", e))?;
+    // Totals are summed in Rust with saturating arithmetic to avoid SQLite SUM() overflow.
+    let mut call_rows: Vec<CallCost> = Vec::new();
+    {
+        let mut stmt = tx
+            .prepare(
+                "SELECT input_tokens, output_tokens, cost_usd_micros
+                 FROM model_calls WHERE task_id = ?1",
+            )
+            .map_err(|e| ApiError::internal("fail_usage", e))?;
+        let rows = stmt
+            .query_map(params![task_id], |r| {
+                Ok(CallCost {
+                    input_tokens: r.get(0)?,
+                    output_tokens: r.get(1)?,
+                    cost_usd_micros: r.get(2)?,
+                    price_id: None,
+                })
+            })
+            .map_err(|e| ApiError::internal("fail_usage", e))?;
+        for r in rows {
+            call_rows.push(r.map_err(|e| ApiError::internal("fail_usage", e))?);
+        }
+    }
     let r_ms = (total_ms * 100.0).round() / 100.0;
     let mut rec = base_record.clone();
     rec["status"] = json!("failed");
@@ -477,22 +531,7 @@ fn abort_reserved_task(
     if let Some(txt) = output_text {
         rec["output_text"] = json!(txt);
     }
-    rec["usage"] = json!({
-        "model_calls": calls_count,
-        "input_tokens": if calls_count == 0 { Some(0) } else { in_sum },
-        "output_tokens": if calls_count == 0 { Some(0) } else { out_sum },
-        "real_cost_usd_micros": if calls_count == 0 { Some(0) } else { cost_sum },
-        "known_cost_usd_micros": known_cost,
-        "cost_status": if calls_count == 0 {
-            "no_external_calls"
-        } else if costed == calls_count {
-            "known"
-        } else if costed > 0 {
-            "partial"
-        } else {
-            "unknown"
-        },
-    });
+    rec["usage"] = usage_summary(&call_rows);
     tx.execute(
         "UPDATE tasks SET status = 'failed', record_json = ?1, latency_ms = ?2 WHERE id = ?3 AND status = 'running'",
         params![rec.to_string(), r_ms, task_id],
@@ -574,16 +613,24 @@ async fn run_task(state: &SharedState, user: &AuthUser, req: RouteTaskReq) -> Ap
         }
 
         // Execution target: explicit request > arm default > honest local kernel.
+        // Admin-registered providers are restricted to DEFAULT_WORKSPACE so self-registered
+        // tenants cannot read or burn the operator's external LLM API keys.
+        let is_default_ws = user.workspace_id == db::DEFAULT_WORKSPACE;
         let (target, source) = if let Some(pid) = req
             .preferred_provider_id
             .as_deref()
             .filter(|s| !s.is_empty())
         {
+            if !is_default_ws {
+                return Err(ApiError::forbidden(
+                    "Admin-registered providers are restricted to the default workspace.",
+                ));
+            }
             let t = db::load_call_target(&conn, &state.secret_box, pid)
                 .map_err(|e| ApiError::internal("rt_prov", e))?
                 .ok_or_else(|| ApiError::not_found("Preferred provider not found."))?;
             (Some(t), "request")
-        } else {
+        } else if is_default_ws {
             let cfg = db::arm_model_config(&conn, &arm.id)
                 .map_err(|e| ApiError::internal("rt_arm_cfg", e))?;
             match cfg.default_provider_id.as_deref() {
@@ -603,6 +650,8 @@ async fn run_task(state: &SharedState, user: &AuthUser, req: RouteTaskReq) -> Ap
                 }
                 None => (None, "local_kernel"),
             }
+        } else {
+            (None, "local_kernel")
         };
         if let Some(t) = target.as_ref() {
             if !is_inference_provider_kind(&t.provider_kind) {
@@ -876,6 +925,12 @@ async fn run_task(state: &SharedState, user: &AuthUser, req: RouteTaskReq) -> Ap
         let t_review = Instant::now();
         let output_hash = blake3_hex(output_text.as_bytes());
         let mut review_hashes: Vec<String> = Vec::new();
+        let memories_sent_nonempty = grounding
+            .as_ref()
+            .is_some_and(|g| !g.memories_sent.is_empty());
+        let require_local_reviewer = (memories_sent_nonempty
+            || strategy == RoutingStrategy::PrivacyFirst)
+            && state.config.providers.memory_sharing != MemorySharing::All;
         let review_json = if !want_review {
             json!({ "requested": false, "status": "not_requested" })
         } else if let Some(exec_t) = exec_target.as_ref() {
@@ -888,26 +943,33 @@ async fn run_task(state: &SharedState, user: &AuthUser, req: RouteTaskReq) -> Ap
                 }) {
                     let cfg = db::arm_model_config(&conn, &a.id)
                         .map_err(|e| ApiError::internal("rv_cfg", e))?;
-                    let t = match cfg.default_provider_id.as_deref() {
-                        Some(pid) => match db::load_call_target(&conn, &state.secret_box, pid)
-                            .map_err(|e| ApiError::internal("rv_prov", e))?
-                        {
-                            Some(mut loaded)
-                                if is_inference_provider_kind(&loaded.provider_kind) =>
+                    let t = if user.workspace_id == db::DEFAULT_WORKSPACE {
+                        match cfg.default_provider_id.as_deref() {
+                            Some(pid) => match db::load_call_target(&conn, &state.secret_box, pid)
+                                .map_err(|e| ApiError::internal("rv_prov", e))?
                             {
-                                if let Some(m) = cfg.default_model.filter(|m| !m.is_empty()) {
-                                    loaded.model = m;
+                                Some(mut loaded)
+                                    if is_inference_provider_kind(&loaded.provider_kind) =>
+                                {
+                                    if let Some(m) = cfg.default_model.filter(|m| !m.is_empty()) {
+                                        loaded.model = m;
+                                    }
+                                    if loaded.model.trim().is_empty() {
+                                        exec_t.clone()
+                                    } else {
+                                        loaded
+                                    }
                                 }
-                                if loaded.model.trim().is_empty() {
-                                    exec_t.clone()
-                                } else {
-                                    loaded
-                                }
-                            }
-                            _ => exec_t.clone(),
-                        },
-                        None => exec_t.clone(),
+                                _ => exec_t.clone(),
+                            },
+                            None => exec_t.clone(),
+                        }
+                    } else {
+                        exec_t.clone()
                     };
+                    if require_local_reviewer && !is_local_upstream(&t.base_url) {
+                        continue;
+                    }
                     let same = t.provider_kind == exec_t.provider_kind
                         && t.base_url == exec_t.base_url
                         && t.model == exec_t.model;
@@ -956,22 +1018,31 @@ async fn run_task(state: &SharedState, user: &AuthUser, req: RouteTaskReq) -> Ap
                 out
             };
             if reviewers.is_empty() {
+                let reason = if require_local_reviewer {
+                    "No local reviewer models available under the current privacy setting."
+                } else {
+                    "No eligible reviewer arms (all others are quarantined or open-circuit)."
+                };
                 json!({
                     "requested": true, "status": "not_reviewed",
-                    "reason": "No eligible reviewer arms (all others are quarantined or open-circuit).",
+                    "reason": reason,
                     "reviews": [],
                 })
             } else {
                 let safe_prompt = defang_xml_tags(&prompt);
                 let (raw_answer, _) = truncate_chars(&output_text, MAX_REVIEW_ANSWER_CHARS);
                 let safe_answer = defang_xml_tags(&raw_answer);
+                let safe_author: String = chosen_arm
+                    .name
+                    .chars()
+                    .filter(|&c| !matches!(c, '"' | '<' | '>' | '\n' | '\r'))
+                    .collect();
                 let author_brief = brief
                     .as_ref()
                     .map(|b| format!("\n\nThe author's brief:\nPurpose: {}\nRefuse or flag: {}\nA good result: {}", b.purpose, b.refuse, b.good_result))
                     .unwrap_or_default();
                 let review_user = format!(
-                    "<task>\n{safe_prompt}\n</task>\n\n<answer author=\"{}\">\n{safe_answer}\n</answer>{author_brief}",
-                    chosen_arm.name
+                    "<task>\n{safe_prompt}\n</task>\n\n<answer author=\"{safe_author}\">\n{safe_answer}\n</answer>{author_brief}"
                 );
                 let timeout = Duration::from_secs(state.config.review.timeout_secs);
                 let allow_private = state.config.security.allow_private_upstreams;
@@ -1158,17 +1229,19 @@ async fn run_task(state: &SharedState, user: &AuthUser, req: RouteTaskReq) -> Ap
         let review_digest = review_json["digest"].as_str().map(str::to_string);
 
         let t_bft = Instant::now();
+        let mut pending_bft_events = Vec::new();
         let (bft_round, bft_height, bft_commit_hash, bft_committed) = if require_bft {
             let payload = match review_digest.as_deref() {
                 Some(d) => format!("{task_id}:{provenance_hash}:{d}"),
                 None => format!("{task_id}:{provenance_hash}"),
             };
-            let out = state.execute_bft_and_persist(
+            let (out, events) = state.execute_bft_and_persist_in_tx(
                 &tx,
                 &format!("task.{}", capability),
                 &payload,
                 None,
             )?;
+            pending_bft_events = events;
             if !out.committed {
                 status = "quorum_failed".into();
             }
@@ -1292,6 +1365,8 @@ async fn run_task(state: &SharedState, user: &AuthUser, req: RouteTaskReq) -> Ap
         }
         tx.commit()
             .map_err(|e| ApiError::internal("settle_commit", e))?;
+        drop(conn);
+        state.broadcast_events(&pending_bft_events);
         Ok((
             json!({
                 "task": task,
@@ -1333,8 +1408,9 @@ async fn run_task(state: &SharedState, user: &AuthUser, req: RouteTaskReq) -> Ap
     };
     let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
     let status = res["task"]["status"].clone();
-    state.emit_event(
+    state.emit_workspace_event(
         &conn,
+        &user.workspace_id,
         &format!(
             "octopai/{}/arm/{}/task",
             state.config.node.fabric_name, chosen_arm.id

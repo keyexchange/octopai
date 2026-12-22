@@ -1,9 +1,9 @@
-# 🔬 December 2026 Technology & Standards Assessment
+# December 2026 Technology & Standards Assessment
 
-**Author:** Prof Ash (ash@keyexchange.org) · **Version:** `1.0.1` · **License:** [Apache-2.0](../LICENSE)
+**Author:** Prof Ash (ash@keyexchange.org) · **Version:** `1.1.0` · **License:** [Apache-2.0](../LICENSE)
 
 > **TL;DR**
-> - This assessment explains why **OctopAI `v1.0.1`** (December 2026) chose each runtime, protocol, cryptographic primitive, and economic standard over older or heavier alternatives—building on the March 2026 [Blueprint for a Cognitive Fabric (v1)](Blueprint%20for%20a%20Cognitive%20Fabric%20(v1).pdf).
+> - This assessment explains why **OctopAI `v1.1.0`** (December 2026) chose each runtime, protocol, cryptographic primitive, and economic standard over older or heavier alternatives—building on the March 2026 [Blueprint for a Cognitive Fabric (v1)](Blueprint%20for%20a%20Cognitive%20Fabric%20%28v1%29.pdf).
 > - Guiding rule: **ship a clean, safe, zero-dependency single binary first**, conform to open 2026 standards at every boundary, and keep heavyweight external systems (LLMs, microVMs, brokers, parachains, STT/TTS) as optional adapters.
 > - All comparisons below are architectural and theoretical (no fabricated vendor benchmark numbers).
 
@@ -20,11 +20,11 @@ flowchart LR
   P --> S5["Exact integer economics"]
 ```
 
-| Layer | Legacy / Common Choice | OctopAI `v1.0.1` Choice | Status | Primary Reason |
+| Layer | Legacy / Common Choice | OctopAI `v1.1.0` Choice | Status | Primary Reason |
 |---|---|---|---|---|
-| **Server & Runtime** | Python + GC / Node.js microservices | Rust (`1.82+`, `unsafe_code = "forbid"`) + Tokio + Axum `0.8` + `rustls` | `IMPLEMENTED` | Predictable memory without GC pauses; single stripped binary; strict type safety |
-| **Sandbox** | Docker-in-Docker / `eval` / JIT Wasm | `wasmi` `0.40` (pure-Rust interpreter, fuel + page caps) | `IMPLEMENTED` | No JIT attack surface, deterministic fuel traps, zero host imports, cross-platform |
-| **Next-step Isolation** | Privileged containers | WASI `0.3` components + Firecracker microVM host | `PLANNED` | Async component model + hardware KVM boundary for hostile native code |
+| **Server & Runtime** | Python + GC / Node.js microservices | [Rust](https://rustup.rs/) (`1.82+`, `unsafe_code = "forbid"`) + Tokio + Axum `0.8` + `rustls` (TLS 1.3 / 1.2) | `IMPLEMENTED` | Predictable memory without GC pauses; single stripped binary; strict type safety |
+| **Sandbox** | Docker-in-Docker / `eval` / JIT Wasm | [`wasmi`](https://github.com/wasmi-labs/wasmi) `0.40` (pure-Rust interpreter, fuel + page caps) | `IMPLEMENTED` | No JIT attack surface, deterministic fuel traps, zero host imports, cross-platform |
+| **Next-step Isolation** | Privileged containers | WASI `0.3` components + [Firecracker](https://firecracker-microvm.github.io/) microVM host | `PLANNED` | Async component model + hardware KVM boundary for hostile native code |
 | **Tool Protocol** | Vendor-specific function calling | **MCP `2026-07-28`** (stateless JSON-RPC 2.0, MRTR-aligned) | `IMPLEMENTED` | Replaces `O(N×M)` wrappers with `O(N+M)`; stateless calls + `MCP-Thread-Id` echo |
 | **Agent Protocol** | Custom REST / shared-prompt glue | **A2A `1.0`** (Agent Card + JSON-RPC 2.0) | `IMPLEMENTED` | Opaque-peer delegation without leaking internal prompts or memory |
 | **Consensus** | Raft (crash-only) or PoW/longest-chain | **OctopAI-BFT** (Tendermint/Malachite & Simplex-inspired) | `IMPLEMENTED` | Tolerates Byzantine/equivocating agents (`f < n/3`), deterministic finality, slashing |
@@ -32,9 +32,9 @@ flowchart LR
 | **Payload Codec** | Verbose JSON + full `f32` vectors | **TOON `1.0`** + **Graphlink v2** (`f32`/`i8`/`bit1` + `lz4_flex`) | `IMPLEMENTED` | Cuts repeated JSON keys and skips unchanged vector dimensions with BLAKE3 check |
 | **Vector Prefilter** | Full-precision brute-force only | 1-bit sign-bit Hamming prefilter (RaBitQ-inspired) + cosine + lexical | `IMPLEMENTED` | 32 bytes per 256-d signature; fast local recall; `qdrant` registration only (live sync planned) |
 | **Accounting & Pay** | Float balances / ad-hoc billing DB | **TigerBeetle-style `i128` double-entry** + **AP2** + **`x402`** | `IMPLEMENTED` | Zero rounding drift, atomic 2-phase escrow, bounded agent spend, HTTP-native `402` |
-| **External Settlement** | Embedded full blockchain node | Hybrid-signed **Merkle anchor export** (Substrate/Polkadot-SDK) | `IMPLEMENTED` | Avoids forcing edge nodes to sync a full chain; live parachain relayer is planned for `v1.3.x` |
-| **Event Mesh** | JVM Apache Kafka + ZooKeeper | WAL-backed key-expr mesh + HTTPS peer status probing | `IMPLEMENTED` | Zero JVM footprint; `zenoh_rest` is registration-only; live Zenoh REST, native Zenoh, NATS, Apache Iggy, and Iroh transports are planned for `v1.2.x` |
-| **Inference** | Single-vendor cloud LLM lock-in | Pluggable `openai_compat` (`llama.cpp`, `BitNet.cpp`, `mistral.rs`, Ollama, vLLM), `anthropic`, `gemini` | `IMPLEMENTED` | Optional external adapter; works with quantized edge models (including 1.58-bit ternary) and cloud APIs |
+| **External Settlement** | Embedded full blockchain node | Hybrid-signed **Merkle anchor export** ([Substrate](https://docs.polkadot.com/develop/parachains/install-polkadot-sdk/)/Polkadot-SDK) | `IMPLEMENTED` | Avoids forcing edge nodes to sync a full chain; live parachain relayer is planned for `v1.3.x` |
+| **Event Mesh** | JVM Apache Kafka + ZooKeeper | WAL-backed key-expr mesh + HTTPS peer status probing | `IMPLEMENTED` | Zero JVM footprint; `zenoh_rest` is registration-only; live Zenoh REST, native [Zenoh](https://zenoh.io/docs/getting-started/installation/), [NATS](https://docs.nats.io/running-a-nats-service/introduction/installation), [Apache Iggy](https://iggy.rs/), and Iroh transports are planned for `v1.2.x` |
+| **Inference** | Single-vendor cloud LLM lock-in | Pluggable `openai_compat` ([`llama.cpp`](https://github.com/ggml-org/llama.cpp), [`BitNet.cpp`](https://github.com/microsoft/BitNet), [`mistral.rs`](https://github.com/EricLBuehler/mistral.rs), [Ollama](https://ollama.com/download), [vLLM](https://docs.vllm.ai/en/latest/getting_started/installation/)), `anthropic`, `gemini` | `IMPLEMENTED` | Optional external adapter; works with quantized edge models (including 1.58-bit ternary) and cloud APIs |
 | **Voice Loop** | Request/response REST (1–2 s turns) | 16 kHz PCM WebSocket + 300 ms budgeter | `IMPLEMENTED` | Streams small audio chunks; native Kyutai, Kokoro, Pulse, Lightning, and WebRTC adapters are planned for `v1.1.x` |
 
 ---
@@ -92,11 +92,11 @@ For operators running optional self-hosted inference servers (`llama.cpp`, `BitN
 
 ### 2.9 Transport & Voice Ecosystem Watchlist
 
-- **Zenoh / NATS / Apache Iggy / Iroh:** `v1.0.1` adopts Zenoh-style key expressions in-process and stores `zenoh_rest` provider registrations (outbound REST forwarding is not wired yet). For `v1.2.x`, live Zenoh REST forwarding, native **Zenoh** (edge pub/sub/query), **NATS** (cloud fan-out), **Apache Iggy** (Rust-native persistent message streaming, avoiding JVM Kafka), and **Iroh** (QUIC NAT-traversal P2P) are the top transport candidates.
+- **Zenoh / NATS / Apache Iggy / Iroh:** `v1.1.0` adopts Zenoh-style key expressions in-process and stores `zenoh_rest` provider registrations (outbound REST forwarding is not wired yet). For `v1.2.x`, live Zenoh REST forwarding, native **Zenoh** (edge pub/sub/query), **NATS** (cloud fan-out), **Apache Iggy** (Rust-native persistent message streaming, avoiding JVM Kafka), and **Iroh** (QUIC NAT-traversal P2P) are the top transport candidates.
 - **Kyutai / Kokoro / Pulse / Lightning / WebRTC:** Full-duplex streaming STT/TTS engines (such as Kyutai's streaming speech stack and lightweight Kokoro TTS, alongside the Blueprint's Pulse/Lightning targets) paired with WebRTC jitter-buffered transport are the planned `v1.1.x` companions to OctopAI's 300 ms voice-loop budgeter.
 
 <details>
-<summary><strong>Deep Dive: Trade-Offs &amp; What We Deliberately Left Out of v1.0.1</strong></summary>
+<summary><strong>Deep Dive: Trade-Offs &amp; What We Deliberately Left Out of v1.1.0</strong></summary>
 
 1. **No embedded LLM weights:** Keeps container images small, licensing strictly Apache-2.0, and hardware requirements CPU-friendly.
 2. **No embedded JVM or full blockchain node:** Keeps cold start fast and operations simple for a single operator.

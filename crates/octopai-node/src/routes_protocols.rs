@@ -7,7 +7,7 @@ use crate::routes_fabric::{
     exec_wasm_inner, execute_routed_task, insert_memory_inner, load_workspace_memories,
     CreateMemoryReq, RouteTaskReq, WasmExecReq,
 };
-use crate::state::{authenticate, Role, SharedState};
+use crate::state::{authenticate, can_see_mesh_event, Role, SharedState};
 use axum::body::Body;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path, Query, State};
@@ -52,7 +52,7 @@ pub async fn mesh_events(
     headers: HeaderMap,
     Query(q): Query<MeshQuery>,
 ) -> ApiResult<Json<Value>> {
-    let _user = authenticate(&state, &headers, Role::Viewer, false)?;
+    let user = authenticate(&state, &headers, Role::Viewer, false)?;
     let pattern = q
         .key_expr
         .as_deref()
@@ -61,14 +61,21 @@ pub async fn mesh_events(
         .unwrap_or("**");
     validate_key_expr(pattern, true).map_err(|e| ApiError::bad_request(e.to_string()))?;
     let lim = q.limit.unwrap_or(50).clamp(1, 200);
+    let is_default_ws = i64::from(user.workspace_id == db::DEFAULT_WORKSPACE);
     let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
     let mut stmt = conn
-        .prepare("SELECT seq, id, key_expr, event_type, payload_json, created_at FROM mesh_events ORDER BY seq DESC LIMIT 500")
+        .prepare(
+            "SELECT seq, id, workspace_id, key_expr, event_type, payload_json, created_at
+             FROM mesh_events
+             WHERE workspace_id = ?1
+                OR (workspace_id = '' AND (?2 = 1 OR event_type = 'bft'))
+             ORDER BY seq DESC LIMIT 500",
+        )
         .map_err(|e| ApiError::internal("mesh_q", e))?;
     let mut topic_counts: BTreeMap<String, usize> = BTreeMap::new();
     let mut events = Vec::new();
     let rows = stmt
-        .query_map([], |r| {
+        .query_map(params![user.workspace_id, is_default_ws], |r| {
             Ok((
                 r.get::<_, i64>(0)?,
                 r.get::<_, String>(1)?,
@@ -76,16 +83,21 @@ pub async fn mesh_events(
                 r.get::<_, String>(3)?,
                 r.get::<_, String>(4)?,
                 r.get::<_, String>(5)?,
+                r.get::<_, String>(6)?,
             ))
         })
         .map_err(|e| ApiError::internal("mesh_m", e))?;
     for row in rows.flatten() {
-        let (seq, id, ke, et, pj, ts) = row;
+        let (seq, id, ws_id, ke, et, pj, ts) = row;
+        if !key_expr_matches(pattern, &ke) {
+            continue;
+        }
         *topic_counts.entry(ke.clone()).or_insert(0) += 1;
-        if events.len() < lim && key_expr_matches(pattern, &ke) {
+        if events.len() < lim {
             events.push(json!({
                 "seq": seq,
                 "id": id,
+                "workspace_id": ws_id,
                 "key_expr": ke,
                 "event_type": et,
                 "payload": serde_json::from_str::<Value>(&pj).unwrap_or(Value::Null),
@@ -116,7 +128,7 @@ pub async fn mesh_publish(
     validate_key_expr(ke, false).map_err(|e| ApiError::bad_request(e.to_string()))?;
     let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
     let ev = state
-        .emit_event(&conn, ke, "mesh", req.payload)
+        .emit_workspace_event(&conn, &user.workspace_id, ke, "mesh", req.payload)
         .ok_or_else(|| ApiError::internal("mesh_pub", "failed to persist event"))?;
     db::record_audit(
         &conn,
@@ -135,10 +147,14 @@ pub async fn sse_events(
     State(state): State<SharedState>,
     headers: HeaderMap,
 ) -> ApiResult<Sse<impl Stream<Item = Result<Event, Infallible>>>> {
-    let _user = authenticate(&state, &headers, Role::Viewer, false)?;
+    let user = authenticate(&state, &headers, Role::Viewer, false)?;
+    let user_ws = user.workspace_id;
     let rx = state.events_tx.subscribe();
-    let stream = BroadcastStream::new(rx).filter_map(|item| match item {
+    let stream = BroadcastStream::new(rx).filter_map(move |item| match item {
         Ok(ev) => {
+            if !can_see_mesh_event(&user_ws, &ev.workspace_id, &ev.event_type) {
+                return None;
+            }
             let data = serde_json::to_string(&ev).unwrap_or_else(|_| "{}".into());
             Some(Ok(Event::default()
                 .event(ev.event_type)
@@ -425,6 +441,7 @@ pub async fn mcp_endpoint(
                     } else {
                         match serde_json::from_value::<WasmExecReq>(args.clone()) {
                             Ok(r) => exec_wasm_inner(&state, &user.workspace_id, r)
+                                .await
                                 .map(|v| json!(v))
                                 .map_err(|e| e.message),
                             Err(e) => Err(e.to_string()),
@@ -589,11 +606,14 @@ pub async fn a2a_endpoint(
                 return Ok(Json(rpc_err(id, -32001, "A2A task not found")));
             };
             let mut v: Value = serde_json::from_str(&s).unwrap_or_else(|_| json!({}));
-            if v["status"]["state"] == "completed" {
+            if matches!(
+                v["status"]["state"].as_str(),
+                Some("completed") | Some("failed") | Some("canceled")
+            ) {
                 return Ok(Json(rpc_err(
                     id,
                     -32002,
-                    "Completed task cannot be canceled",
+                    "Terminal task cannot be canceled",
                 )));
             }
             v["status"]["state"] = json!("canceled");
@@ -619,7 +639,12 @@ pub async fn list_peers(
     State(state): State<SharedState>,
     headers: HeaderMap,
 ) -> ApiResult<Json<Value>> {
-    let _user = authenticate(&state, &headers, Role::Viewer, false)?;
+    let user = authenticate(&state, &headers, Role::Viewer, false)?;
+    if user.workspace_id != db::DEFAULT_WORKSPACE {
+        return Err(ApiError::forbidden(
+            "Peer management is restricted to the default workspace.",
+        ));
+    }
     let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
     let mut stmt = conn
         .prepare("SELECT id, name, url, status, last_node_id, last_did, last_bft_height, last_latency_ms, last_probed_at, created_at FROM peers ORDER BY created_at DESC")
@@ -697,7 +722,12 @@ pub async fn probe_peer(
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> ApiResult<Json<Value>> {
-    let _user = authenticate(&state, &headers, Role::Operator, true)?;
+    let user = authenticate(&state, &headers, Role::Operator, true)?;
+    if user.workspace_id != db::DEFAULT_WORKSPACE {
+        return Err(ApiError::forbidden(
+            "Peer probing is restricted to the default workspace.",
+        ));
+    }
     let peer_url: String = {
         let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
         conn.query_row("SELECT url FROM peers WHERE id = ?1", params![id], |r| {
@@ -725,7 +755,19 @@ pub async fn probe_peer(
     let now = Utc::now().to_rfc3339();
     match status_res {
         Ok(resp) if resp.status().is_success() => {
-            let body: Value = resp.json().await.unwrap_or_else(|_| json!({}));
+            let body: Value = match octopai_fabric::read_response_bounded(resp, 256 * 1024).await {
+                Ok(raw) => serde_json::from_slice(&raw).unwrap_or_else(|_| json!({})),
+                Err(e) => {
+                    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+                    let _ = conn.execute(
+                        "UPDATE peers SET status = 'unreachable', last_latency_ms = ?1, last_probed_at = ?2 WHERE id = ?3",
+                        params![lat, now, id],
+                    );
+                    return Err(ApiError::upstream(format!(
+                        "Peer status response rejected: {e}"
+                    )));
+                }
+            };
             let nid = body["node_id"].as_str().map(str::to_string);
             let did = body["node_did"].as_str().map(str::to_string);
             let bh = body["bft_height"].as_i64();
@@ -760,7 +802,10 @@ pub async fn list_providers(
     State(state): State<SharedState>,
     headers: HeaderMap,
 ) -> ApiResult<Json<Value>> {
-    let _user = authenticate(&state, &headers, Role::Viewer, false)?;
+    let user = authenticate(&state, &headers, Role::Viewer, false)?;
+    if user.workspace_id != db::DEFAULT_WORKSPACE {
+        return Ok(Json(json!({ "providers": [] })));
+    }
     let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
     let mut stmt = conn
         .prepare("SELECT id, name, kind, base_url, model, sealed_api_key IS NOT NULL, key_hint, created_at FROM providers ORDER BY created_at DESC")
@@ -827,20 +872,27 @@ pub async fn create_provider(
                 .secret_box
                 .seal(k.as_bytes(), format!("provider:{id}").as_bytes())
                 .map_err(|e| ApiError::internal("prov_seal", e))?;
-            let tail: String = k
-                .chars()
-                .rev()
-                .take(4)
-                .collect::<Vec<_>>()
-                .into_iter()
-                .rev()
-                .collect();
-            (Some(s), Some(format!("••••{tail}")))
+            let hint = if k.chars().count() < 12 {
+                "(configured)".to_string()
+            } else {
+                let tail: String = k
+                    .chars()
+                    .rev()
+                    .take(4)
+                    .collect::<Vec<_>>()
+                    .into_iter()
+                    .rev()
+                    .collect();
+                format!("••••{tail}")
+            };
+            (Some(s), Some(hint))
         }
         None => (None, None),
     };
     let model = req.model.unwrap_or_default().trim().to_string();
-    if req.kind == "gemini" {
+    if req.kind == "gemini"
+        || (matches!(req.kind.as_str(), "openai_compat" | "anthropic") && !model.is_empty())
+    {
         validate_model_id(&model).map_err(|e| ApiError::bad_request(e.to_string()))?;
     }
     let now = Utc::now().to_rfc3339();
@@ -986,33 +1038,41 @@ pub async fn voice_ws(
     ws: Result<WebSocketUpgrade, axum::extract::ws::rejection::WebSocketUpgradeRejection>,
 ) -> ApiResult<Response> {
     let user = authenticate(&state, &headers, Role::Viewer, false)?;
-    // Enforce Origin allow-list on cookie-authenticated WebSocket upgrades to prevent CSWSH.
+    // Enforce Origin allow-list (fail closed on missing Origin) on cookie-authenticated
+    // WebSocket upgrades to prevent CSWSH.
     if !user.via_bearer {
-        if let Some(orig) = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()) {
-            let allowed = state
-                .config
-                .security
-                .allowed_origins
-                .iter()
-                .any(|a| a == orig)
-                || orig == state.config.effective_public_url();
-            if !allowed {
-                return Err(ApiError::forbidden(
-                    "Cross-origin WebSocket upgrade is not permitted.",
-                ));
-            }
+        let orig = headers
+            .get(header::ORIGIN)
+            .and_then(|v| v.to_str().ok())
+            .ok_or_else(|| {
+                ApiError::forbidden(
+                    "Origin header is required for cookie-authenticated WebSocket upgrades.",
+                )
+            })?;
+        let allowed = state
+            .config
+            .security
+            .allowed_origins
+            .iter()
+            .any(|a| a == orig)
+            || orig == state.config.effective_public_url();
+        if !allowed {
+            return Err(ApiError::forbidden(
+                "Cross-origin WebSocket upgrade is not permitted.",
+            ));
         }
     }
     let ws = match ws {
         Ok(up) => up,
         Err(rej) => return Ok(rej.into_response()),
     };
+    let role = user.role;
     Ok(ws
         .max_message_size(256 * 1024)
-        .on_upgrade(move |socket| handle_voice_socket(state, socket)))
+        .on_upgrade(move |socket| handle_voice_socket(state, role, socket)))
 }
 
-async fn handle_voice_socket(state: SharedState, mut socket: WebSocket) {
+async fn handle_voice_socket(state: SharedState, user_role: Role, mut socket: WebSocket) {
     let hello = json!({
         "type": "ready",
         "format": "pcm_s16le_16000_mono",
@@ -1041,7 +1101,37 @@ async fn handle_voice_socket(state: SharedState, mut socket: WebSocket) {
             Message::Text(txt) => {
                 if let Ok(v) = serde_json::from_str::<Value>(&txt) {
                     if v["type"] == "turn" {
+                        if user_role < Role::Operator {
+                            let err = json!({
+                                "type": "error",
+                                "code": "forbidden",
+                                "message": "Operator role is required to submit voice turns.",
+                            });
+                            if socket
+                                .send(Message::Text(err.to_string().into()))
+                                .await
+                                .is_err()
+                            {
+                                break;
+                            }
+                            continue;
+                        }
                         let transcript = v["transcript"].as_str().unwrap_or("").trim();
+                        if transcript.is_empty() || transcript.chars().count() > 4_000 {
+                            let err = json!({
+                                "type": "error",
+                                "code": "invalid_input",
+                                "message": "Transcript must be 1 to 4,000 characters.",
+                            });
+                            if socket
+                                .send(Message::Text(err.to_string().into()))
+                                .await
+                                .is_err()
+                            {
+                                break;
+                            }
+                            continue;
+                        }
                         let res = measure_voice_turn(
                             &state,
                             transcript,
@@ -1117,6 +1207,18 @@ pub fn safe_resolve(root: &FsPath, rel: &str) -> Option<PathBuf> {
     let canon = std::fs::canonicalize(&candidate).ok()?;
     if !canon.starts_with(&canon_root) || !canon.is_file() {
         return None;
+    }
+    let rel_canon = canon.strip_prefix(&canon_root).ok()?;
+    for comp in rel_canon.components() {
+        match comp {
+            Component::Normal(seg) => {
+                if seg.to_str()?.starts_with('.') {
+                    return None;
+                }
+            }
+            Component::CurDir => {}
+            _ => return None,
+        }
     }
     Some(canon)
 }

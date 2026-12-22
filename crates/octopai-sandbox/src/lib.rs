@@ -18,8 +18,8 @@ use thiserror::Error;
 use uuid::Uuid;
 use wasmi::core::ValType;
 use wasmi::{
-    Config, Engine, ExternType, Linker, Module, ResourceLimiter, Store, StoreLimits,
-    StoreLimitsBuilder, Val,
+    Config, EnforcedLimits, Engine, ExternType, Linker, Module, ResourceLimiter, Store,
+    StoreLimits, StoreLimitsBuilder, Val,
 };
 
 pub const WASM_MAGIC: &[u8; 8] = b"\0asm\x01\0\0\0";
@@ -94,9 +94,14 @@ impl SandboxHost {
     }
 }
 
+struct WasmInspection {
+    exports: Vec<WasmExportSig>,
+}
+
 fn new_engine() -> Engine {
     let mut cfg = Config::default();
     cfg.consume_fuel(true);
+    cfg.enforced_limits(EnforcedLimits::strict());
     Engine::new(&cfg)
 }
 
@@ -111,8 +116,7 @@ fn val_type_name(vt: ValType) -> &'static str {
     }
 }
 
-/// Validate raw `.wasm` bytes and extract exported function signatures.
-pub fn inspect_wasm(bytes: &[u8]) -> Result<Vec<WasmExportSig>, SandboxError> {
+fn compile_and_inspect(bytes: &[u8]) -> Result<(Engine, Module, WasmInspection), SandboxError> {
     if bytes.len() > MAX_WASM_BYTES {
         return Err(SandboxError::TooLarge);
     }
@@ -158,7 +162,13 @@ pub fn inspect_wasm(bytes: &[u8]) -> Result<Vec<WasmExportSig>, SandboxError> {
             "module must export at least one function".into(),
         ));
     }
-    Ok(exports)
+    Ok((engine, module, WasmInspection { exports }))
+}
+
+/// Validate raw `.wasm` bytes and extract exported function signatures.
+pub fn inspect_wasm(bytes: &[u8]) -> Result<Vec<WasmExportSig>, SandboxError> {
+    let (_, _, inspection) = compile_and_inspect(bytes)?;
+    Ok(inspection.exports)
 }
 
 /// Execute an exported integer/numeric function inside a fresh, isolated, fuel-metered store.
@@ -191,13 +201,8 @@ pub fn execute_wasm(
         created_at: created_at.clone(),
     };
 
-    if let Err(e) = inspect_wasm(wasm_bytes) {
-        return reject(e.to_string());
-    }
-
-    let engine = new_engine();
-    let module = match Module::new(&engine, wasm_bytes) {
-        Ok(m) => m,
+    let (engine, module, _inspection) = match compile_and_inspect(wasm_bytes) {
+        Ok(compiled) => compiled,
         Err(e) => return reject(e.to_string()),
     };
     let mut store = Store::new(&engine, SandboxHost::new(pages));
@@ -214,7 +219,7 @@ pub fn execute_wasm(
         Err(e) => {
             let rem = store.get_fuel().unwrap_or(0);
             let msg = e.to_string();
-            let status = if msg.to_lowercase().contains("fuel") {
+            let status = if msg.to_lowercase().contains("fuel") || rem == 0 {
                 "out_of_fuel"
             } else {
                 "trapped"
@@ -263,17 +268,19 @@ pub fn execute_wasm(
             }
         }
     }
-    let mut results: Vec<Val> = ty
-        .results()
-        .iter()
-        .map(|rt| match rt {
-            ValType::I32 => Val::I32(0),
-            ValType::I64 => Val::I64(0),
-            ValType::F32 => Val::F32(0.0.into()),
-            ValType::F64 => Val::F64(0.0.into()),
-            _ => Val::I32(0),
-        })
-        .collect();
+    let mut results = Vec::with_capacity(ty.results().len());
+    for rt in ty.results() {
+        match rt {
+            ValType::I32 => results.push(Val::I32(0)),
+            ValType::I64 => results.push(Val::I64(0)),
+            other => {
+                return reject(format!(
+                    "unsupported result type '{}' (expected i32 or i64)",
+                    val_type_name(*other)
+                ))
+            }
+        }
+    }
 
     let call_res = func.call(&mut store, &wasm_args, &mut results);
     let remaining = store.get_fuel().unwrap_or(0);
@@ -282,16 +289,18 @@ pub fn execute_wasm(
 
     match call_res {
         Ok(()) => {
-            let out: Vec<i64> = results
-                .into_iter()
-                .map(|v| match v {
-                    Val::I32(x) => x as i64,
-                    Val::I64(x) => x,
-                    Val::F32(x) => f32::from(x) as i64,
-                    Val::F64(x) => f64::from(x) as i64,
-                    _ => 0,
-                })
-                .collect();
+            let mut out = Vec::with_capacity(results.len());
+            for v in results {
+                match v {
+                    Val::I32(x) => out.push(x as i64),
+                    Val::I64(x) => out.push(x),
+                    other => {
+                        return reject(format!(
+                            "unsupported result value '{other:?}' (expected i32 or i64)"
+                        ))
+                    }
+                }
+            }
             WasmRunRecord {
                 id,
                 module_id: module_id.to_string(),
@@ -344,6 +353,7 @@ pub fn builtin_modules() -> Vec<(WasmModuleInfo, Vec<u8>)> {
               (func (export "fibonacci") (param $n i32) (result i64)
                 (local $a i64) (local $b i64) (local $tmp i64) (local $i i32)
                 (if (i32.le_s (local.get $n) (i32.const 0)) (then (return (i64.const 0))))
+                (if (i32.gt_s (local.get $n) (i32.const 92)) (then (unreachable)))
                 (local.set $a (i64.const 0))
                 (local.set $b (i64.const 1))
                 (local.set $i (i32.const 1))
@@ -365,7 +375,7 @@ pub fn builtin_modules() -> Vec<(WasmModuleInfo, Vec<u8>)> {
                 (block $done
                   (loop $lp
                     (br_if $done (i32.eqz (local.get $b)))
-                    (local.set $t (i32.rem_s (local.get $a) (local.get $b)))
+                    (local.set $t (i32.rem_u (local.get $a) (local.get $b)))
                     (local.set $a (local.get $b))
                     (local.set $b (local.get $t))
                     (br $lp)))
@@ -381,6 +391,18 @@ pub fn builtin_modules() -> Vec<(WasmModuleInfo, Vec<u8>)> {
             "Deterministic basis-point arm scorer: 45% trust + 35% speed + 20% cost efficiency (0..10000).",
             r#"(module
               (func (export "route_score") (param $trust i32) (param $speed i32) (param $cost i32) (result i32)
+                (if (i32.lt_s (local.get $trust) (i32.const 0))
+                  (then (local.set $trust (i32.const 0))))
+                (if (i32.gt_s (local.get $trust) (i32.const 10000))
+                  (then (local.set $trust (i32.const 10000))))
+                (if (i32.lt_s (local.get $speed) (i32.const 0))
+                  (then (local.set $speed (i32.const 0))))
+                (if (i32.gt_s (local.get $speed) (i32.const 10000))
+                  (then (local.set $speed (i32.const 10000))))
+                (if (i32.lt_s (local.get $cost) (i32.const 0))
+                  (then (local.set $cost (i32.const 0))))
+                (if (i32.gt_s (local.get $cost) (i32.const 10000))
+                  (then (local.set $cost (i32.const 10000))))
                 (i32.div_s
                   (i32.add
                     (i32.add
@@ -520,5 +542,92 @@ mod tests {
             execute_wasm("octo-math", math, "gcd", &[i64::MAX, 1], 1000, 1).status,
             "rejected"
         );
+    }
+
+    #[test]
+    fn rejects_unsupported_results_and_guards_builtin_edge_cases() {
+        let mods = builtin_modules();
+        let math = &mods[0].1;
+
+        // gcd handles i32::MIN safely without signed-rem trap or negative result.
+        let g_min = execute_wasm("octo-math", math, "gcd", &[i32::MIN as i64, 12], 10_000, 2);
+        assert_eq!(g_min.status, "ok");
+        assert_eq!(g_min.result, Some(vec![4]));
+
+        let g_min_neg = execute_wasm("octo-math", math, "gcd", &[i32::MIN as i64, -1], 10_000, 2);
+        assert_eq!(g_min_neg.status, "ok");
+        assert_eq!(g_min_neg.result, Some(vec![1]));
+
+        // fibonacci accepts n=92 and traps on n > 92 instead of wrapping i64.
+        let fib92 = execute_wasm("octo-math", math, "fibonacci", &[92], 50_000, 2);
+        assert_eq!(fib92.status, "ok");
+        assert_eq!(fib92.result, Some(vec![7_540_113_804_746_346_429]));
+
+        let fib93 = execute_wasm("octo-math", math, "fibonacci", &[93], 50_000, 2);
+        assert_eq!(fib93.status, "trapped");
+        assert!(fib93.result.is_none());
+
+        // route_score clamps out-of-range inputs to 0..=10000.
+        let score_hi = execute_wasm(
+            "octo-score",
+            &mods[1].1,
+            "route_score",
+            &[99_999, 99_999, 99_999],
+            10_000,
+            1,
+        );
+        assert_eq!(score_hi.status, "ok");
+        assert_eq!(score_hi.result, Some(vec![10_000]));
+
+        let score_lo = execute_wasm(
+            "octo-score",
+            &mods[1].1,
+            "route_score",
+            &[-500, -100, -1],
+            10_000,
+            1,
+        );
+        assert_eq!(score_lo.status, "ok");
+        assert_eq!(score_lo.result, Some(vec![0]));
+
+        // Unsupported result types (f32, f64, funcref, externref) are rejected rather than truncated.
+        let f64_mod =
+            wat::parse_str(r#"(module (func (export "pi") (result f64) (f64.const 3.14159)))"#)
+                .unwrap();
+        let r_f64 = execute_wasm("f64", &f64_mod, "pi", &[], 10_000, 1);
+        assert_eq!(r_f64.status, "rejected");
+        assert!(r_f64.result.is_none());
+
+        let f32_mod =
+            wat::parse_str(r#"(module (func (export "half") (result f32) (f32.const 0.5)))"#)
+                .unwrap();
+        let r_f32 = execute_wasm("f32", &f32_mod, "half", &[], 10_000, 1);
+        assert_eq!(r_f32.status, "rejected");
+
+        let ref_mod =
+            wat::parse_str(r#"(module (func (export "nil") (result funcref) (ref.null func)))"#)
+                .unwrap();
+        let r_ref = execute_wasm("ref", &ref_mod, "nil", &[], 10_000, 1);
+        assert_eq!(r_ref.status, "rejected");
+
+        // EnforcedLimits::strict rejects modules exceeding max_globals (1000).
+        let mut globals_wat = String::from("(module ");
+        for _ in 0..1005 {
+            globals_wat.push_str("(global i32 (i32.const 0)) ");
+        }
+        globals_wat.push_str("(func (export \"ok\") (result i32) (i32.const 1)))");
+        let too_many_globals = wat::parse_str(&globals_wat).unwrap();
+        assert!(inspect_wasm(&too_many_globals).is_err());
+
+        // Start-function fuel exhaustion classifies as out_of_fuel.
+        let spin_start = wat::parse_str(
+            r#"(module
+              (func $boot (loop $l (br $l)))
+              (start $boot)
+              (func (export "ok") (result i32) (i32.const 1)))"#,
+        )
+        .unwrap();
+        let r_start = execute_wasm("spin-start", &spin_start, "ok", &[], 200, 1);
+        assert_eq!(r_start.status, "out_of_fuel");
     }
 }

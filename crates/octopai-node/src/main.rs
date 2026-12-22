@@ -19,7 +19,10 @@ use std::io::BufReader;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::net::TcpListener;
+use tokio::sync::Semaphore;
+use tokio::task::JoinSet;
 use tokio_rustls::TlsAcceptor;
 use tracing_subscriber::EnvFilter;
 
@@ -176,15 +179,38 @@ async fn main() -> Result<()> {
         );
         let shutdown = shutdown_signal();
         tokio::pin!(shutdown);
+        let conn_limit = Arc::new(Semaphore::new(1024));
+        let mut conns = JoinSet::new();
         loop {
+            while conns.try_join_next().is_some() {}
             tokio::select! {
                 _ = &mut shutdown => break,
                 res = listener.accept() => {
-                    let Ok((stream, _peer)) = res else { continue };
+                    let (stream, peer) = match res {
+                        Ok(pair) => pair,
+                        Err(e) => {
+                            tracing::warn!(error = %e, "TCP accept error; backing off briefly");
+                            tokio::time::sleep(Duration::from_millis(50)).await;
+                            continue;
+                        }
+                    };
+                    let Ok(permit) = conn_limit.clone().try_acquire_owned() else {
+                        tracing::warn!(peer = %peer, "TLS connection limit (1024) reached; dropping connection");
+                        drop(stream);
+                        continue;
+                    };
                     let acceptor = acceptor.clone();
-                    let svc = app.clone();
-                    tokio::spawn(async move {
-                        let Ok(tls_stream) = acceptor.accept(stream).await else { return };
+                    let svc = app
+                        .clone()
+                        .layer(axum::Extension(axum::extract::ConnectInfo(peer)));
+                    conns.spawn(async move {
+                        let _permit = permit;
+                        let Ok(Ok(tls_stream)) =
+                            tokio::time::timeout(Duration::from_secs(10), acceptor.accept(stream))
+                                .await
+                        else {
+                            return;
+                        };
                         let io = TokioIo::new(tls_stream);
                         let hyper_svc = TowerToHyperService::new(svc);
                         let _ = AutoBuilder::new(TokioExecutor::new())
@@ -194,6 +220,10 @@ async fn main() -> Result<()> {
                 }
             }
         }
+        let _ = tokio::time::timeout(Duration::from_secs(10), async {
+            while conns.join_next().await.is_some() {}
+        })
+        .await;
     } else {
         tracing::info!(
             version = OCTOPAI_VERSION,
@@ -203,9 +233,12 @@ async fn main() -> Result<()> {
             addr = %addr,
             "OctopAI node listening over HTTP"
         );
-        axum::serve(listener, app)
-            .with_graceful_shutdown(shutdown_signal())
-            .await?;
+        axum::serve(
+            listener,
+            app.into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .with_graceful_shutdown(shutdown_signal())
+        .await?;
     }
     Ok(())
 }

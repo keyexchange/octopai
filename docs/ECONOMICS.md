@@ -1,12 +1,12 @@
-# ⚖️ KeyExchange.org Economics & Settlement
+# KeyExchange.org Economics & Settlement
 
-**Author:** Prof Ash (ash@keyexchange.org) · **Version:** `1.0.1` · **License:** [Apache-2.0](../LICENSE)
+**Author:** Prof Ash (ash@keyexchange.org) · **Version:** `1.1.0` · **License:** [Apache-2.0](../LICENSE)
 
 > **TL;DR**
 > - OctopAI treats **accounting and provenance as core infrastructure**, not an afterthought. Every task, marketplace purchase, royalty, and BFT slash settles on an exact-integer **double-entry ledger** in **micro-KEX** (`1 KEX = 1,000,000 ukex`).
 > - **2-phase escrow** protects buyers from paying for failed or unfinalized work; **AP2 mandates** cap what autonomous agents may spend; **HTTP `402` (`x402`)** enables machine-to-machine purchases with zero human checkout.
 > - **Value-Add Products** link into a signed provenance DAG and automatically share a **5% combined royalty pool** with parent producers on every sale.
-> - **Scope clarity:** In `v1.0.1`, KEX is a node-local accounting unit with hybrid-signed **Merkle anchor export** (`GET /api/v1/ledger/anchor`). It does not embed a public blockchain node; automated Substrate/Polkadot-SDK parachain relaying is `PLANNED` (`v1.3.x`).
+> - **Scope clarity:** In `v1.1.0`, KEX is a node-local accounting unit with hybrid-signed **Merkle anchor export** (`GET /api/v1/ledger/anchor`). It does not embed a public blockchain node; automated [Substrate](https://docs.polkadot.com/develop/parachains/install-polkadot-sdk/)/Polkadot-SDK parachain relaying is `PLANNED` (`v1.3.x`).
 
 ---
 
@@ -112,7 +112,7 @@ sequenceDiagram
   N-->>B: 200 OK { product, content, receipt }
 ```
 
-Each `402` challenge uses `scheme: "kex-exact"`, `network` set to the node's configured `fabric_name` (for example `"keyexchange-local"`), a 16-byte CSPRNG `nonce`, and a 10-minute `expires_at` timestamp. Completed purchases return an Ed25519-signed `payment_token` bound to `(product_id, buyer_account_id, entry_hash)` (server-side single-use nonce tracking on `/purchase` is not yet enforced in `v1.0.1`).
+Each `402` challenge uses `scheme: "kex-exact"`, `network` set to the node's configured `fabric_name` (for example `"keyexchange-local"`), a 16-byte CSPRNG `nonce`, and a 10-minute `expires_at` timestamp. Completed purchases return an Ed25519-signed `payment_token` bound to `(product_id, buyer_account_id, entry_hash)` (server-side single-use nonce tracking on `/purchase` is not yet enforced in `v1.1.0`).
 
 ---
 
@@ -181,6 +181,6 @@ Try your own inputs in the interactive calculator inside the [Docs SPA](site/ind
 <details>
 <summary><strong>Deep Dive: Note for Investors &amp; Compliance Teams</strong></summary>
 
-OctopAI `v1.0.1` is open-source **Apache-2.0** software. Nothing in this repository is a token sale, investment contract, or custody service. Inside an enterprise deployment, KEX works as an internal **chargeback and metering unit** (like cloud compute credits) with cryptographic auditability, bounded agent budgets, and verifiable lineage. External settlement adapters (such as a Substrate parachain or regulated payment rail) remain strictly opt-in and operator-governed.
+OctopAI `v1.1.0` is open-source **Apache-2.0** software. Nothing in this repository is a token sale, investment contract, or custody service. Inside an enterprise deployment, KEX works as an internal **chargeback and metering unit** (like cloud compute credits) with cryptographic auditability, bounded agent budgets, and verifiable lineage. External settlement adapters (such as a Substrate parachain or regulated payment rail) remain strictly opt-in and operator-governed.
 
 </details>

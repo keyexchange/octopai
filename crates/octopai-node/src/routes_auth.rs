@@ -16,11 +16,24 @@ use octopai_crypto::{
     verify_password,
 };
 use octopai_fabric::{build_agent_card, OCTOPAI_VERSION};
-use octopai_ledger::verify_ledger;
 use rusqlite::{params, OptionalExtension};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::sync::OnceLock;
 use uuid::Uuid;
+
+const MAX_PASSWORD_BYTES: usize = 1024;
+const MAX_ACTIVE_API_KEYS_PER_USER: i64 = 50;
+
+static DUMMY_PASSWORD_HASH: OnceLock<String> = OnceLock::new();
+
+fn dummy_password_hash() -> &'static str {
+    DUMMY_PASSWORD_HASH
+        .get_or_init(|| {
+            hash_password("octopai-dummy-timing-equalizer-passphrase").unwrap_or_default()
+        })
+        .as_str()
+}
 
 pub async fn healthz(State(state): State<SharedState>) -> Json<Value> {
     Json(json!({
@@ -32,22 +45,21 @@ pub async fn healthz(State(state): State<SharedState>) -> Json<Value> {
 }
 
 pub async fn readyz(State(state): State<SharedState>) -> Response {
-    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
-    let db_ok = conn
-        .query_row("SELECT 1", [], |r| r.get::<_, i64>(0))
-        .is_ok();
-    let arms = db::list_arms(&conn).unwrap_or_default();
-    let healthy = arms.iter().filter(|a| a.status != "quarantined").count();
-    let quarantined = arms.len().saturating_sub(healthy);
-    let quorum = compute_quorum(arms.len(), healthy, quarantined);
-    let accounts = db::list_accounts(&conn).unwrap_or_default();
-    let entries = db::list_ledger_entries(&conn, None).unwrap_or_default();
-    let inv = verify_ledger(
-        &accounts,
-        &entries,
-        &state.identity.ed25519.public_key_hex(),
-    );
-    let ready = db_ok && inv.balanced && inv.chain_valid && quorum.can_finalize;
+    let (db_ok, quorum) = {
+        let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+        let db_ok = conn
+            .query_row("SELECT 1", [], |r| r.get::<_, i64>(0))
+            .is_ok();
+        let arms = db::list_arms(&conn).unwrap_or_default();
+        let healthy = arms.iter().filter(|a| a.status != "quarantined").count();
+        let quarantined = arms.len().saturating_sub(healthy);
+        (db_ok, compute_quorum(arms.len(), healthy, quarantined))
+    };
+    let ledger_ok = state
+        .fast_ledger_health()
+        .map(|(_, ok, _)| ok)
+        .unwrap_or(false);
+    let ready = db_ok && ledger_ok && quorum.can_finalize;
     let code = if ready {
         StatusCode::OK
     } else {
@@ -58,7 +70,7 @@ pub async fn readyz(State(state): State<SharedState>) -> Response {
         Json(json!({
             "ready": ready,
             "db": if db_ok { "ok" } else { "error" },
-            "ledger_balanced": inv.balanced && inv.chain_valid,
+            "ledger_balanced": ledger_ok,
             "bft_quorum_ready": quorum.can_finalize,
             "node_id": state.config.node.id,
         })),
@@ -153,7 +165,11 @@ pub async fn agent_card(State(state): State<SharedState>) -> Json<Value> {
 }
 
 pub async fn csrf_token(State(state): State<SharedState>, headers: HeaderMap) -> Response {
-    let existing = get_cookie(&headers, state.csrf_cookie_name()).filter(|t| t.len() == 64);
+    let existing = get_cookie(&headers, state.csrf_cookie_name()).filter(|t| {
+        t.len() == 64
+            && t.bytes()
+                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+    });
     let token = existing.unwrap_or_else(|| random_hex(32));
     let cookie = state.format_cookie(state.csrf_cookie_name(), &token, 86_400);
     let mut resp = Json(json!({ "csrf_token": token })).into_response();
@@ -214,6 +230,10 @@ fn issue_session_response(
     let exp = now + state.config.security.session_ttl_seconds;
     {
         let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+        let _ = conn.execute(
+            "DELETE FROM sessions WHERE expires_at_unix <= ?1",
+            params![now],
+        );
         conn.execute(
             "INSERT INTO sessions (token_hash, user_id, created_at_unix, last_seen_unix, expires_at_unix)
              VALUES (?1, ?2, ?3, ?4, ?5)",
@@ -256,6 +276,11 @@ pub async fn setup(
 ) -> ApiResult<Response> {
     verify_csrf(&state, &headers)?;
     let username = validate_username(&req.username)?;
+    if req.password.len() > MAX_PASSWORD_BYTES {
+        return Err(ApiError::bad_request(
+            "Password must be at most 1,024 bytes.",
+        ));
+    }
     validate_password_strength(&req.password, &username)
         .map_err(|e| ApiError::bad_request(e.to_string()))?;
     let display = req
@@ -267,7 +292,11 @@ pub async fn setup(
         .chars()
         .take(80)
         .collect::<String>();
-    let pw_hash = hash_password(&req.password).map_err(|e| ApiError::internal("hash_pw", e))?;
+    let raw_pw = req.password;
+    let pw_hash = tokio::task::spawn_blocking(move || hash_password(&raw_pw))
+        .await
+        .map_err(|e| ApiError::internal("hash_join", e))?
+        .map_err(|e| ApiError::internal("hash_pw", e))?;
     let now = Utc::now().to_rfc3339();
     let user_id = format!("usr_{}", Uuid::new_v4().simple());
 
@@ -324,9 +353,19 @@ pub async fn login(
     Json(req): Json<LoginReq>,
 ) -> ApiResult<Response> {
     verify_csrf(&state, &headers)?;
+    if req.password.len() > MAX_PASSWORD_BYTES {
+        return Err(ApiError::bad_request(
+            "Password must be at most 1,024 bytes.",
+        ));
+    }
     let username = req.username.trim().to_lowercase();
     let row = {
         let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+        let now = Utc::now().timestamp();
+        let _ = conn.execute(
+            "DELETE FROM sessions WHERE expires_at_unix <= ?1",
+            params![now],
+        );
         conn.query_row(
             "SELECT id, username, display_name, password_hash, role, workspace_id, wallet_id, active, created_at
              FROM users WHERE username = ?1",
@@ -350,9 +389,18 @@ pub async fn login(
     };
 
     let Some((id, uname, display, pw_hash, role_s, ws, wallet, active, created_at)) = row else {
+        let raw_pw = req.password;
+        let _ =
+            tokio::task::spawn_blocking(move || verify_password(&raw_pw, dummy_password_hash()))
+                .await;
         return Err(ApiError::unauthorized("Invalid username or password."));
     };
-    if active == 0 || !verify_password(&req.password, &pw_hash) {
+    let raw_pw = req.password;
+    let hash_for_check = pw_hash.clone();
+    let pw_ok = tokio::task::spawn_blocking(move || verify_password(&raw_pw, &hash_for_check))
+        .await
+        .map_err(|e| ApiError::internal("verify_join", e))?;
+    if active == 0 || !pw_ok {
         let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
         db::record_audit(
             &conn,
@@ -403,7 +451,23 @@ pub async fn register(
             "Public registration is disabled on this node.",
         ));
     }
+    {
+        let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+        let user_count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM users", [], |r| r.get(0))
+            .map_err(|e| ApiError::internal("reg_cnt", e))?;
+        if user_count == 0 {
+            return Err(ApiError::forbidden(
+                "Initial admin setup must be completed before registration.",
+            ));
+        }
+    }
     let username = validate_username(&req.username)?;
+    if req.password.len() > MAX_PASSWORD_BYTES {
+        return Err(ApiError::bad_request(
+            "Password must be at most 1,024 bytes.",
+        ));
+    }
     validate_password_strength(&req.password, &username)
         .map_err(|e| ApiError::bad_request(e.to_string()))?;
     let display = req
@@ -415,7 +479,11 @@ pub async fn register(
         .chars()
         .take(80)
         .collect::<String>();
-    let pw_hash = hash_password(&req.password).map_err(|e| ApiError::internal("hash_pw", e))?;
+    let raw_pw = req.password;
+    let pw_hash = tokio::task::spawn_blocking(move || hash_password(&raw_pw))
+        .await
+        .map_err(|e| ApiError::internal("hash_join", e))?
+        .map_err(|e| ApiError::internal("hash_pw", e))?;
     let now = Utc::now().to_rfc3339();
     let short = &Uuid::new_v4().simple().to_string()[..12];
     let user_id = format!("usr_{short}");
@@ -424,7 +492,18 @@ pub async fn register(
 
     {
         let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
-        let exists: i64 = conn
+        let tx = conn
+            .unchecked_transaction()
+            .map_err(|e| ApiError::internal("reg_tx", e))?;
+        let user_count: i64 = tx
+            .query_row("SELECT COUNT(*) FROM users", [], |r| r.get(0))
+            .map_err(|e| ApiError::internal("reg_cnt", e))?;
+        if user_count == 0 {
+            return Err(ApiError::forbidden(
+                "Initial admin setup must be completed before registration.",
+            ));
+        }
+        let exists: i64 = tx
             .query_row(
                 "SELECT COUNT(*) FROM users WHERE username = ?1",
                 params![username],
@@ -434,14 +513,14 @@ pub async fn register(
         if exists > 0 {
             return Err(ApiError::conflict("That username is already taken."));
         }
-        conn.execute(
+        tx.execute(
             "INSERT INTO accounts (id, label, kind, workspace_id, balance_ukex, allow_negative, updated_at)
              VALUES (?1, ?2, 'workspace', ?3, 0, 0, ?4)",
             params![wallet_id, format!("{display} Wallet"), ws_id, now],
         )
         .map_err(|e| ApiError::internal("reg_wallet", e))?;
-        let _ = db::post_ledger_entry(
-            &conn,
+        db::post_ledger_entry_in_tx(
+            &tx,
             &state.identity.ed25519,
             db::ACCT_RESERVE,
             &wallet_id,
@@ -450,15 +529,16 @@ pub async fn register(
             &format!("Starter workspace allocation: {username} (10 KEX)"),
             Some(&ws_id),
             None,
-        );
-        conn.execute(
+        )
+        .map_err(|e| ApiError::internal("reg_alloc", e))?;
+        tx.execute(
             "INSERT INTO users (id, username, display_name, password_hash, role, workspace_id, wallet_id, active, created_at)
              VALUES (?1, ?2, ?3, ?4, 'operator', ?5, ?6, 1, ?7)",
             params![user_id, username, display, pw_hash, ws_id, wallet_id, now],
         )
         .map_err(|e| ApiError::internal("reg_user", e))?;
         db::record_audit(
-            &conn,
+            &tx,
             &username,
             "operator",
             &ws_id,
@@ -467,6 +547,8 @@ pub async fn register(
             "ok",
             "Registered isolated workspace",
         );
+        tx.commit()
+            .map_err(|e| ApiError::internal("reg_commit", e))?;
     }
 
     let user = AuthUser {
@@ -501,8 +583,12 @@ pub async fn logout(State(state): State<SharedState>, headers: HeaderMap) -> Api
         );
     }
     let clear_sess = state.format_cookie(state.session_cookie_name(), "", 0);
+    let clear_csrf = state.format_cookie(state.csrf_cookie_name(), "", 0);
     let mut resp = Json(json!({ "ok": true })).into_response();
     if let Ok(hv) = HeaderValue::from_str(&clear_sess) {
+        resp.headers_mut().append(header::SET_COOKIE, hv);
+    }
+    if let Ok(hv) = HeaderValue::from_str(&clear_csrf) {
         resp.headers_mut().append(header::SET_COOKIE, hv);
     }
     Ok(resp)
@@ -520,6 +606,13 @@ pub async fn change_password(
     Json(req): Json<PasswordReq>,
 ) -> ApiResult<Response> {
     let user = authenticate(&state, &headers, Role::Viewer, true)?;
+    if req.current_password.len() > MAX_PASSWORD_BYTES
+        || req.new_password.len() > MAX_PASSWORD_BYTES
+    {
+        return Err(ApiError::bad_request(
+            "Password must be at most 1,024 bytes.",
+        ));
+    }
     validate_password_strength(&req.new_password, &user.username)
         .map_err(|e| ApiError::bad_request(e.to_string()))?;
     let current_hash: String = {
@@ -531,11 +624,18 @@ pub async fn change_password(
         )
         .map_err(|e| ApiError::internal("pw_get", e))?
     };
-    if !verify_password(&req.current_password, &current_hash) {
+    let cur_pw = req.current_password;
+    let pw_ok = tokio::task::spawn_blocking(move || verify_password(&cur_pw, &current_hash))
+        .await
+        .map_err(|e| ApiError::internal("pw_verify_join", e))?;
+    if !pw_ok {
         return Err(ApiError::unauthorized("Current password is incorrect."));
     }
-    let new_hash =
-        hash_password(&req.new_password).map_err(|e| ApiError::internal("pw_hash", e))?;
+    let new_pw = req.new_password;
+    let new_hash = tokio::task::spawn_blocking(move || hash_password(&new_pw))
+        .await
+        .map_err(|e| ApiError::internal("pw_hash_join", e))?
+        .map_err(|e| ApiError::internal("pw_hash", e))?;
     {
         let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
         conn.execute(
@@ -604,11 +704,12 @@ pub async fn create_api_key(
     if label.is_empty() || label.len() > 80 {
         return Err(ApiError::bad_request("Label must be 1 to 80 characters."));
     }
-    let requested = req
-        .role
-        .as_deref()
-        .and_then(Role::parse)
-        .unwrap_or(Role::Agent.min(user.role));
+    let requested = match req.role.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(raw) => Role::parse(raw).ok_or_else(|| {
+            ApiError::bad_request("Role must be admin, operator, agent, or viewer.")
+        })?,
+        None => Role::Agent.min(user.role),
+    };
     if requested > user.role {
         return Err(ApiError::forbidden(
             "API key role cannot exceed your own role.",
@@ -621,6 +722,18 @@ pub async fn create_api_key(
     let now = Utc::now().to_rfc3339();
     {
         let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+        let active_count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM api_keys WHERE user_id = ?1 AND revoked = 0",
+                params![user.id],
+                |r| r.get(0),
+            )
+            .map_err(|e| ApiError::internal("key_cnt", e))?;
+        if active_count >= MAX_ACTIVE_API_KEYS_PER_USER {
+            return Err(ApiError::bad_request(
+                "Maximum of 50 active API keys per user reached. Revoke an unused key first.",
+            ));
+        }
         conn.execute(
             "INSERT INTO api_keys (id, user_id, workspace_id, label, role, prefix, key_hash, revoked, created_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, ?8)",
@@ -728,6 +841,11 @@ pub async fn admin_create_user(
     let username = validate_username(&req.username)?;
     let role = Role::parse(&req.role)
         .ok_or_else(|| ApiError::bad_request("Role must be admin, operator, agent, or viewer."))?;
+    if req.password.len() > MAX_PASSWORD_BYTES {
+        return Err(ApiError::bad_request(
+            "Password must be at most 1,024 bytes.",
+        ));
+    }
     validate_password_strength(&req.password, &username)
         .map_err(|e| ApiError::bad_request(e.to_string()))?;
     let display = req
@@ -739,43 +857,69 @@ pub async fn admin_create_user(
         .chars()
         .take(80)
         .collect::<String>();
-    let pw_hash = hash_password(&req.password).map_err(|e| ApiError::internal("pw_hash", e))?;
+    let raw_pw = req.password;
+    let pw_hash = tokio::task::spawn_blocking(move || hash_password(&raw_pw))
+        .await
+        .map_err(|e| ApiError::internal("pw_hash_join", e))?
+        .map_err(|e| ApiError::internal("pw_hash", e))?;
     let id = format!("usr_{}", Uuid::new_v4().simple());
     let now = Utc::now().to_rfc3339();
-    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
-    let exists: i64 = conn
-        .query_row(
-            "SELECT COUNT(*) FROM users WHERE username = ?1",
-            params![username],
-            |r| r.get(0),
+    let needs_own_wallet = matches!(role, Role::Agent | Role::Viewer);
+    let wallet_id = if needs_own_wallet {
+        format!("acct:user-{id}")
+    } else {
+        admin.wallet_id.clone()
+    };
+
+    {
+        let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+        let tx = conn
+            .unchecked_transaction()
+            .map_err(|e| ApiError::internal("admin_usr_tx", e))?;
+        let exists: i64 = tx
+            .query_row(
+                "SELECT COUNT(*) FROM users WHERE username = ?1",
+                params![username],
+                |r| r.get(0),
+            )
+            .unwrap_or(0);
+        if exists > 0 {
+            return Err(ApiError::conflict("Username already exists."));
+        }
+        if needs_own_wallet {
+            tx.execute(
+                "INSERT INTO accounts (id, label, kind, workspace_id, balance_ukex, allow_negative, updated_at)
+                 VALUES (?1, ?2, 'user', ?3, 0, 0, ?4)",
+                params![wallet_id, format!("{display} Wallet"), admin.workspace_id, now],
+            )
+            .map_err(|e| ApiError::internal("admin_usr_acct", e))?;
+        }
+        tx.execute(
+            "INSERT INTO users (id, username, display_name, password_hash, role, workspace_id, wallet_id, active, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1, ?8)",
+            params![id, username, display, pw_hash, role.as_str(), admin.workspace_id, wallet_id, now],
         )
-        .unwrap_or(0);
-    if exists > 0 {
-        return Err(ApiError::conflict("Username already exists."));
+        .map_err(|e| ApiError::internal("admin_usr_ins", e))?;
+        db::record_audit(
+            &tx,
+            &admin.username,
+            "admin",
+            &admin.workspace_id,
+            "admin.user_create",
+            &id,
+            "ok",
+            role.as_str(),
+        );
+        tx.commit()
+            .map_err(|e| ApiError::internal("admin_usr_commit", e))?;
     }
-    conn.execute(
-        "INSERT INTO users (id, username, display_name, password_hash, role, workspace_id, wallet_id, active, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1, ?8)",
-        params![id, username, display, pw_hash, role.as_str(), admin.workspace_id, admin.wallet_id, now],
-    )
-    .map_err(|e| ApiError::internal("admin_usr_ins", e))?;
-    db::record_audit(
-        &conn,
-        &admin.username,
-        "admin",
-        &admin.workspace_id,
-        "admin.user_create",
-        &id,
-        "ok",
-        role.as_str(),
-    );
     Ok((
         StatusCode::CREATED,
         Json(json!({
             "user": {
                 "id": id, "username": username, "display_name": display,
                 "role": role.as_str(), "workspace_id": admin.workspace_id,
-                "wallet_id": admin.wallet_id, "active": true, "created_at": now
+                "wallet_id": wallet_id, "active": true, "created_at": now
             }
         })),
     ))

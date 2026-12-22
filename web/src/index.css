@@ -41,7 +41,7 @@
   --ambient-b: rgba(255, 117, 90, 0.09);
   --shadow-card: 0 1px 0 rgba(255, 255, 255, 0.045) inset, 0 12px 30px -16px rgba(0, 0, 0, 0.58);
   --shadow-float: 0 24px 56px -18px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(148, 163, 184, 0.16);
-  --focus-ring: rgba(45, 212, 191, 0.55);
+  --focus-ring: #2dd4bf;
   --ease-octo: cubic-bezier(0.22, 1, 0.36, 1);
   --font-display: "Bricolage Grotesque Variable", "Bricolage Grotesque", system-ui, -apple-system, sans-serif;
   --font-sans: "Plus Jakarta Sans Variable", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
@@ -59,17 +59,17 @@
   --ink: #0b172a;
   --ink-secondary: #263549;
   --ink-muted: #475569;
-  --coral: #e85a3f;
-  --coral-strong: #d4492e;
-  --coral-soft: rgba(232, 90, 63, 0.11);
+  --coral: #b8361e;
+  --coral-strong: #9c2b16;
+  --coral-soft: rgba(184, 54, 30, 0.11);
   --coral-ink: #ffffff;
-  --teal: #0d9488;
-  --teal-strong: #0f766e;
-  --teal-soft: rgba(13, 148, 136, 0.11);
-  --kelp: #15803d;
-  --kelp-soft: rgba(21, 128, 61, 0.11);
-  --amber: #c27803;
-  --amber-soft: rgba(194, 120, 3, 0.12);
+  --teal: #0f766e;
+  --teal-strong: #115e59;
+  --teal-soft: rgba(15, 118, 110, 0.11);
+  --kelp: #166534;
+  --kelp-soft: rgba(22, 101, 52, 0.11);
+  --amber: #92400e;
+  --amber-soft: rgba(146, 64, 14, 0.12);
   --rose: #be123c;
   --rose-soft: rgba(190, 18, 60, 0.11);
   --indigo: #4338ca;
@@ -85,7 +85,7 @@
   --ambient-b: rgba(232, 90, 63, 0.08);
   --shadow-card: 0 1px 2px rgba(11, 23, 42, 0.04), 0 10px 26px -14px rgba(11, 23, 42, 0.12);
   --shadow-float: 0 20px 44px -18px rgba(11, 23, 42, 0.2), 0 2px 6px rgba(11, 23, 42, 0.06);
-  --focus-ring: rgba(13, 148, 136, 0.5);
+  --focus-ring: #0f766e;
 }
 
 @layer base {
@@ -646,6 +646,7 @@
   *::before,
   *::after {
     animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;
     scroll-behavior: auto !important;
   }

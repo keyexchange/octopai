@@ -3,6 +3,9 @@
 //! Implements a deterministic `Propose -> Prevote -> Precommit -> Finalize`
 //! consensus round (Tendermint/Malachite safety with Simplex-style fast-path
 //! view change when a proposer is faulty):
+//! - Execution model: `run_consensus_round` executes single-process quorum
+//!   consensus using in-memory `ValidatorSigner` instances and simulated
+//!   `FaultMode` injection (it does not perform peer-to-peer network transport)
 //! - Fault bound: `f = (n - 1) / 3` (for `n = 8`, `f = 2`)
 //! - Strict supermajority quorum: `q = (2 * n) / 3 + 1` (for `n = 8`, `q = 6`,
 //!   guaranteeing any two quorums intersect in at least `f + 1` validators)
@@ -33,6 +36,12 @@ pub const DEFAULT_SLASH_UKEX: i64 = 2_000_000; // 2.00 KEX
 pub enum BftError {
     #[error("insufficient validators: need at least 4 for BFT, have {0}")]
     InsufficientValidators(usize),
+    #[error("invalid block height: height must be >= 1")]
+    InvalidHeight,
+    #[error("duplicate validator id: {0}")]
+    DuplicateValidatorId(String),
+    #[error("duplicate validator public key: {0}")]
+    DuplicateValidatorKey(String),
     #[error("cryptographic error: {0}")]
     Crypto(String),
 }
@@ -68,9 +77,10 @@ impl FaultMode {
     }
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum VotePhase {
+    #[default]
     Prevote,
     Precommit,
 }
@@ -139,15 +149,14 @@ pub fn vote_sign_bytes(height: u64, view: u32, phase: VotePhase, block_hash: &st
 }
 
 pub fn compute_validator_set_hash(validators: &BTreeMap<String, String>) -> String {
-    let mut parts: Vec<String> = Vec::with_capacity(validators.len());
+    let count_bytes = (validators.len() as u64).to_le_bytes();
+    let mut slices: Vec<&[u8]> = Vec::with_capacity(1 + validators.len() * 2);
+    slices.push(&count_bytes);
     for (id, pk) in validators {
-        parts.push(format!("{id}={pk}"));
+        slices.push(id.as_bytes());
+        slices.push(pk.as_bytes());
     }
-    let joined = parts.join("\n");
-    blake3_domain_hex(
-        "octopai.bft.valset.v1",
-        &[&(validators.len() as u64).to_le_bytes(), joined.as_bytes()],
-    )
+    blake3_domain_hex("octopai.bft.valset.v2", &slices)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -208,6 +217,8 @@ pub struct SlashEvent {
     pub validator_name: String,
     pub height: u64,
     pub view: u32,
+    #[serde(default)]
+    pub phase: VotePhase,
     pub reason: String, // "equivocation" | "corrupt_signature"
     pub evidence_hash_a: String,
     pub evidence_hash_b: String,
@@ -215,6 +226,34 @@ pub struct SlashEvent {
     pub sig_b: String,
     pub slashed_ukex: i64,
     pub created_at: String,
+}
+
+/// Cryptographically verify that a `SlashEvent` proves equivocation by `pubkey_hex`:
+/// two valid Ed25519 signatures over two distinct block hashes for the same
+/// `(height, view, phase)`.
+pub fn verify_slash_event(slash: &SlashEvent, pubkey_hex: &str) -> bool {
+    if slash.height == 0
+        || slash.reason != "equivocation"
+        || slash.evidence_hash_a.is_empty()
+        || slash.evidence_hash_b.is_empty()
+        || slash.evidence_hash_a == slash.evidence_hash_b
+    {
+        return false;
+    }
+    let msg_a = vote_sign_bytes(
+        slash.height,
+        slash.view,
+        slash.phase,
+        &slash.evidence_hash_a,
+    );
+    let msg_b = vote_sign_bytes(
+        slash.height,
+        slash.view,
+        slash.phase,
+        &slash.evidence_hash_b,
+    );
+    verify_ed25519_hex(pubkey_hex, &msg_a, &slash.sig_a).is_ok()
+        && verify_ed25519_hex(pubkey_hex, &msg_b, &slash.sig_b).is_ok()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -281,7 +320,8 @@ pub struct ValidatorSigner {
     pub stake_ukex: i64,
 }
 
-/// Execute a complete, cryptographically signed BFT consensus round.
+/// Execute a complete, cryptographically signed single-process BFT consensus round
+/// using in-memory `ValidatorSigner` handles and simulated `FaultMode` injection.
 pub fn run_consensus_round(
     height: u64,
     prev_hash: &str,
@@ -290,9 +330,23 @@ pub fn run_consensus_round(
     validators: &[ValidatorSigner],
     node_identity: &HybridIdentity,
 ) -> Result<BftOutcome, BftError> {
+    if height == 0 {
+        return Err(BftError::InvalidHeight);
+    }
     let n = validators.len();
     if n < 4 {
         return Err(BftError::InsufficientValidators(n));
+    }
+    let mut seen_ids = BTreeSet::new();
+    let mut seen_pks = BTreeSet::new();
+    for v in validators {
+        if !seen_ids.insert(v.id.as_str()) {
+            return Err(BftError::DuplicateValidatorId(v.id.clone()));
+        }
+        let pk_bytes = v.identity.public_key_bytes();
+        if !seen_pks.insert(pk_bytes) {
+            return Err(BftError::DuplicateValidatorKey(v.identity.public_key_hex()));
+        }
     }
     let start = Instant::now();
     let timestamp = Utc::now().to_rfc3339();
@@ -306,10 +360,11 @@ pub fn run_consensus_round(
     // Deterministic leader rotation with Simplex-style fast view-change if proposer is faulty/quarantined.
     let mut view_changes = Vec::new();
     let mut chosen_view = 0u32;
-    let mut proposer_idx = ((height.saturating_sub(1)) as usize) % n;
+    let base_idx = ((height - 1) % (n as u64)) as usize;
+    let mut proposer_idx = base_idx;
     let mut found_leader = false;
     for v in 0..(n as u32) {
-        let idx = (((height.saturating_sub(1)) as usize) + v as usize) % n;
+        let idx = (base_idx + (v as usize)) % n;
         let cand = &validators[idx];
         if cand.quarantined {
             view_changes.push(format!(
@@ -612,11 +667,12 @@ fn collect_phase_votes(
                         validator_name: v.name.clone(),
                         height,
                         view,
+                        phase,
                         reason: "equivocation".into(),
                         evidence_hash_a: proposed_hash.to_string(),
                         evidence_hash_b: conflicting_hash.to_string(),
-                        sig_a: sig_a.clone(),
-                        sig_b,
+                        sig_a,
+                        sig_b: sig_b.clone(),
                         slashed_ukex: slash_amt,
                         created_at: timestamp.to_string(),
                     });
@@ -629,7 +685,7 @@ fn collect_phase_votes(
                     view,
                     phase,
                     block_hash: conflicting_hash.to_string(),
-                    signature_hex: sig_a,
+                    signature_hex: sig_b,
                     valid: false,
                     outcome: "equivocated".into(),
                 });
@@ -668,6 +724,9 @@ pub fn verify_chain(
         ));
     }
     let min_bft_quorum = compute_quorum(4, 4, 0).required;
+    let known_n = known_validators.len();
+    let known_q = compute_quorum(known_n.max(4), known_n.max(4), 0);
+    let mut prev_bound_members: Option<BTreeSet<String>> = None;
 
     for (idx, blk) in blocks.iter().enumerate() {
         let expected_h = (idx as u64) + 1;
@@ -711,6 +770,12 @@ pub fn verify_chain(
                                 blk.validator_count
                             ));
                         }
+                        if !ids.windows(2).all(|w| w[0] < w[1]) {
+                            issues.push(format!(
+                                "block {} validator_ids must be strictly sorted and unique",
+                                blk.height
+                            ));
+                        }
                         for id in ids {
                             if !members.insert(id.as_str()) {
                                 issues.push(format!(
@@ -728,11 +793,30 @@ pub fn verify_chain(
                                 ));
                             }
                         }
+                        if !members.contains(blk.proposer_id.as_str()) {
+                            issues.push(format!(
+                                "block {} proposer {} not in bound validator_ids",
+                                blk.height, blk.proposer_id
+                            ));
+                        }
                         let recomputed_vset = compute_validator_set_hash(&subset_map);
                         if recomputed_vset != *vset_hash {
                             issues
                                 .push(format!("block {} validator_set_hash mismatch", blk.height));
                         }
+                        if let Some(ref prev_set) = prev_bound_members {
+                            let dropped = prev_set
+                                .iter()
+                                .any(|prev_id| !members.contains(prev_id.as_str()));
+                            if dropped {
+                                issues.push(format!(
+                                    "block {} validator set shrank or dropped prior members",
+                                    blk.height
+                                ));
+                            }
+                        }
+                        prev_bound_members =
+                            Some(members.iter().map(|s| (*s).to_string()).collect());
                     }
                     None => {
                         issues.push(format!(
@@ -745,10 +829,21 @@ pub fn verify_chain(
                     compute_quorum(blk.validator_count.max(4), blk.validator_count.max(4), 0)
                         .required
                         .max(min_bft_quorum);
+                // Prevent a Byzantine subset (e.g., 3-of-12 forging a 4-member subset block)
+                // from downgrading quorum below the BFT quorum-intersection safety floor
+                // against the active known_validators set (2*q > N + f), while preserving
+                // historical blocks when a new validator is added after commit.
+                if known_n >= 4 && (exp_q as u128) * 2 <= (known_n as u128) + (known_q.f as u128) {
+                    issues.push(format!(
+                        "block {} bound validator subset ({}/{known_n}) fails BFT quorum-intersection safety (2*{} <= {} + {})",
+                        blk.height, blk.validator_count, exp_q, known_n, known_q.f
+                    ));
+                }
                 (h, exp_q, Some(members))
             } else {
                 // Legacy v1 block without bound validator_set_hash: verify v1 hash and
-                // enforce quorum derived from stored validator_count, never below compute_quorum(4).
+                // enforce quorum derived from known_validators.len() rather than trusting
+                // unauthenticated blk.validator_count.
                 let h = compute_block_hash(
                     blk.height,
                     &blk.prev_hash,
@@ -764,10 +859,16 @@ pub fn verify_chain(
                         blk.height, blk.validator_count
                     ));
                 }
-                let exp_q =
-                    compute_quorum(blk.validator_count.max(4), blk.validator_count.max(4), 0)
-                        .required
-                        .max(min_bft_quorum);
+                if known_n >= 4 && blk.validator_count < known_n {
+                    issues.push(format!(
+                        "block {} legacy validator_count {} < known_validators {}",
+                        blk.height, blk.validator_count, known_n
+                    ));
+                }
+                let effective_n = known_n.max(4).max(blk.validator_count);
+                let exp_q = compute_quorum(effective_n, effective_n, 0)
+                    .required
+                    .max(min_bft_quorum);
                 (h, exp_q, None)
             };
         if recomputed != blk.block_hash {
@@ -801,6 +902,23 @@ pub fn verify_chain(
                 ));
                 continue;
             };
+            if !vote.valid || vote.outcome != "accepted" {
+                issues.push(format!(
+                    "block {} precommit from {} is not marked valid/accepted",
+                    blk.height, vote.validator_id
+                ));
+                continue;
+            }
+            if vote.pubkey_hex.len() != 64
+                || !vote.pubkey_hex.bytes().all(|b| b.is_ascii_hexdigit())
+                || !vote.pubkey_hex.eq_ignore_ascii_case(expected_pk)
+            {
+                issues.push(format!(
+                    "block {} precommit pubkey_hex mismatch for {}",
+                    blk.height, vote.validator_id
+                ));
+                continue;
+            }
             if vote.height != blk.height
                 || vote.view != blk.view
                 || vote.phase != VotePhase::Precommit
@@ -1119,21 +1237,21 @@ mod tests {
         assert!(legacy_blk.validator_set_hash.is_none());
         let rep5 = verify_chain(
             std::slice::from_ref(&legacy_blk),
-            &expanded_known,
+            &known,
             &node.ed25519.public_key_hex(),
             &node.pq_public_key_b64(),
         );
         assert!(
             rep5.valid,
-            "intact legacy v1 block must verify: {:?}",
+            "intact legacy v1 block must verify against matching validator set: {:?}",
             rep5.issues
         );
-        let mut forged_legacy = legacy_blk;
+        let mut forged_legacy = legacy_blk.clone();
         forged_legacy.quorum_required = 2;
         forged_legacy.precommits.truncate(2);
         let rep6 = verify_chain(
             &[forged_legacy],
-            &expanded_known,
+            &known,
             &node.ed25519.public_key_hex(),
             &node.pq_public_key_b64(),
         );
@@ -1141,5 +1259,252 @@ mod tests {
             !rep6.valid,
             "legacy v1 block with forged quorum < compute_quorum(4) must fail"
         );
+
+        // 6. Legacy v1 quorum downgrade: reducing unauthenticated validator_count from 8 -> 4
+        //    and quorum_required from 6 -> 3 with only 3 precommits must fail against 8 known validators.
+        let mut downgraded_legacy = legacy_blk;
+        downgraded_legacy.validator_count = 4;
+        downgraded_legacy.quorum_required = 3;
+        downgraded_legacy.precommits.truncate(3);
+        let rep7 = verify_chain(
+            &[downgraded_legacy],
+            &known,
+            &node.ed25519.public_key_hex(),
+            &node.pq_public_key_b64(),
+        );
+        assert!(
+            !rep7.valid,
+            "legacy v1 quorum downgrade to 3-of-4 against 8 known validators must fail"
+        );
+    }
+
+    #[test]
+    fn regression_c3_v2_byzantine_subset_and_set_continuity() {
+        let node = HybridIdentity::generate().unwrap();
+        let vals12 = make_validators(12);
+        let known12: BTreeMap<String, String> = vals12
+            .iter()
+            .map(|v| (v.id.clone(), v.identity.public_key_hex()))
+            .collect();
+
+        // Byzantine 3-of-12 coalition constructs a 4-member v2 block (quorum 3)
+        // with valid v2 hash, 3 valid precommits, and valid node checkpoints.
+        let subset4 = &vals12[..4];
+        let out_sub =
+            run_consensus_round(1, GENESIS_HASH, "forged.subset", "p", subset4, &node).unwrap();
+        let mut forged_sub_blk = out_sub.block.unwrap();
+        forged_sub_blk.precommits.truncate(3);
+        let rep_sub = verify_chain(
+            &[forged_sub_blk],
+            &known12,
+            &node.ed25519.public_key_hex(),
+            &node.pq_public_key_b64(),
+        );
+        assert!(
+            !rep_sub.valid,
+            "3-of-12 Byzantine subset block must be rejected against 12 known validators"
+        );
+        assert!(
+            rep_sub
+                .issues
+                .iter()
+                .any(|i| i.contains("quorum-intersection")),
+            "expected quorum-intersection issue, got: {:?}",
+            rep_sub.issues
+        );
+
+        // Validator-set continuity: monotonic growth (8 -> 9) is valid, shrinking (9 -> 8) is rejected.
+        let vals9 = make_validators(9);
+        let known9: BTreeMap<String, String> = vals9
+            .iter()
+            .map(|v| (v.id.clone(), v.identity.public_key_hex()))
+            .collect();
+        let b1 = run_consensus_round(1, GENESIS_HASH, "t1", "p1", &vals9[..8], &node)
+            .unwrap()
+            .block
+            .unwrap();
+        let b2 = run_consensus_round(2, &b1.block_hash, "t2", "p2", &vals9, &node)
+            .unwrap()
+            .block
+            .unwrap();
+        let rep_grow = verify_chain(
+            &[b1, b2],
+            &known9,
+            &node.ed25519.public_key_hex(),
+            &node.pq_public_key_b64(),
+        );
+        assert!(
+            rep_grow.valid,
+            "monotonic growth 8 -> 9 must verify: {:?}",
+            rep_grow.issues
+        );
+
+        let b1_full = run_consensus_round(1, GENESIS_HASH, "t1", "p1", &vals9, &node)
+            .unwrap()
+            .block
+            .unwrap();
+        let b2_shrunk = run_consensus_round(2, &b1_full.block_hash, "t2", "p2", &vals9[..8], &node)
+            .unwrap()
+            .block
+            .unwrap();
+        let rep_shrink = verify_chain(
+            &[b1_full, b2_shrunk],
+            &known9,
+            &node.ed25519.public_key_hex(),
+            &node.pq_public_key_b64(),
+        );
+        assert!(
+            !rep_shrink.valid,
+            "shrinking validator set 9 -> 8 must fail"
+        );
+        assert!(
+            rep_shrink
+                .issues
+                .iter()
+                .any(|i| i.contains("shrank or dropped")),
+            "expected shrinkage issue, got: {:?}",
+            rep_shrink.issues
+        );
+    }
+
+    #[test]
+    fn regression_h5_m5_l5_inputs_slash_verification_valset_and_vote_fields() {
+        let node = HybridIdentity::generate().unwrap();
+        let vals = make_validators(4);
+
+        // H-5: height == 0 rejected
+        assert!(matches!(
+            run_consensus_round(0, GENESIS_HASH, "t", "p", &vals, &node),
+            Err(BftError::InvalidHeight)
+        ));
+
+        // H-5: duplicate validator id rejected
+        let mut dup_id = make_validators(4);
+        dup_id[1].id = dup_id[0].id.clone();
+        assert!(matches!(
+            run_consensus_round(1, GENESIS_HASH, "t", "p", &dup_id, &node),
+            Err(BftError::DuplicateValidatorId(_))
+        ));
+
+        // H-5: duplicate validator pubkey rejected
+        let mut dup_pk = make_validators(4);
+        dup_pk[1].identity = dup_pk[0].identity.clone();
+        assert!(matches!(
+            run_consensus_round(1, GENESIS_HASH, "t", "p", &dup_pk, &node),
+            Err(BftError::DuplicateValidatorKey(_))
+        ));
+
+        // H-5: extreme height u64::MAX must not overflow leader index calculation
+        let extreme = run_consensus_round(u64::MAX, GENESIS_HASH, "t", "p", &vals, &node).unwrap();
+        assert!(extreme.committed);
+
+        // H-5: SlashEvent carries VotePhase, verify_slash_event works, and equivocated
+        // SignedVote pairs conflicting_hash with sig_b (not sig_a).
+        let mut eq_vals = make_validators(4);
+        eq_vals[2].fault_mode = FaultMode::Equivocate;
+        let eq_out = run_consensus_round(1, GENESIS_HASH, "t", "p", &eq_vals, &node).unwrap();
+        assert!(eq_out.committed);
+        assert_eq!(eq_out.new_slashes.len(), 1);
+        let slash = &eq_out.new_slashes[0];
+        assert_eq!(slash.phase, VotePhase::Prevote);
+        let eq_pk = eq_vals[2].identity.public_key_hex();
+        assert!(verify_slash_event(slash, &eq_pk));
+        assert!(!verify_slash_event(
+            slash,
+            &eq_vals[0].identity.public_key_hex()
+        ));
+        let mut bad_slash = slash.clone();
+        bad_slash.evidence_hash_b = bad_slash.evidence_hash_a.clone();
+        assert!(!verify_slash_event(&bad_slash, &eq_pk));
+        let mut bad_phase = slash.clone();
+        bad_phase.phase = VotePhase::Precommit;
+        assert!(!verify_slash_event(&bad_phase, &eq_pk));
+
+        let eq_vote = eq_out
+            .round
+            .prevotes
+            .iter()
+            .find(|v| v.validator_id == "arm-2")
+            .unwrap();
+        assert_eq!(eq_vote.outcome, "equivocated");
+        assert_eq!(eq_vote.block_hash, slash.evidence_hash_b);
+        assert_eq!(eq_vote.signature_hex, slash.sig_b);
+        let conflict_msg = vote_sign_bytes(
+            eq_vote.height,
+            eq_vote.view,
+            eq_vote.phase,
+            &eq_vote.block_hash,
+        );
+        assert!(verify_ed25519_hex(&eq_pk, &conflict_msg, &eq_vote.signature_hex).is_ok());
+
+        // M-5: compute_validator_set_hash prevents delimiter collisions
+        let mut map_a = BTreeMap::new();
+        map_a.insert("a=b".to_string(), "c".to_string());
+        let mut map_b = BTreeMap::new();
+        map_b.insert("a".to_string(), "b=c".to_string());
+        assert_ne!(
+            compute_validator_set_hash(&map_a),
+            compute_validator_set_hash(&map_b)
+        );
+        let mut map_c = BTreeMap::new();
+        map_c.insert("a".to_string(), "1\nb=2".to_string());
+        let mut map_d = BTreeMap::new();
+        map_d.insert("a".to_string(), "1".to_string());
+        map_d.insert("b".to_string(), "2".to_string());
+        assert_ne!(
+            compute_validator_set_hash(&map_c),
+            compute_validator_set_hash(&map_d)
+        );
+
+        // L-5: verify_chain rejects invalid vote.valid, non-accepted outcome, or mismatched pubkey_hex
+        let known4: BTreeMap<String, String> = vals
+            .iter()
+            .map(|v| (v.id.clone(), v.identity.public_key_hex()))
+            .collect();
+        let clean_blk = run_consensus_round(1, GENESIS_HASH, "t", "p", &vals, &node)
+            .unwrap()
+            .block
+            .unwrap();
+
+        let mut bad_valid = clean_blk.clone();
+        bad_valid.precommits.truncate(3);
+        bad_valid.precommits[0].valid = false;
+        assert!(
+            !verify_chain(
+                &[bad_valid],
+                &known4,
+                &node.ed25519.public_key_hex(),
+                &node.pq_public_key_b64()
+            )
+            .valid
+        );
+
+        let mut bad_outcome = clean_blk.clone();
+        bad_outcome.precommits.truncate(3);
+        bad_outcome.precommits[0].outcome = "equivocated".into();
+        assert!(
+            !verify_chain(
+                &[bad_outcome],
+                &known4,
+                &node.ed25519.public_key_hex(),
+                &node.pq_public_key_b64()
+            )
+            .valid
+        );
+
+        let mut bad_pk = clean_blk;
+        bad_pk.precommits.truncate(3);
+        bad_pk.precommits[0].pubkey_hex = vals[3].identity.public_key_hex();
+        let rep_pk = verify_chain(
+            &[bad_pk],
+            &known4,
+            &node.ed25519.public_key_hex(),
+            &node.pq_public_key_b64(),
+        );
+        assert!(!rep_pk.valid);
+        assert!(rep_pk
+            .issues
+            .iter()
+            .any(|i| i.contains("pubkey_hex mismatch")));
     }
 }

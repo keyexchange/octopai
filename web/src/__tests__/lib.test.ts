@@ -45,11 +45,17 @@ import { applyTheme, readStoredTheme, THEME_STORAGE_KEY } from '../lib/theme';
 import type { Product } from '../lib/types';
 
 describe('format utilities', () => {
-  it('computes exact ring coordinates without trig calls', () => {
+  it('computes exact ring coordinates and distributes >12 arms evenly', () => {
     expect(OCTO_UNIT_RING).toHaveLength(8);
     expect(ringPoint(0, 8)).toEqual(OCTO_UNIT_RING[0]);
     expect(ringPoint(8, 8)).toEqual(OCTO_UNIT_RING[0]);
     expect(ringPoint(3, 10)).toEqual({ dx: 1, dy: 0 });
+    expect(ringPoint(0, 16).dx).toBeCloseTo(0, 6);
+    expect(ringPoint(0, 16).dy).toBeCloseTo(-1, 6);
+    expect(ringPoint(4, 16).dx).toBeCloseTo(1, 6);
+    expect(ringPoint(4, 16).dy).toBeCloseTo(0, 6);
+    expect(ringPoint(8, 16).dx).toBeCloseTo(0, 6);
+    expect(ringPoint(8, 16).dy).toBeCloseTo(1, 6);
   });
 
   it('resolves brand SVG paths safely', () => {
@@ -100,8 +106,11 @@ describe('format utilities', () => {
 
     expect(formatBytes(null)).toBe('—');
     expect(formatBytes(512)).toBe('512 B');
+    expect(formatBytes(-512)).toBe('-512 B');
     expect(formatBytes(2048)).toBe('2.0 KiB');
+    expect(formatBytes(-2048)).toBe('-2.0 KiB');
     expect(formatBytes(2 * 1024 * 1024)).toBe('2.00 MiB');
+    expect(formatBytes(-2 * 1024 * 1024)).toBe('-2.00 MiB');
 
     expect(formatPct(null)).toBe('—');
     expect(formatPct(42.36)).toBe('42.4%');
@@ -164,7 +173,7 @@ describe('format utilities', () => {
     expect(hasRole('admin', 'operator')).toBe(true);
     expect(assignableApiKeyRoles('viewer')).toEqual(['viewer']);
     expect(assignableApiKeyRoles('agent')).toEqual(['viewer', 'agent']);
-    expect(assignableApiKeyRoles('admin')).toEqual(['viewer', 'agent', 'operator']);
+    expect(assignableApiKeyRoles('admin')).toEqual(['viewer', 'agent', 'operator', 'admin']);
 
     expect(evaluatePassword('').score).toBe(0);
     expect(evaluatePassword('short').score).toBe(1);
@@ -194,6 +203,9 @@ describe('format utilities', () => {
     expect(bytesToBase64(validWasm)).toBe('AGFzbQEAAAA=');
 
     expect(decodeBase64Json(btoa('{"ok":true}'))).toEqual({ ok: true });
+    expect(decodeBase64Json(bytesToBase64(new TextEncoder().encode('{"note":"café — ∞"}')))).toEqual({
+      note: 'café — ∞',
+    });
     expect(decodeBase64Json('!!!invalid!!!')).toBeNull();
 
     const prod = { base_price_ukex: 100 } as Product;
@@ -269,19 +281,75 @@ describe('presets, sse, and theme helpers', () => {
     expect(pair.baseline).not.toBe(pair.current);
   });
 
-  it('parses all SSE event kinds', () => {
+  it('parses all SSE event kinds including wrapped MeshEvent envelopes and BFT slashes', () => {
     expect(SSE_EVENT_KINDS).toEqual(['mesh', 'task', 'bft', 'ledger', 'heartbeat']);
     expect(parseSseEvent('task', JSON.stringify({ selected_arm_id: 'arm-coral', selected_arm_name: 'Coral', status: 'completed' }))).toMatchObject({
       summary: 'Task completed on Coral',
       armId: 'arm-coral',
+    });
+    expect(
+      parseSseEvent(
+        'task',
+        JSON.stringify({
+          id: 'ev-1',
+          key_expr: 'octopai/tasks/tsk-1',
+          payload: { selected_arm_id: 'arm-vega', selected_arm_name: 'Vega', status: 'completed' },
+          created_at: '2026-12-22T00:00:00Z',
+        }),
+      ),
+    ).toMatchObject({
+      summary: 'Task completed on Vega',
+      armId: 'arm-vega',
     });
     expect(parseSseEvent('task', JSON.stringify({ arm_id: 'arm-nori' })).armId).toBe('arm-nori');
     expect(parseSseEvent('bft', JSON.stringify({ height: 3, topic: 'policy', proposer_id: 'arm-kuro' }))).toMatchObject({
       summary: 'BFT block #3 finalized · policy',
       armId: 'arm-kuro',
     });
+    expect(
+      parseSseEvent(
+        'bft',
+        JSON.stringify({
+          id: 'ev-2',
+          key_expr: 'octopai/bft/slash',
+          payload: {
+            kind: 'slash',
+            validator_id: 'arm-kuro',
+            validator_name: 'Kuro',
+            slashed_ukex: 2_000_000,
+            reason: 'equivocation',
+          },
+          created_at: '2026-12-22T00:00:00Z',
+        }),
+      ),
+    ).toMatchObject({
+      summary: 'Slashed Kuro for 2.00 KEX (equivocation)',
+      armId: 'arm-kuro',
+    });
     expect(parseSseEvent('bft', JSON.stringify({ committed: false })).summary).toContain('refused');
     expect(parseSseEvent('ledger', JSON.stringify({ from_account: 'a', to_account: 'b', memo: 'fee' })).summary).toBe('a → b · fee');
+    expect(
+      parseSseEvent(
+        'ledger',
+        JSON.stringify({
+          id: 'ev-3',
+          key_expr: 'octopai/ledger/transfer',
+          payload: { from: 'acct:operator', to: 'acct:arm-coral', memo: 'bounty' },
+          created_at: '2026-12-22T00:00:00Z',
+        }),
+      ).summary,
+    ).toBe('acct:operator → acct:arm-coral · bounty');
+    expect(
+      parseSseEvent(
+        'ledger',
+        JSON.stringify({
+          id: 'ev-4',
+          key_expr: 'octopai/marketplace/purchase',
+          payload: { buyer: 'acct:operator', title: 'Edge Brief', amount_ukex: 1_500_000 },
+          created_at: '2026-12-22T00:00:00Z',
+        }),
+      ).summary,
+    ).toBe('acct:operator purchased Edge Brief (1.50 KEX)');
     expect(parseSseEvent('ledger', JSON.stringify({})).summary).toBe('Ledger: entry posted');
     expect(parseSseEvent('mesh', JSON.stringify({ key_expr: 'octopai/ping' })).summary).toBe('Published octopai/ping');
     expect(parseSseEvent('mesh', JSON.stringify({})).summary).toBe('Published octopai/mesh');

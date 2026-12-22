@@ -3,12 +3,14 @@
 
 #![forbid(unsafe_code)]
 
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
 use clap::{Parser, Subcommand};
 use octopai_codec::{context_delta, decode_toon, encode_toon_report, QuantMode};
 use octopai_crypto::{random_hex, HybridIdentity};
 use octopai_fabric::OCTOPAI_VERSION;
 use serde_json::{json, Value};
+use std::net::IpAddr;
+use std::time::Duration;
 
 #[derive(Parser, Debug)]
 #[command(
@@ -74,13 +76,50 @@ enum Command {
     KeygenIdentity,
 }
 
+fn warn_if_insecure_key_transport(base_url: &str, has_api_key: bool) {
+    if !has_api_key {
+        return;
+    }
+    if let Ok(parsed) = reqwest::Url::parse(base_url) {
+        if parsed.scheme() == "http" {
+            let is_loopback = match parsed.host_str() {
+                Some("localhost") | Some("127.0.0.1") | Some("::1") | Some("[::1]") => true,
+                Some(h) => h
+                    .trim_matches(|c| c == '[' || c == ']')
+                    .parse::<IpAddr>()
+                    .is_ok_and(|ip| ip.is_loopback()),
+                None => false,
+            };
+            if !is_loopback {
+                eprintln!(
+                    "warning: sending API key over plaintext http:// to non-loopback host '{}'; use https:// for remote nodes.",
+                    parsed.host_str().unwrap_or(base_url)
+                );
+            }
+        }
+    }
+}
+
+async fn read_json_checked(resp: reqwest::Response) -> Result<Value> {
+    let status = resp.status();
+    let text = resp.text().await.context("failed to read response body")?;
+    if !status.is_success() {
+        bail!("HTTP {status}: {}", text.trim());
+    }
+    serde_json::from_str(&text)
+        .with_context(|| format!("invalid JSON in HTTP {status} response: {}", text.trim()))
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
     #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();
     let cli = Cli::parse();
     let base = cli.url.trim_end_matches('/');
-    let client = reqwest::Client::new();
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(60))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()?;
 
     let authed_get = |path: &str| {
         let mut r = client.get(format!("{base}{path}"));
@@ -92,25 +131,22 @@ async fn main() -> Result<()> {
 
     match cli.cmd {
         Command::Status => {
-            let v: Value = client
-                .get(format!("{base}/api/v1/status"))
-                .send()
-                .await?
-                .json()
-                .await?;
+            let resp = client.get(format!("{base}/api/v1/status")).send().await?;
+            let v = read_json_checked(resp).await?;
             println!("{}", serde_json::to_string_pretty(&v)?);
         }
         Command::AgentCard => {
-            let v: Value = client
+            let resp = client
                 .get(format!("{base}/.well-known/agent-card.json"))
                 .send()
-                .await?
-                .json()
                 .await?;
+            let v = read_json_checked(resp).await?;
             println!("{}", serde_json::to_string_pretty(&v)?);
         }
         Command::Arms => {
-            let v: Value = authed_get("/api/v1/arms").send().await?.json().await?;
+            warn_if_insecure_key_transport(base, cli.api_key.is_some());
+            let resp = authed_get("/api/v1/arms").send().await?;
+            let v = read_json_checked(resp).await?;
             println!("{}", serde_json::to_string_pretty(&v)?);
         }
         Command::Route {
@@ -118,6 +154,7 @@ async fn main() -> Result<()> {
             strategy,
             no_bft,
         } => {
+            warn_if_insecure_key_transport(base, cli.api_key.is_some());
             let mut r = client
                 .post(format!("{base}/api/v1/tasks/route"))
                 .json(&json!({
@@ -128,20 +165,16 @@ async fn main() -> Result<()> {
             if let Some(k) = &cli.api_key {
                 r = r.bearer_auth(k);
             }
-            let v: Value = r.send().await?.json().await?;
+            let resp = r.send().await?;
+            let v = read_json_checked(resp).await?;
             println!("{}", serde_json::to_string_pretty(&v)?);
         }
         Command::Verify => {
-            let bft: Value = authed_get("/api/v1/bft/verify")
-                .send()
-                .await?
-                .json()
-                .await?;
-            let ledger: Value = authed_get("/api/v1/ledger/verify")
-                .send()
-                .await?
-                .json()
-                .await?;
+            warn_if_insecure_key_transport(base, cli.api_key.is_some());
+            let bft_resp = authed_get("/api/v1/bft/verify").send().await?;
+            let bft = read_json_checked(bft_resp).await?;
+            let ledger_resp = authed_get("/api/v1/ledger/verify").send().await?;
+            let ledger = read_json_checked(ledger_resp).await?;
             println!(
                 "{}",
                 serde_json::to_string_pretty(&json!({ "bft": bft, "ledger": ledger }))?

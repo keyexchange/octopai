@@ -128,6 +128,7 @@ impl Default for NodeConfig {
 #[serde(default)]
 pub struct SecurityConfig {
     pub allowed_origins: Vec<String>,
+    pub trusted_proxies: Vec<String>,
     pub session_ttl_seconds: i64,
     pub session_idle_seconds: i64,
     pub rate_limit_per_minute: u32,
@@ -145,6 +146,7 @@ impl Default for SecurityConfig {
                 "http://localhost:8080".into(),
                 "http://127.0.0.1:5173".into(),
             ],
+            trusted_proxies: Vec::new(),
             session_ttl_seconds: 28_800,
             session_idle_seconds: 3_600,
             rate_limit_per_minute: 240,
@@ -277,11 +279,26 @@ impl AppConfig {
                 self.security.allowed_origins = list;
             }
         }
+        if let Ok(v) = std::env::var("OCTOPAI_TRUSTED_PROXIES") {
+            let list: Vec<String> = v
+                .split(',')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .collect();
+            if !list.is_empty() {
+                self.security.trusted_proxies = list;
+            }
+        }
         if let Ok(v) = std::env::var("OCTOPAI_ALLOW_PRIVATE_UPSTREAMS") {
-            self.security.allow_private_upstreams = matches!(v.trim(), "1" | "true" | "yes");
+            if let Some(b) = parse_bool_env("OCTOPAI_ALLOW_PRIVATE_UPSTREAMS", &v)? {
+                self.security.allow_private_upstreams = b;
+            }
         }
         if let Ok(v) = std::env::var("OCTOPAI_ALLOW_PUBLIC_REGISTRATION") {
-            self.security.allow_public_registration = matches!(v.trim(), "1" | "true" | "yes");
+            if let Some(b) = parse_bool_env("OCTOPAI_ALLOW_PUBLIC_REGISTRATION", &v)? {
+                self.security.allow_public_registration = b;
+            }
         }
         if let Ok(v) = std::env::var("OCTOPAI_RATE_LIMIT_PER_MINUTE") {
             if let Ok(n) = v.trim().parse::<u32>() {
@@ -294,7 +311,9 @@ impl AppConfig {
             }
         }
         if let Ok(v) = std::env::var("OCTOPAI_FORCE_SECURE_COOKIES") {
-            self.security.force_secure_cookies = matches!(v.trim(), "1" | "true" | "yes");
+            if let Some(b) = parse_bool_env("OCTOPAI_FORCE_SECURE_COOKIES", &v)? {
+                self.security.force_secure_cookies = b;
+            }
         }
         if let Ok(v) = std::env::var("OCTOPAI_MEMORY_SHARING") {
             if !v.trim().is_empty() {
@@ -330,13 +349,8 @@ impl AppConfig {
             }
         }
         if let Ok(v) = std::env::var("OCTOPAI_REVIEW_REFUND_ON_REJECT") {
-            match v.trim().to_ascii_lowercase().as_str() {
-                "" => {}
-                "1" | "true" | "yes" => self.review.refund_on_reject = true,
-                "0" | "false" | "no" => self.review.refund_on_reject = false,
-                other => anyhow::bail!(
-                    "invalid OCTOPAI_REVIEW_REFUND_ON_REJECT '{other}'; set true or false"
-                ),
+            if let Some(b) = parse_bool_env("OCTOPAI_REVIEW_REFUND_ON_REJECT", &v)? {
+                self.review.refund_on_reject = b;
             }
         }
         if let Ok(v) = std::env::var("OCTOPAI_REVIEW_DEFAULT_REVIEWERS") {
@@ -381,7 +395,7 @@ impl AppConfig {
             self.providers.execute_timeout_secs,
             self.review.timeout_secs,
         );
-        if exec == 0 || rev == 0 || exec + rev > 58 {
+        if exec == 0 || rev == 0 || exec.saturating_add(rev) > 58 {
             bail!(
                 "providers.execute_timeout_secs ({exec}) + review.timeout_secs ({rev}) must be 2..=58 so a reviewed task \
                  answers within the 60 s request timeout; lower one of them"
@@ -412,8 +426,9 @@ impl AppConfig {
 
     /// Resolve the 32-byte AES-256-GCM master key.
     /// - Production: MUST come from `OCTOPAI_MASTER_KEY` (fails closed if missing).
-    /// - Non-production: uses `OCTOPAI_MASTER_KEY` if set, otherwise generates an ephemeral
-    ///   CSPRNG key and logs a severe warning (never a hardcoded literal!).
+    /// - Non-production: uses `OCTOPAI_MASTER_KEY` if set, otherwise generates a random CSPRNG
+    ///   key persisted at `<data_dir>/.dev_master_key` (`0600` inside `0700` `data_dir`) so local
+    ///   dev restarts can reopen sealed arm keys (never a hardcoded literal!).
     pub fn resolve_master_key(&self) -> Result<SecretBox> {
         if let Ok(hex_key) = std::env::var("OCTOPAI_MASTER_KEY") {
             if !hex_key.trim().is_empty() {
@@ -435,18 +450,43 @@ impl AppConfig {
                 .map_err(|e| anyhow::anyhow!("invalid local dev master key: {e}"));
         }
         tracing::warn!(
-            "OCTOPAI_MASTER_KEY is not set; generating a random instance-isolated development key. \
-             Set OCTOPAI_MASTER_KEY via a secret manager for production and horizontal scaling."
+            "OCTOPAI_MASTER_KEY is not set; generating a random instance-isolated development key \
+             persisted at {}. Set OCTOPAI_MASTER_KEY via a secret manager for production and horizontal scaling.",
+            key_file.display()
         );
         let hex_key = octopai_crypto::random_hex(32);
         std::fs::create_dir_all(&self.node.data_dir)?;
-        std::fs::write(&key_file, &hex_key)?;
         #[cfg(unix)]
         {
-            use std::os::unix::fs::PermissionsExt;
+            use std::io::Write;
+            use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+            let _ = std::fs::set_permissions(
+                &self.node.data_dir,
+                std::fs::Permissions::from_mode(0o700),
+            );
+            let mut f = std::fs::OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .mode(0o600)
+                .open(&key_file)?;
+            f.write_all(hex_key.as_bytes())?;
             let _ = std::fs::set_permissions(&key_file, std::fs::Permissions::from_mode(0o600));
         }
+        #[cfg(not(unix))]
+        {
+            std::fs::write(&key_file, &hex_key)?;
+        }
         SecretBox::from_hex(&hex_key).map_err(|e| anyhow::anyhow!("{e}"))
+    }
+}
+
+fn parse_bool_env(name: &str, v: &str) -> Result<Option<bool>> {
+    match v.trim().to_ascii_lowercase().as_str() {
+        "" => Ok(None),
+        "1" | "true" | "yes" => Ok(Some(true)),
+        "0" | "false" | "no" => Ok(Some(false)),
+        other => bail!("invalid {name} '{other}'; set true or false"),
     }
 }
 

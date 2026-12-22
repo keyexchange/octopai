@@ -1,6 +1,6 @@
-# 🤝 Contributing to OctopAI
+# Contributing to OctopAI
 
-**Author:** Prof Ash (ash@keyexchange.org) · **Version:** `1.0.1` · **License:** [Apache-2.0](LICENSE)
+**Author:** Prof Ash (ash@keyexchange.org) · **Version:** `1.1.0` · **License:** [Apache-2.0](LICENSE)
 
 > **TL;DR**
 > - Fork https://github.com/keyexchange/octopai, keep changes focused, and add tests for every behavior change.
@@ -40,9 +40,10 @@ For large changes (new wire formats, consensus modifications, ledger schema chan
 
 ### Prerequisites
 
-- **Rust:** Recent stable toolchain (with `rustfmt` and `clippy`).
-- **Node.js:** Version 20 or newer (with `npm`).
-- **Optional:** `wasm32-unknown-unknown` target for compiling custom Wasm actors; Docker or Podman for container and multi-node tests.
+- **Rust:** Recent stable toolchain via [rustup](https://rustup.rs/) (`1.82+`, with `rustfmt` and `clippy`).
+- **Node.js:** Version `20.19+` or `22.12+` from [nodejs.org](https://nodejs.org/en/download) with [npm](https://docs.npmjs.com/downloading-and-installing-node-js-and-npm).
+- **Version control:** [Git](https://git-scm.com/downloads) (or [Jujutsu (`jj`)](https://jj-vcs.github.io/jj/latest/install-and-setup/) for maintainers).
+- **Optional:** `wasm32-unknown-unknown` target for compiling custom Wasm actors; [Podman](https://podman.io/docs/installation) (primary) and [Podman Compose](https://github.com/containers/podman-compose) — or [Docker](https://docs.docker.com/get-started/get-docker/) / [Docker Compose](https://docs.docker.com/compose/install/) as a backup — for container, restricted-host Rust test, and multi-node runs; [GNU Make](https://www.gnu.org/software/make/).
 
 ### Clone and Check
 
@@ -53,10 +54,12 @@ cd octopai
 # Rust formatting, lints, and workspace tests
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
+cargo test --workspace --locked
 
 # Frontend type-check, tests, and production build
-npm --prefix web ci
+# (web/package.json pins exact versions; npm ci works if you generate a public package-lock.json)
+npm --prefix web install --no-audit --no-fund
+npm --prefix web run typecheck
 npm --prefix web run build
 npm --prefix web test
 
@@ -65,7 +68,20 @@ node --check docs/site/data.js
 node --check docs/site/app.js
 ```
 
-See [docs/DEVELOPER_GUIDE.md](docs/DEVELOPER_GUIDE.md) for the full 8-crate map and testing guide.
+When running on a host that restricts executing newly compiled Rust binaries, run workspace tests inside Podman with `make test-rust-podman` (see [docs/DEVELOPER_GUIDE.md](docs/DEVELOPER_GUIDE.md) for details and the full 8-crate map).
+
+### Maintainer Workflow (Jujutsu / `jj`)
+
+Maintainers use [Jujutsu (`jj`)](https://jj-vcs.github.io/jj/latest/install-and-setup/) and keep all local changes on `main`, pushing verified commits to `origin` immediately after committing (never leaving unpushed commits on side branches or detached heads):
+
+```bash
+jj status
+jj commit -m "feat(scope): short imperative summary"
+jj bookmark set main -r @-
+jj git push --bookmark main
+```
+
+Never force-push or rewrite published history on `main` without explicit maintainer approval.
 
 ---
 

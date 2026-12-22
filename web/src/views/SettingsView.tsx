@@ -1,4 +1,4 @@
-// OctopAI v1.0.1 — Settings View: Providers, API Keys, Account, Users, Audit & About
+// OctopAI v1.1.0 — Settings View: Providers, API Keys, Account, Users, Audit & About
 // Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
 
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
@@ -18,7 +18,6 @@ import {
   formatDateTime,
   hasRole,
   parseKexToUkex,
-  shortHash,
 } from '../lib/format';
 import { PROVIDER_KINDS } from '../lib/presets';
 import type {
@@ -59,7 +58,7 @@ export function SettingsView({ user, status, onRefreshAll, notify }: SettingsVie
   const [keys, setKeys] = useState<ApiKeyRecord[]>([]);
   const [kLabel, setKLabel] = useState('');
   const allowedRoles = assignableApiKeyRoles(user.role);
-  const [kRole, setKRole] = useState<'viewer' | 'agent' | 'operator'>(
+  const [kRole, setKRole] = useState<UserRole>(
     allowedRoles.includes('agent') ? 'agent' : 'viewer',
   );
   const [freshKey, setFreshKey] = useState<string | null>(null);
@@ -115,6 +114,7 @@ export function SettingsView({ user, status, onRefreshAll, notify }: SettingsVie
 
   useEffect(() => {
     setErrMsg(null);
+    if (tab !== 'keys') setFreshKey(null);
     if (tab === 'providers') void loadProviders();
     if (tab === 'keys') void loadKeys();
     if (tab === 'admin') void loadAdmin();
@@ -124,17 +124,24 @@ export function SettingsView({ user, status, onRefreshAll, notify }: SettingsVie
     e.preventDefault();
     if (!pName.trim() || !pUrl.trim()) return;
     setErrMsg(null);
+    const hasKey = pKey.trim().length > 0;
     try {
       await api.addProvider({
         name: pName.trim(),
         kind: pKind,
         base_url: pUrl.trim(),
         ...(pModel.trim() ? { model: pModel.trim() } : {}),
-        ...(pKey.trim() ? { api_key: pKey.trim() } : {}),
+        ...(hasKey ? { api_key: pKey.trim() } : {}),
       });
       setPName('');
       setPKey('');
-      notify({ title: 'Provider saved', message: 'API key encrypted at rest with AES-256-GCM.', tone: 'good' });
+      notify({
+        title: 'Provider saved',
+        message: hasKey
+          ? 'API key encrypted at rest with AES-256-GCM.'
+          : 'Provider saved (no API key).',
+        tone: 'good',
+      });
       await loadProviders();
     } catch (err) {
       setErrMsg(errorMessage(err));
@@ -374,7 +381,7 @@ export function SettingsView({ user, status, onRefreshAll, notify }: SettingsVie
             </div>
             <div className="w-40">
               <label htmlFor="key-role" className="octo-label">Role</label>
-              <select id="key-role" className="octo-select" value={kRole} onChange={(e) => setKRole(e.target.value as 'viewer' | 'agent' | 'operator')}>
+              <select id="key-role" className="octo-select" value={kRole} onChange={(e) => setKRole(e.target.value as UserRole)}>
                 {allowedRoles.map((r) => (
                   <option key={r} value={r}>{r}</option>
                 ))}
@@ -400,7 +407,7 @@ export function SettingsView({ user, status, onRefreshAll, notify }: SettingsVie
                       <th>Role</th>
                       <th>Created</th>
                       <th>Status</th>
-                      <th />
+                      <th scope="col"><span className="sr-only">Actions</span></th>
                     </tr>
                   </thead>
                   <tbody>
@@ -461,11 +468,11 @@ export function SettingsView({ user, status, onRefreshAll, notify }: SettingsVie
               <h2 className="text-base font-bold text-ink">Change password</h2>
               <div>
                 <label htmlFor="pw-curr" className="octo-label">Current password</label>
-                <input id="pw-curr" type="password" autoComplete="current-password" className="octo-input" value={currPw} onChange={(e) => setCurrPw(e.target.value)} />
+                <input id="pw-curr" type="password" autoComplete="current-password" maxLength={256} className="octo-input" value={currPw} onChange={(e) => setCurrPw(e.target.value)} />
               </div>
               <div>
                 <label htmlFor="pw-new" className="octo-label">New password</label>
-                <input id="pw-new" type="password" autoComplete="new-password" className="octo-input" value={newPw} onChange={(e) => setNewPw(e.target.value)} />
+                <input id="pw-new" type="password" autoComplete="new-password" maxLength={256} className="octo-input" value={newPw} onChange={(e) => setNewPw(e.target.value)} />
                 <PasswordMeter password={newPw} />
               </div>
               <button type="submit" className="octo-btn octo-btn-primary">Update Password</button>
@@ -535,7 +542,7 @@ export function SettingsView({ user, status, onRefreshAll, notify }: SettingsVie
               <h2 className="text-base font-bold text-ink">Create user</h2>
               <input className="octo-input" placeholder="Username" aria-label="New username" value={uName} onChange={(e) => setUName(e.target.value)} />
               <input className="octo-input" placeholder="Display name" aria-label="New display name" value={uDisplay} onChange={(e) => setUDisplay(e.target.value)} />
-              <input type="password" className="octo-input" placeholder="Password (12+ chars)" aria-label="New user password" value={uPw} onChange={(e) => setUPw(e.target.value)} />
+              <input type="password" autoComplete="new-password" maxLength={256} className="octo-input" placeholder="Password (12+ chars)" aria-label="New user password" value={uPw} onChange={(e) => setUPw(e.target.value)} />
               <select className="octo-select" aria-label="New user role" value={uRole} onChange={(e) => setURole(e.target.value as UserRole)}>
                 <option value="viewer">viewer</option>
                 <option value="agent">agent</option>
@@ -555,7 +562,7 @@ export function SettingsView({ user, status, onRefreshAll, notify }: SettingsVie
                       <th>Role</th>
                       <th>Workspace</th>
                       <th>Status</th>
-                      <th />
+                      <th scope="col"><span className="sr-only">Actions</span></th>
                     </tr>
                   </thead>
                   <tbody>
@@ -590,7 +597,7 @@ export function SettingsView({ user, status, onRefreshAll, notify }: SettingsVie
           <section className="octo-card p-5 space-y-3">
             <div className="flex items-center gap-2">
               <Shield className="h-4 w-4 text-teal" />
-              <h2 className="text-base font-bold text-ink">Tamper-evident audit log</h2>
+              <h2 className="text-base font-bold text-ink">Audit log</h2>
             </div>
             {audit.length === 0 ? (
               <p className="text-xs text-muted">No audit events recorded yet.</p>
@@ -627,7 +634,7 @@ export function SettingsView({ user, status, onRefreshAll, notify }: SettingsVie
                           </StatusPill>
                         </td>
                         <td className="text-xs text-muted max-w-xs truncate">
-                          {a.detail || shortHash(a.entry_hash ?? a.hash, 8, 4)}
+                          {a.detail || '—'}
                         </td>
                         <td className="text-xs text-muted whitespace-nowrap">{formatDateTime(a.created_at)}</td>
                       </tr>
@@ -647,7 +654,7 @@ export function SettingsView({ user, status, onRefreshAll, notify }: SettingsVie
             <img src="/brand/svg/logo-mark.svg" alt="OctopAI" className="h-16 w-16" />
             <div>
               <h2 className="font-display text-2xl font-bold text-ink">
-                OctopAI v{status?.version ?? '1.0.1'}
+                OctopAI v{status?.version ?? '1.1.0'}
               </h2>
               <p className="text-xs text-muted">
                 Distributed Cognitive Fabric · Author: Prof Ash (ash@keyexchange.org)

@@ -29,6 +29,7 @@ use thiserror::Error;
 use zeroize::Zeroizing;
 
 pub const PQ_ALGORITHM_LABEL: &str = "ML-DSA-65 (FIPS 204) + Ed25519";
+pub const MAX_CAPABILITY_CHAIN_DEPTH: usize = 8;
 const ML_DSA_CONTEXT: &[u8] = b"octopai-v1";
 const ED25519_MULTICODEC_PREFIX: [u8; 2] = [0xed, 0x01];
 
@@ -129,10 +130,10 @@ impl Ed25519Identity {
             hex::decode(seed_hex.trim())
                 .map_err(|e| CryptoError::InvalidEncoding(e.to_string()))?,
         );
-        let arr: [u8; 32] = raw
-            .as_slice()
-            .try_into()
-            .map_err(|_| CryptoError::InvalidKey("Ed25519 seed must be 32 bytes".into()))?;
+        let arr = Zeroizing::new(
+            <[u8; 32]>::try_from(raw.as_slice())
+                .map_err(|_| CryptoError::InvalidKey("Ed25519 seed must be 32 bytes".into()))?,
+        );
         Ok(Self::from_seed_bytes(&arr))
     }
 
@@ -223,12 +224,14 @@ impl HybridIdentity {
         let pk_arr: [u8; ml_dsa_65::PK_LEN] = pq_pk_bytes
             .try_into()
             .map_err(|_| CryptoError::InvalidKey("invalid ML-DSA-65 public key length".into()))?;
-        let sk_arr: [u8; ml_dsa_65::SK_LEN] = pq_sk_bytes
-            .try_into()
-            .map_err(|_| CryptoError::InvalidKey("invalid ML-DSA-65 secret key length".into()))?;
+        let sk_arr = Zeroizing::new(
+            <[u8; ml_dsa_65::SK_LEN]>::try_from(pq_sk_bytes).map_err(|_| {
+                CryptoError::InvalidKey("invalid ML-DSA-65 secret key length".into())
+            })?,
+        );
         let pq_pk = ml_dsa_65::PublicKey::try_from_bytes(pk_arr)
             .map_err(|e| CryptoError::InvalidKey(format!("ML-DSA-65 pk: {e}")))?;
-        let pq_sk = ml_dsa_65::PrivateKey::try_from_bytes(sk_arr)
+        let pq_sk = ml_dsa_65::PrivateKey::try_from_bytes(*sk_arr)
             .map_err(|e| CryptoError::InvalidKey(format!("ML-DSA-65 sk: {e}")))?;
         Ok(Self {
             ed25519: Ed25519Identity::from_seed_bytes(ed_seed),
@@ -246,7 +249,8 @@ impl HybridIdentity {
     }
 
     pub fn pq_secret_key_bytes(&self) -> Zeroizing<Vec<u8>> {
-        Zeroizing::new(self.pq_sk.clone().into_bytes().to_vec())
+        let raw = Zeroizing::new(self.pq_sk.clone().into_bytes());
+        Zeroizing::new(raw.as_slice().to_vec())
     }
 
     pub fn pq_public_key_fingerprint(&self) -> String {
@@ -302,37 +306,50 @@ pub fn verify_ml_dsa_65_b64(
     }
 }
 
-pub fn verify_hybrid(
-    pq_pk_b64: &str,
-    message: &[u8],
-    sig: &HybridSignature,
-) -> Result<(), CryptoError> {
-    verify_ed25519_hex(&sig.ed25519_pubkey_hex, message, &sig.ed25519_sig_hex)?;
-    verify_ml_dsa_65_b64(pq_pk_b64, message, &sig.ml_dsa_65_sig_b64)?;
-    Ok(())
-}
-
-/// Verify a hybrid signature against BOTH expected public keys (prevents classical key substitution).
+/// Verify a hybrid signature against BOTH expected public keys (prevents classical key
+/// substitution, algorithm downgrade, and fingerprint forgery).
 pub fn verify_hybrid_strict(
     expected_ed25519_pubkey_hex: &str,
     pq_pk_b64: &str,
     message: &[u8],
     sig: &HybridSignature,
 ) -> Result<(), CryptoError> {
-    if !ct_eq(
-        sig.ed25519_pubkey_hex.as_bytes(),
-        expected_ed25519_pubkey_hex.as_bytes(),
-    ) {
+    if sig.algorithm != PQ_ALGORITHM_LABEL {
+        return Err(CryptoError::InvalidSignature(
+            "unexpected hybrid signature algorithm label".into(),
+        ));
+    }
+    let expected_pk_raw = hex::decode(expected_ed25519_pubkey_hex)
+        .map_err(|e| CryptoError::InvalidEncoding(e.to_string()))?;
+    let expected_pk_arr: [u8; 32] = expected_pk_raw.try_into().map_err(|_| {
+        CryptoError::InvalidKey("expected Ed25519 public key must be 32 bytes".into())
+    })?;
+    let sig_pk_raw = hex::decode(&sig.ed25519_pubkey_hex)
+        .map_err(|e| CryptoError::InvalidEncoding(e.to_string()))?;
+    let sig_pk_arr: [u8; 32] = sig_pk_raw.try_into().map_err(|_| {
+        CryptoError::InvalidKey("hybrid Ed25519 public key must be 32 bytes".into())
+    })?;
+    if !ct_eq(&sig_pk_arr, &expected_pk_arr) {
         return Err(CryptoError::InvalidKey(
             "Ed25519 public key in hybrid signature does not match expected key".into(),
         ));
     }
     verify_ed25519_hex(expected_ed25519_pubkey_hex, message, &sig.ed25519_sig_hex)?;
     verify_ml_dsa_65_b64(pq_pk_b64, message, &sig.ml_dsa_65_sig_b64)?;
+    let pq_sig_raw = URL_SAFE_NO_PAD
+        .decode(&sig.ml_dsa_65_sig_b64)
+        .map_err(|e| CryptoError::InvalidEncoding(e.to_string()))?;
+    let computed_fp = fingerprint(&pq_sig_raw);
+    if !ct_eq(computed_fp.as_bytes(), sig.pq_sig_fingerprint.as_bytes()) {
+        return Err(CryptoError::InvalidSignature(
+            "ML-DSA-65 signature fingerprint mismatch".into(),
+        ));
+    }
     Ok(())
 }
 
-/// Deterministic domain-separated BLAKE3 Merkle tree root (RFC 6962-style leaf/node prefixes).
+/// Deterministic domain-separated BLAKE3 Merkle tree root with RFC 6962 odd-node promotion
+/// (unpaired trailing nodes are promoted upward without duplication, preventing CVE-2012-2459).
 pub fn merkle_root_hex(leaves: &[&[u8]]) -> String {
     if leaves.is_empty() {
         return blake3_hex(b"octopai:merkle:empty");
@@ -341,8 +358,11 @@ pub fn merkle_root_hex(leaves: &[&[u8]]) -> String {
     while level.len() > 1 {
         let mut next = Vec::with_capacity(level.len().div_ceil(2));
         for chunk in level.chunks(2) {
-            let right = if chunk.len() == 2 { chunk[1] } else { chunk[0] };
-            next.push(hash_node(&chunk[0], &right));
+            if chunk.len() == 2 {
+                next.push(hash_node(&chunk[0], &chunk[1]));
+            } else {
+                next.push(chunk[0]);
+            }
         }
         level = next;
     }
@@ -355,7 +375,7 @@ pub struct MerkleStep {
     pub sibling_is_left: bool,
 }
 
-/// Build an inclusion proof for `index` in `leaves`.
+/// Build an inclusion proof for `index` in `leaves` using RFC 6962 odd-node promotion.
 pub fn merkle_proof(leaves: &[&[u8]], mut index: usize) -> Option<Vec<MerkleStep>> {
     if index >= leaves.len() {
         return None;
@@ -364,19 +384,24 @@ pub fn merkle_proof(leaves: &[&[u8]], mut index: usize) -> Option<Vec<MerkleStep
     let mut proof = Vec::new();
     while level.len() > 1 {
         let is_right = index % 2 == 1;
-        let sibling_idx = if is_right {
-            index - 1
-        } else {
-            (index + 1).min(level.len() - 1)
-        };
-        proof.push(MerkleStep {
-            sibling_hex: hex::encode(level[sibling_idx]),
-            sibling_is_left: is_right,
-        });
+        if is_right {
+            proof.push(MerkleStep {
+                sibling_hex: hex::encode(level[index - 1]),
+                sibling_is_left: true,
+            });
+        } else if index + 1 < level.len() {
+            proof.push(MerkleStep {
+                sibling_hex: hex::encode(level[index + 1]),
+                sibling_is_left: false,
+            });
+        }
         let mut next = Vec::with_capacity(level.len().div_ceil(2));
         for chunk in level.chunks(2) {
-            let right = if chunk.len() == 2 { chunk[1] } else { chunk[0] };
-            next.push(hash_node(&chunk[0], &right));
+            if chunk.len() == 2 {
+                next.push(hash_node(&chunk[0], &chunk[1]));
+            } else {
+                next.push(chunk[0]);
+            }
         }
         level = next;
         index /= 2;
@@ -385,6 +410,12 @@ pub fn merkle_proof(leaves: &[&[u8]], mut index: usize) -> Option<Vec<MerkleStep
 }
 
 pub fn verify_merkle_proof(leaf: &[u8], proof: &[MerkleStep], expected_root_hex: &str) -> bool {
+    let Ok(expected_raw) = hex::decode(expected_root_hex) else {
+        return false;
+    };
+    let Ok(expected_arr) = <[u8; 32]>::try_from(expected_raw.as_slice()) else {
+        return false;
+    };
     let mut acc = hash_leaf(leaf);
     for step in proof {
         let Ok(raw) = hex::decode(&step.sibling_hex) else {
@@ -399,7 +430,7 @@ pub fn verify_merkle_proof(leaf: &[u8], proof: &[MerkleStep], expected_root_hex:
             hash_node(&acc, &sib)
         };
     }
-    ct_eq(hex::encode(acc).as_bytes(), expected_root_hex.as_bytes())
+    ct_eq(&acc, &expected_arr)
 }
 
 fn hash_leaf(data: &[u8]) -> [u8; 32] {
@@ -434,16 +465,16 @@ impl SecretBox {
         let raw = Zeroizing::new(
             hex::decode(hex_key.trim()).map_err(|e| CryptoError::InvalidEncoding(e.to_string()))?,
         );
-        let arr: [u8; 32] = raw.as_slice().try_into().map_err(|_| {
+        let arr = Zeroizing::new(<[u8; 32]>::try_from(raw.as_slice()).map_err(|_| {
             CryptoError::InvalidKey("master key must be 32 bytes (64 hex chars)".into())
-        })?;
-        Ok(Self::from_bytes(arr))
+        })?);
+        Ok(Self { key: arr })
     }
 
     pub fn generate() -> Self {
-        let mut key = [0u8; 32];
-        OsRng.fill_bytes(&mut key);
-        Self::from_bytes(key)
+        let mut key = Zeroizing::new([0u8; 32]);
+        OsRng.fill_bytes(key.as_mut());
+        Self { key }
     }
 
     /// Seal `plaintext` with associated data `aad`. Returns `v1:<base64url(nonce || ciphertext)>`.
@@ -505,8 +536,9 @@ pub fn validate_password_strength(password: &str, username: &str) -> Result<(), 
         ));
     }
     let lower = password.to_lowercase();
+    let lower_trimmed = password.trim().to_lowercase();
     let trimmed_user = username.trim().to_lowercase();
-    if trimmed_user.len() >= 3 && lower == trimmed_user {
+    if trimmed_user.len() >= 3 && (lower == trimmed_user || lower_trimmed == trimmed_user) {
         return Err(CryptoError::WeakPassword(
             "Password cannot match your username.".into(),
         ));
@@ -537,7 +569,7 @@ pub fn validate_password_strength(password: &str, username: &str) -> Result<(), 
         "trustno12345",
         "passphrase12",
     ];
-    if COMMON.contains(&lower.as_str()) {
+    if COMMON.contains(&lower_trimmed.as_str()) {
         return Err(CryptoError::WeakPassword(
             "Password is too common; choose a unique passphrase.".into(),
         ));
@@ -556,11 +588,21 @@ pub fn hash_password(password: &str) -> Result<String, CryptoError> {
         .map_err(|_| CryptoError::PasswordHashFailed)
 }
 
-/// Verify a password against a PHC-formatted Argon2id hash (constant-time internally).
+/// Verify a password against a PHC-formatted Argon2id hash (constant-time internally),
+/// enforcing Argon2id algorithm identity and OWASP minimum cost parameters.
 pub fn verify_password(password: &str, phc_hash: &str) -> bool {
     let Ok(parsed) = PasswordHash::new(phc_hash) else {
         return false;
     };
+    if parsed.algorithm.as_str() != "argon2id" {
+        return false;
+    }
+    let Ok(params) = Params::try_from(&parsed) else {
+        return false;
+    };
+    if params.m_cost() < 19_456 || params.t_cost() < 2 || params.p_cost() < 1 {
+        return false;
+    }
     Argon2::default()
         .verify_password(password.as_bytes(), &parsed)
         .is_ok()
@@ -577,9 +619,31 @@ pub struct CapabilityGrant {
     pub expires_at_unix: i64,
     pub nonce: String,
     pub signature_hex: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<Box<CapabilityGrant>>,
 }
 
 impl CapabilityGrant {
+    fn digest_hex(&self) -> String {
+        let payload = Self::signing_payload(
+            &self.issuer_did,
+            &self.subject_did,
+            &self.resource,
+            &self.actions,
+            self.expires_at_unix,
+            &self.nonce,
+            self.parent.as_deref(),
+        );
+        blake3_domain_hex(
+            "octopai.cap.grant.v1",
+            &[
+                &payload,
+                self.issuer_pubkey_hex.as_bytes(),
+                self.signature_hex.as_bytes(),
+            ],
+        )
+    }
+
     fn signing_payload(
         issuer_did: &str,
         subject_did: &str,
@@ -587,29 +651,35 @@ impl CapabilityGrant {
         actions: &[String],
         expires_at_unix: i64,
         nonce: &str,
+        parent: Option<&CapabilityGrant>,
     ) -> Vec<u8> {
         let mut sorted = actions.to_vec();
         sorted.sort();
         sorted.dedup();
-        serde_json::json!({
-            "v": 1,
-            "iss": issuer_did,
-            "sub": subject_did,
-            "res": resource,
-            "act": sorted,
-            "exp": expires_at_unix,
-            "n": nonce,
-        })
-        .to_string()
-        .into_bytes()
+        let parent_digest = parent.map(Self::digest_hex).unwrap_or_default();
+        let exp_bytes = expires_at_unix.to_le_bytes();
+        let act_count = (sorted.len() as u64).to_le_bytes();
+        let mut parts: Vec<&[u8]> = Vec::with_capacity(7 + sorted.len());
+        parts.push(issuer_did.as_bytes());
+        parts.push(subject_did.as_bytes());
+        parts.push(resource.as_bytes());
+        parts.push(&exp_bytes);
+        parts.push(nonce.as_bytes());
+        parts.push(parent_digest.as_bytes());
+        parts.push(&act_count);
+        for act in &sorted {
+            parts.push(act.as_bytes());
+        }
+        blake3_domain_hex("octopai.cap.sign.v2", &parts).into_bytes()
     }
 
-    pub fn issue(
+    fn issue_internal(
         issuer: &Ed25519Identity,
         subject_did: impl Into<String>,
         resource: impl Into<String>,
         mut actions: Vec<String>,
         expires_at_unix: i64,
+        parent: Option<Box<CapabilityGrant>>,
     ) -> Self {
         let issuer_did = issuer.did_key();
         let subject_did = subject_did.into();
@@ -624,6 +694,7 @@ impl CapabilityGrant {
             &actions,
             expires_at_unix,
             &nonce,
+            parent.as_deref(),
         );
         let signature_hex = issuer.sign_hex(&payload);
         Self {
@@ -635,22 +706,40 @@ impl CapabilityGrant {
             expires_at_unix,
             nonce,
             signature_hex,
+            parent,
         }
     }
 
-    /// Verify signature, expiry, resource prefix, and requested action.
-    pub fn verify(
-        &self,
-        expected_subject_did: &str,
-        requested_resource: &str,
-        requested_action: &str,
-        now_unix: i64,
-    ) -> Result<(), CryptoError> {
+    pub fn issue(
+        issuer: &Ed25519Identity,
+        subject_did: impl Into<String>,
+        resource: impl Into<String>,
+        actions: Vec<String>,
+        expires_at_unix: i64,
+    ) -> Self {
+        Self::issue_internal(
+            issuer,
+            subject_did,
+            resource,
+            actions,
+            expires_at_unix,
+            None,
+        )
+    }
+
+    fn verify_link_signature(&self, now_unix: i64) -> Result<(), CryptoError> {
         if now_unix >= self.expires_at_unix {
             return Err(CryptoError::CapabilityDenied("grant expired".into()));
         }
-        if self.subject_did != expected_subject_did {
-            return Err(CryptoError::CapabilityDenied("subject mismatch".into()));
+        if self.actions.is_empty() {
+            return Err(CryptoError::CapabilityDenied(
+                "grant has no permitted actions".into(),
+            ));
+        }
+        if !is_safe_resource(&self.resource) {
+            return Err(CryptoError::CapabilityDenied(
+                "invalid resource path".into(),
+            ));
         }
         let payload = Self::signing_payload(
             &self.issuer_did,
@@ -659,6 +748,7 @@ impl CapabilityGrant {
             &self.actions,
             self.expires_at_unix,
             &self.nonce,
+            self.parent.as_deref(),
         );
         verify_ed25519_hex(&self.issuer_pubkey_hex, &payload, &self.signature_hex)?;
         let pk_raw = hex::decode(&self.issuer_pubkey_hex)
@@ -669,31 +759,105 @@ impl CapabilityGrant {
         if did_key_from_ed25519(&pk_arr) != self.issuer_did {
             return Err(CryptoError::CapabilityDenied("issuer DID mismatch".into()));
         }
-        if !is_safe_resource(&self.resource) || !is_safe_resource(requested_resource) {
+        Ok(())
+    }
+
+    fn collect_chain(&self) -> Result<Vec<&CapabilityGrant>, CryptoError> {
+        let mut chain = Vec::new();
+        let mut cursor = Some(self);
+        while let Some(grant) = cursor {
+            if chain.len() >= MAX_CAPABILITY_CHAIN_DEPTH {
+                return Err(CryptoError::CapabilityDenied(format!(
+                    "capability delegation chain exceeds maximum depth ({MAX_CAPABILITY_CHAIN_DEPTH})"
+                )));
+            }
+            chain.push(grant);
+            cursor = grant.parent.as_deref();
+        }
+        Ok(chain)
+    }
+
+    fn verify_chain_invariants(&self, now_unix: i64) -> Result<&CapabilityGrant, CryptoError> {
+        let chain = self.collect_chain()?;
+        for grant in &chain {
+            grant.verify_link_signature(now_unix)?;
+        }
+        for pair in chain.windows(2) {
+            let child = pair[0];
+            let parent = pair[1];
+            if child.issuer_did != parent.subject_did {
+                return Err(CryptoError::CapabilityDenied(
+                    "delegation link broken: child issuer does not match parent subject".into(),
+                ));
+            }
+            if child.expires_at_unix > parent.expires_at_unix {
+                return Err(CryptoError::CapabilityDenied(
+                    "delegated expiry exceeds parent grant".into(),
+                ));
+            }
+            if !resource_covers(&parent.resource, &child.resource) {
+                return Err(CryptoError::CapabilityDenied(
+                    "delegated resource widens parent grant".into(),
+                ));
+            }
+            if !child
+                .actions
+                .iter()
+                .all(|act| action_covers(&parent.actions, act))
+            {
+                return Err(CryptoError::CapabilityDenied(
+                    "delegated actions widen parent grant".into(),
+                ));
+            }
+        }
+        chain
+            .last()
+            .copied()
+            .ok_or_else(|| CryptoError::CapabilityDenied("empty capability chain".into()))
+    }
+
+    /// Verify signature chain up to a trusted root DID, monotonic attenuation at every link,
+    /// expiry, resource scope, and requested action.
+    pub fn verify(
+        &self,
+        expected_subject_did: &str,
+        requested_resource: &str,
+        requested_action: &str,
+        now_unix: i64,
+        trusted_root_dids: &[&str],
+    ) -> Result<(), CryptoError> {
+        if trusted_root_dids.is_empty() {
+            return Err(CryptoError::CapabilityDenied(
+                "trusted_root_dids must not be empty".into(),
+            ));
+        }
+        if self.subject_did != expected_subject_did {
+            return Err(CryptoError::CapabilityDenied("subject mismatch".into()));
+        }
+        if !is_safe_resource(requested_resource) {
             return Err(CryptoError::CapabilityDenied(
                 "invalid resource path".into(),
             ));
         }
-        let resource_ok = self.resource == "*"
-            || self.resource == requested_resource
-            || (self.resource.ends_with("/*")
-                && requested_resource.starts_with(&self.resource[..self.resource.len() - 1]));
-        if !resource_ok {
+        let root = self.verify_chain_invariants(now_unix)?;
+        if !trusted_root_dids.iter().any(|&did| did == root.issuer_did) {
+            return Err(CryptoError::CapabilityDenied(
+                "root issuer DID is not in trusted_root_dids".into(),
+            ));
+        }
+        if !resource_covers(&self.resource, requested_resource) {
             return Err(CryptoError::CapabilityDenied(
                 "resource out of scope".into(),
             ));
         }
-        if !self
-            .actions
-            .iter()
-            .any(|a| a == "*" || a == requested_action)
-        {
+        if !action_covers(&self.actions, requested_action) {
             return Err(CryptoError::CapabilityDenied("action not permitted".into()));
         }
         Ok(())
     }
 
-    /// Derive a strictly narrower (attenuated) grant signed by `delegator` (must be current subject).
+    /// Derive a strictly narrower (attenuated) grant signed by `delegator` (must be current subject)
+    /// while preserving the cryptographic parent chain.
     pub fn attenuate(
         &self,
         delegator: &Ed25519Identity,
@@ -724,17 +888,59 @@ impl CapabilityGrant {
                 "attenuated actions cannot be empty".into(),
             ));
         }
-        for act in &new_actions {
-            self.verify(&delegator.did_key(), &new_resource, act, now_unix)?;
+        let chain = self.collect_chain()?;
+        if chain.len() >= MAX_CAPABILITY_CHAIN_DEPTH {
+            return Err(CryptoError::CapabilityDenied(format!(
+                "cannot attenuate beyond maximum depth ({MAX_CAPABILITY_CHAIN_DEPTH})"
+            )));
         }
-        Ok(Self::issue(
+        if self.subject_did != delegator.did_key() {
+            return Err(CryptoError::CapabilityDenied("subject mismatch".into()));
+        }
+        self.verify_chain_invariants(now_unix)?;
+        if !resource_covers(&self.resource, &new_resource) {
+            return Err(CryptoError::CapabilityDenied(
+                "attenuated resource exceeds parent scope".into(),
+            ));
+        }
+        for act in &new_actions {
+            if !action_covers(&self.actions, act) {
+                return Err(CryptoError::CapabilityDenied(
+                    "attenuated action not permitted by parent".into(),
+                ));
+            }
+        }
+        Ok(Self::issue_internal(
             delegator,
             new_subject_did,
             new_resource,
             new_actions,
             new_expires_at_unix,
+            Some(Box::new(self.clone())),
         ))
     }
+}
+
+fn resource_covers(parent_res: &str, child_res: &str) -> bool {
+    if !is_safe_resource(parent_res) || !is_safe_resource(child_res) {
+        return false;
+    }
+    if parent_res == "*" || parent_res == child_res {
+        return true;
+    }
+    if let Some(prefix) = parent_res.strip_suffix("/*") {
+        return child_res
+            .strip_prefix(prefix)
+            .is_some_and(|rest| rest.starts_with('/'));
+    }
+    false
+}
+
+fn action_covers(parent_actions: &[String], child_action: &str) -> bool {
+    if child_action.is_empty() {
+        return false;
+    }
+    parent_actions.iter().any(|a| a == "*" || a == child_action)
 }
 
 fn is_safe_resource(resource: &str) -> bool {
@@ -790,9 +996,47 @@ mod tests {
         let msg = b"quantum-safe-bft-checkpoint";
         let sig = id.sign(msg).unwrap();
         assert_eq!(sig.algorithm, PQ_ALGORITHM_LABEL);
-        assert!(verify_hybrid(&id.pq_public_key_b64(), msg, &sig).is_ok());
+        assert!(verify_hybrid_strict(
+            &id.ed25519.public_key_hex(),
+            &id.pq_public_key_b64(),
+            msg,
+            &sig
+        )
+        .is_ok());
+        // Uppercase hex key must verify cleanly (decoded byte equality)
+        assert!(verify_hybrid_strict(
+            &id.ed25519.public_key_hex().to_uppercase(),
+            &id.pq_public_key_b64(),
+            msg,
+            &sig
+        )
+        .is_ok());
         assert!(restored.verify_pq_b64(msg, &sig.ml_dsa_65_sig_b64).is_ok());
-        assert!(verify_hybrid(&id.pq_public_key_b64(), b"other", &sig).is_err());
+        assert!(verify_hybrid_strict(
+            &id.ed25519.public_key_hex(),
+            &id.pq_public_key_b64(),
+            b"other",
+            &sig
+        )
+        .is_err());
+        let mut bad_alg = sig.clone();
+        bad_alg.algorithm = "none".into();
+        assert!(verify_hybrid_strict(
+            &id.ed25519.public_key_hex(),
+            &id.pq_public_key_b64(),
+            msg,
+            &bad_alg
+        )
+        .is_err());
+        let mut bad_fp = sig.clone();
+        bad_fp.pq_sig_fingerprint = "blake3:0000000000000000".into();
+        assert!(verify_hybrid_strict(
+            &id.ed25519.public_key_hex(),
+            &id.pq_public_key_b64(),
+            msg,
+            &bad_fp
+        )
+        .is_err());
         assert!(verify_ml_dsa_65_b64("bad", msg, &sig.ml_dsa_65_sig_b64).is_err());
         assert!(verify_ml_dsa_65_b64(&id.pq_public_key_b64(), msg, "bad").is_err());
         assert!(HybridIdentity::from_parts(&[0u8; 32], &[1, 2], &[3, 4]).is_err());
@@ -856,6 +1100,9 @@ mod tests {
         let root = Ed25519Identity::generate();
         let arm = Ed25519Identity::generate();
         let leaf = Ed25519Identity::generate();
+        let attacker = Ed25519Identity::generate();
+        let root_did = root.did_key();
+        let trusted = [root_did.as_str()];
         let now = 1_800_000_000;
         let grant = CapabilityGrant::issue(
             &root,
@@ -865,21 +1112,68 @@ mod tests {
             now + 600,
         );
         assert!(grant
-            .verify(&arm.did_key(), "octopai/memory/item1", "read", now)
+            .verify(
+                &arm.did_key(),
+                "octopai/memory/item1",
+                "read",
+                now,
+                &trusted
+            )
             .is_ok());
+        // Empty trusted_root_dids must be rejected
         assert!(grant
-            .verify(&arm.did_key(), "octopai/ledger/tx", "read", now)
+            .verify(&arm.did_key(), "octopai/memory/item1", "read", now, &[])
             .is_err());
         assert!(grant
-            .verify(&arm.did_key(), "octopai/memory/item1", "delete", now)
+            .verify(&arm.did_key(), "octopai/ledger/tx", "read", now, &trusted)
             .is_err());
         assert!(grant
-            .verify(&leaf.did_key(), "octopai/memory/item1", "read", now)
+            .verify(
+                &arm.did_key(),
+                "octopai/memory/item1",
+                "delete",
+                now,
+                &trusted
+            )
             .is_err());
         assert!(grant
-            .verify(&arm.did_key(), "octopai/memory/item1", "read", now + 600)
+            .verify(
+                &leaf.did_key(),
+                "octopai/memory/item1",
+                "read",
+                now,
+                &trusted
+            )
+            .is_err());
+        assert!(grant
+            .verify(
+                &arm.did_key(),
+                "octopai/memory/item1",
+                "read",
+                now + 600,
+                &trusted
+            )
             .is_err());
 
+        // Self-signed grant from untrusted attacker must be rejected
+        let self_signed = CapabilityGrant::issue(
+            &attacker,
+            attacker.did_key(),
+            "*",
+            vec!["*".into()],
+            now + 600,
+        );
+        assert!(self_signed
+            .verify(
+                &attacker.did_key(),
+                "octopai/memory/item1",
+                "read",
+                now,
+                &trusted
+            )
+            .is_err());
+
+        // Multi-hop attenuation preserves parent chain and verifies against trusted root
         let child = grant
             .attenuate(
                 &arm,
@@ -890,12 +1184,73 @@ mod tests {
                 now,
             )
             .unwrap();
+        assert!(child.parent.is_some());
         assert!(child
-            .verify(&leaf.did_key(), "octopai/memory/item1", "read", now)
+            .verify(
+                &leaf.did_key(),
+                "octopai/memory/item1",
+                "read",
+                now,
+                &trusted
+            )
             .is_ok());
         assert!(child
-            .verify(&leaf.did_key(), "octopai/memory/item1", "write", now)
+            .verify(
+                &leaf.did_key(),
+                "octopai/memory/item1",
+                "write",
+                now,
+                &trusted
+            )
             .is_err());
+
+        // Forged escalation child (manually built with wider action/resource/expiry) must fail
+        let escalated_act = CapabilityGrant::issue_internal(
+            &arm,
+            leaf.did_key(),
+            "octopai/memory/item1",
+            vec!["delete".into()],
+            now + 300,
+            Some(Box::new(grant.clone())),
+        );
+        assert!(escalated_act
+            .verify(
+                &leaf.did_key(),
+                "octopai/memory/item1",
+                "delete",
+                now,
+                &trusted
+            )
+            .is_err());
+        let escalated_res = CapabilityGrant::issue_internal(
+            &arm,
+            leaf.did_key(),
+            "octopai/*",
+            vec!["read".into()],
+            now + 300,
+            Some(Box::new(grant.clone())),
+        );
+        assert!(escalated_res
+            .verify(&leaf.did_key(), "octopai/ledger/tx", "read", now, &trusted)
+            .is_err());
+        let escalated_exp = CapabilityGrant::issue_internal(
+            &arm,
+            leaf.did_key(),
+            "octopai/memory/item1",
+            vec!["read".into()],
+            now + 999,
+            Some(Box::new(grant.clone())),
+        );
+        assert!(escalated_exp
+            .verify(
+                &leaf.did_key(),
+                "octopai/memory/item1",
+                "read",
+                now,
+                &trusted
+            )
+            .is_err());
+
         assert!(grant
             .attenuate(
                 &arm,
@@ -957,6 +1312,8 @@ mod tests {
         let root = Ed25519Identity::generate();
         let arm = Ed25519Identity::generate();
         let leaf = Ed25519Identity::generate();
+        let root_did = root.did_key();
+        let trusted = [root_did.as_str()];
         let now = 1_800_000_000;
         let grant = CapabilityGrant::issue(
             &root,
@@ -970,7 +1327,8 @@ mod tests {
                 &arm.did_key(),
                 "octopai/memory/../admin/secret",
                 "read",
-                now
+                now,
+                &trusted
             )
             .is_err());
         assert!(grant
@@ -994,7 +1352,7 @@ mod tests {
             )
             .is_err());
 
-        // Merkle second-preimage resistance & odd leaf counts
+        // Merkle second-preimage resistance, CVE-2012-2459 odd-node promotion, and odd leaf counts
         let leaf_a = hash_leaf(b"a");
         let leaf_b = hash_leaf(b"b");
         let mut concat = Vec::with_capacity(64);
@@ -1003,14 +1361,36 @@ mod tests {
         let root_two = merkle_root_hex(&[b"a", b"b"]);
         let root_spoof = merkle_root_hex(&[concat.as_slice()]);
         assert_ne!(root_two, root_spoof);
-        for n in [1usize, 2, 3, 7] {
+        // CVE-2012-2459: [a, b, c] must NOT equal [a, b, c, c]
+        assert_ne!(
+            merkle_root_hex(&[b"a", b"b", b"c"]),
+            merkle_root_hex(&[b"a", b"b", b"c", b"c"])
+        );
+        for n in [1usize, 2, 3, 5, 7] {
             let owned: Vec<String> = (0..n).map(|i| format!("leaf-{i}")).collect();
             let refs: Vec<&[u8]> = owned.iter().map(|s| s.as_bytes()).collect();
             let r = merkle_root_hex(&refs);
             for (idx, item) in refs.iter().enumerate() {
                 let p = merkle_proof(&refs, idx).unwrap();
                 assert!(verify_merkle_proof(item, &p, &r));
+                assert!(verify_merkle_proof(item, &p, &r.to_uppercase()));
             }
         }
+
+        // [L-3] Whitespace-padded common password rejected; weak Argon2id params rejected
+        assert!(validate_password_strength("  password1234  ", "alice").is_err());
+        let salt = SaltString::generate(&mut OsRng);
+        let weak_params = Params::new(1024, 1, 1, None).unwrap();
+        let weak_hash = Argon2::new(Algorithm::Argon2id, Version::V0x13, weak_params)
+            .hash_password(b"coral-reef-lantern-42!", &salt)
+            .unwrap()
+            .to_string();
+        assert!(!verify_password("coral-reef-lantern-42!", &weak_hash));
+        let strong_i_params = Params::new(19_456, 2, 1, None).unwrap();
+        let argon2i_hash = Argon2::new(Algorithm::Argon2i, Version::V0x13, strong_i_params)
+            .hash_password(b"coral-reef-lantern-42!", &salt)
+            .unwrap()
+            .to_string();
+        assert!(!verify_password("coral-reef-lantern-42!", &argon2i_hash));
     }
 }

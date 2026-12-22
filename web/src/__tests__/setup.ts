@@ -27,36 +27,40 @@ function createMemoryStorage(): Storage {
   };
 }
 
-if (!window.localStorage || typeof window.localStorage.clear !== 'function') {
-  Object.defineProperty(window, 'localStorage', {
-    configurable: true,
-    writable: true,
-    value: createMemoryStorage(),
-  });
+if (typeof window !== 'undefined') {
+  if (!window.localStorage || typeof window.localStorage.clear !== 'function') {
+    Object.defineProperty(window, 'localStorage', {
+      configurable: true,
+      writable: true,
+      value: createMemoryStorage(),
+    });
+  }
+
+  // Provide deterministic matchMedia in jsdom
+  if (typeof window.matchMedia !== 'function') {
+    Object.defineProperty(window, 'matchMedia', {
+      writable: true,
+      value: (query: string) => ({
+        matches: false,
+        media: query,
+        onchange: null,
+        addListener: () => {},
+        removeListener: () => {},
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        dispatchEvent: () => false,
+      }),
+    });
+  }
 }
 
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
-  window.localStorage.clear();
+  if (typeof window !== 'undefined' && typeof window.localStorage?.clear === 'function') {
+    window.localStorage.clear();
+  }
 });
-
-// Provide deterministic matchMedia in jsdom
-if (typeof window.matchMedia !== 'function') {
-  Object.defineProperty(window, 'matchMedia', {
-    writable: true,
-    value: (query: string) => ({
-      matches: false,
-      media: query,
-      onchange: null,
-      addListener: () => {},
-      removeListener: () => {},
-      addEventListener: () => {},
-      removeEventListener: () => {},
-      dispatchEvent: () => false,
-    }),
-  });
-}
 
 // URL.createObjectURL / revokeObjectURL for download tests
 if (typeof URL.createObjectURL !== 'function') {

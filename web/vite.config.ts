@@ -5,56 +5,59 @@ import tailwindcss from '@tailwindcss/vite';
 
 const backendTarget = 'http://127.0.0.1:8080';
 
+const proxyConfig = {
+  '/api/v1/voice/ws': {
+    target: backendTarget,
+    ws: true,
+    changeOrigin: false,
+  },
+  '/api': {
+    target: backendTarget,
+    changeOrigin: false,
+  },
+  '/mcp': {
+    target: backendTarget,
+    changeOrigin: false,
+  },
+  '/a2a': {
+    target: backendTarget,
+    changeOrigin: false,
+  },
+  '/.well-known': {
+    target: backendTarget,
+    changeOrigin: false,
+  },
+  '/healthz': {
+    target: backendTarget,
+    changeOrigin: false,
+  },
+  '/readyz': {
+    target: backendTarget,
+    changeOrigin: false,
+  },
+  '/metrics': {
+    target: backendTarget,
+    changeOrigin: false,
+  },
+  '/docs': {
+    target: backendTarget,
+    changeOrigin: false,
+  },
+};
+
 export default defineConfig({
   base: '/',
   plugins: [react(), tailwindcss()],
   server: {
     host: '127.0.0.1',
     port: 5173,
-    strictPort: false,
-    proxy: {
-      '/api/v1/voice/ws': {
-        target: backendTarget,
-        ws: true,
-        changeOrigin: false,
-      },
-      '/api': {
-        target: backendTarget,
-        changeOrigin: false,
-      },
-      '/mcp': {
-        target: backendTarget,
-        changeOrigin: false,
-      },
-      '/a2a': {
-        target: backendTarget,
-        changeOrigin: false,
-      },
-      '/.well-known': {
-        target: backendTarget,
-        changeOrigin: false,
-      },
-      '/healthz': {
-        target: backendTarget,
-        changeOrigin: false,
-      },
-      '/readyz': {
-        target: backendTarget,
-        changeOrigin: false,
-      },
-      '/metrics': {
-        target: backendTarget,
-        changeOrigin: false,
-      },
-      '/docs': {
-        target: backendTarget,
-        changeOrigin: false,
-      },
-    },
+    strictPort: true,
+    proxy: proxyConfig,
   },
   preview: {
     host: '127.0.0.1',
     port: 4173,
+    proxy: proxyConfig,
   },
   build: {
     outDir: 'dist',

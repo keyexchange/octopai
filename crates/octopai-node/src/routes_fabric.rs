@@ -16,8 +16,8 @@ use octopai_codec::{
 use octopai_crypto::{blake3_hex, Ed25519Identity};
 use octopai_fabric::{infer_capability, score_arms, validate_upstream_url, RoutingStrategy};
 use octopai_memory::{
-    binary_quantize, decode_f32_blob, encode_f32_blob, item_tokens, pack_archival, search_memories,
-    select_evictions, MemoryItem, MemoryStats, MemoryTier,
+    binary_quantize, decode_f32_blob, encode_f32_blob, item_tokens, search_memories,
+    select_evictions, try_pack_archival, MemoryItem, MemoryStats, MemoryTier,
 };
 use octopai_sandbox::{execute_wasm, inspect_wasm, WasmModuleInfo, WasmRunRecord, MAX_WASM_BYTES};
 use rusqlite::{params, OptionalExtension};
@@ -59,6 +59,11 @@ pub async fn set_arm_fault(
     let rehab = req.rehabilitate.unwrap_or(false);
     let min_role = if rehab { Role::Admin } else { Role::Operator };
     let user = authenticate(&state, &headers, min_role, true)?;
+    if user.workspace_id != db::DEFAULT_WORKSPACE {
+        return Err(ApiError::forbidden(
+            "Only default-workspace operators may modify global arm fault state.",
+        ));
+    }
     let fm = match req.fault_mode.as_deref() {
         Some(s) => FaultMode::parse(s).ok_or_else(|| {
             ApiError::bad_request("fault_mode must be none, equivocate, silent, or corrupt.")
@@ -196,14 +201,17 @@ pub async fn create_arm(
         .map_err(|e| ApiError::internal("seal_arm", e))?;
     let now = Utc::now().to_rfc3339();
     let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
-    conn.execute(
+    let tx = conn
+        .unchecked_transaction()
+        .map_err(|e| ApiError::internal("arm_tx", e))?;
+    tx.execute(
         "INSERT INTO accounts (id, label, kind, workspace_id, balance_ukex, allow_negative, updated_at)
          VALUES (?1, ?2, 'arm', ?3, 0, 0, ?4)",
         params![wallet_id, format!("{name} Arm Wallet"), db::DEFAULT_WORKSPACE, now],
     )
     .map_err(|e| ApiError::internal("arm_acct", e))?;
-    let _ = db::post_ledger_entry(
-        &conn,
+    db::post_ledger_entry_in_tx(
+        &tx,
         &state.identity.ed25519,
         db::ACCT_RESERVE,
         &wallet_id,
@@ -212,8 +220,9 @@ pub async fn create_arm(
         &format!("Initial stake allocation: {name} (10 KEX)"),
         Some(&id),
         None,
-    );
-    conn.execute(
+    )
+    .map_err(|e| ApiError::internal("arm_stake_alloc", e))?;
+    tx.execute(
         "INSERT INTO arms (id, name, emoji, role, specialty, accent, tier, did, public_key_hex, sealed_seed,
                            capabilities_json, status, trust_score, base_cost_ukex, stake_ukex, wallet_id, endpoint_url, sort_order)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 'healthy', 0.90, ?12, 10000000, ?13, ?14, 200)",
@@ -225,9 +234,9 @@ pub async fn create_arm(
         ],
     )
     .map_err(|e| ApiError::internal("arm_ins", e))?;
-    db::seed_arm_briefs(&conn).map_err(|e| ApiError::internal("arm_brief_seed", e))?;
+    db::seed_arm_briefs(&tx).map_err(|e| ApiError::internal("arm_brief_seed", e))?;
     db::record_audit(
-        &conn,
+        &tx,
         &admin.username,
         "admin",
         &admin.workspace_id,
@@ -236,6 +245,8 @@ pub async fn create_arm(
         "ok",
         name,
     );
+    tx.commit()
+        .map_err(|e| ApiError::internal("arm_commit", e))?;
     let arm = db::list_arms(&conn)
         .map_err(|e| ApiError::internal("list_arms", e))?
         .into_iter()
@@ -393,6 +404,11 @@ pub async fn bft_propose(
     Json(req): Json<BftProposeReq>,
 ) -> ApiResult<Json<Value>> {
     let user = authenticate(&state, &headers, Role::Operator, true)?;
+    if user.workspace_id != db::DEFAULT_WORKSPACE {
+        return Err(ApiError::forbidden(
+            "Only default-workspace operators may propose global BFT rounds.",
+        ));
+    }
     let topic = req.topic.trim();
     if topic.is_empty() || topic.len() > 120 {
         return Err(ApiError::bad_request("Topic must be 1 to 120 characters."));
@@ -400,23 +416,36 @@ pub async fn bft_propose(
     if req.payload.is_empty() || req.payload.len() > 64_000 {
         return Err(ApiError::bad_request("Payload must be 1 to 64,000 bytes."));
     }
-    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
-    let outcome =
-        state.execute_bft_and_persist(&conn, topic, &req.payload, req.inject_faults.as_ref())?;
-    db::record_audit(
-        &conn,
-        &user.username,
-        user.role.as_str(),
-        &user.workspace_id,
-        "bft.propose",
-        topic,
-        if outcome.committed {
-            "committed"
-        } else {
-            "quorum_failed"
-        },
-        &format!("slashes={}", outcome.new_slashes.len()),
-    );
+    let (outcome, events) = {
+        let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+        let tx = conn
+            .unchecked_transaction()
+            .map_err(|e| ApiError::internal("bft_tx", e))?;
+        let (outcome, events) = state.execute_bft_and_persist_in_tx(
+            &tx,
+            topic,
+            &req.payload,
+            req.inject_faults.as_ref(),
+        )?;
+        db::record_audit(
+            &tx,
+            &user.username,
+            user.role.as_str(),
+            &user.workspace_id,
+            "bft.propose",
+            topic,
+            if outcome.committed {
+                "committed"
+            } else {
+                "quorum_failed"
+            },
+            &format!("slashes={}", outcome.new_slashes.len()),
+        );
+        tx.commit()
+            .map_err(|e| ApiError::internal("bft_commit", e))?;
+        (outcome, events)
+    };
+    state.broadcast_events(&events);
     Ok(Json(serde_json::to_value(outcome).unwrap_or(Value::Null)))
 }
 
@@ -425,17 +454,20 @@ pub async fn bft_verify(
     headers: HeaderMap,
 ) -> ApiResult<Json<Value>> {
     let _user = authenticate(&state, &headers, Role::Viewer, false)?;
-    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
-    let blocks = db::list_bft_blocks(&conn, None).map_err(|e| ApiError::internal("bft_v", e))?;
-    let arms = db::list_arms(&conn).map_err(|e| ApiError::internal("bft_va", e))?;
-    let known: BTreeMap<String, String> =
-        arms.into_iter().map(|a| (a.id, a.public_key_hex)).collect();
-    let rep = verify_chain(
-        &blocks,
-        &known,
-        &state.identity.ed25519.public_key_hex(),
-        &state.identity.pq_public_key_b64(),
-    );
+    let (blocks, known) = {
+        let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+        let blocks =
+            db::list_bft_blocks(&conn, None).map_err(|e| ApiError::internal("bft_v", e))?;
+        let arms = db::list_arms(&conn).map_err(|e| ApiError::internal("bft_va", e))?;
+        let known: BTreeMap<String, String> =
+            arms.into_iter().map(|a| (a.id, a.public_key_hex)).collect();
+        (blocks, known)
+    };
+    let ed_pub = state.identity.ed25519.public_key_hex();
+    let pq_pub = state.identity.pq_public_key_b64();
+    let rep = tokio::task::spawn_blocking(move || verify_chain(&blocks, &known, &ed_pub, &pq_pub))
+        .await
+        .map_err(|e| ApiError::internal("bft_verify_join", e))?;
     Ok(Json(serde_json::to_value(rep).unwrap_or(Value::Null)))
 }
 
@@ -508,6 +540,9 @@ pub async fn toon_decode(
     Json(req): Json<ToonDecodeReq>,
 ) -> ApiResult<Json<Value>> {
     let _user = authenticate(&state, &headers, Role::Operator, true)?;
+    if req.toon.len() > 262_144 {
+        return Err(ApiError::bad_request("TOON input exceeds 256 KiB limit."));
+    }
     let start = Instant::now();
     let data = decode_toon(&req.toon).map_err(|e| ApiError::bad_request(e.to_string()))?;
     Ok(Json(
@@ -626,7 +661,7 @@ pub fn load_workspace_memories(
     let mut stmt = conn.prepare(
         "SELECT id, workspace_id, title, content, tier, tags_json, salience, token_count,
                 raw_bytes, stored_bytes, embedding_blob, binary_code, access_count, created_at, updated_at
-         FROM memories WHERE workspace_id = ?1 ORDER BY updated_at DESC",
+         FROM memories WHERE workspace_id = ?1 ORDER BY updated_at DESC LIMIT 2000",
     )?;
     let rows = stmt.query_map(params![workspace_id], |r| {
         let tier_s: String = r.get(4)?;
@@ -757,11 +792,13 @@ pub fn insert_memory_inner(
     let emb = embed_text_local(&format!("{title} {content} {}", tags.join(" ")));
     let bin = binary_quantize(&emb);
     let (archival_blob, raw_bytes, stored_bytes) = if tier == MemoryTier::Archival {
-        let (packed, raw_len) = pack_archival(&title, &content, &tags);
+        let (packed, raw_len) = try_pack_archival(&title, &content, &tags)
+            .map_err(|e| ApiError::bad_request(e.to_string()))?;
         let plen = packed.len();
         (Some(packed), raw_len, plen)
     } else {
-        let (_, raw_len) = pack_archival(&title, &content, &tags);
+        let (_, raw_len) = try_pack_archival(&title, &content, &tags)
+            .map_err(|e| ApiError::bad_request(e.to_string()))?;
         (None, raw_len, raw_len)
     };
     let id = format!("mem_{}", Uuid::new_v4().simple());
@@ -899,7 +936,8 @@ pub async fn page_memory(
         return Err(ApiError::not_found("Memory item not found."));
     };
     let tags: Vec<String> = serde_json::from_str(&tags_s).unwrap_or_default();
-    let (packed, raw_len) = pack_archival(&title, &content, &tags);
+    let (packed, raw_len) = try_pack_archival(&title, &content, &tags)
+        .map_err(|e| ApiError::bad_request(e.to_string()))?;
     let (blob, stored_len) = if req.target_tier == MemoryTier::Archival {
         let l = packed.len();
         (Some(packed), l)
@@ -913,12 +951,29 @@ pub async fn page_memory(
         params![req.target_tier.as_str(), raw_len as i64, stored_len as i64, blob, now, id, user.workspace_id],
     )
     .map_err(|e| ApiError::internal("mem_pg_upd", e))?;
+    let mut evicted = Vec::new();
+    if req.target_tier == MemoryTier::Working {
+        let working: Vec<MemoryItem> =
+            load_workspace_memories(&conn, &user.workspace_id, Some(&["working".into()]))
+                .unwrap_or_default()
+                .into_iter()
+                .map(|(i, _, _)| i)
+                .collect();
+        evicted = select_evictions(&working, state.config.memory.working_budget_tokens, &id);
+        for eid in &evicted {
+            let _ = conn.execute(
+                "UPDATE memories SET tier = 'semantic', updated_at = ?1 WHERE id = ?2 AND workspace_id = ?3",
+                params![now, eid, user.workspace_id],
+            );
+        }
+    }
     Ok(Json(json!({
         "ok": true,
         "id": id,
         "tier": req.target_tier.as_str(),
         "raw_bytes": raw_len,
         "stored_bytes": stored_len,
+        "evicted_to_semantic": evicted,
     })))
 }
 
@@ -997,7 +1052,7 @@ pub struct WasmExecReq {
     pub max_memory_pages: Option<u32>,
 }
 
-pub fn exec_wasm_inner(
+pub async fn exec_wasm_inner(
     state: &SharedState,
     workspace_id: &str,
     req: WasmExecReq,
@@ -1017,14 +1072,15 @@ pub fn exec_wasm_inner(
     if args.len() > 16 {
         return Err(ApiError::bad_request("At most 16 arguments are supported."));
     }
-    let run = execute_wasm(
-        &req.module_id,
-        &bytes,
-        &req.function,
-        &args,
-        req.fuel_limit.unwrap_or(50_000),
-        req.max_memory_pages.unwrap_or(4),
-    );
+    let module_id = req.module_id;
+    let function = req.function;
+    let fuel_limit = req.fuel_limit.unwrap_or(50_000);
+    let max_pages = req.max_memory_pages.unwrap_or(4);
+    let run = tokio::task::spawn_blocking(move || {
+        execute_wasm(&module_id, &bytes, &function, &args, fuel_limit, max_pages)
+    })
+    .await
+    .map_err(|e| ApiError::internal("wasm_exec_join", e))?;
     let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
     let _ = conn.execute(
         "INSERT INTO wasm_runs (id, workspace_id, record_json, created_at) VALUES (?1, ?2, ?3, ?4)",
@@ -1035,8 +1091,9 @@ pub fn exec_wasm_inner(
             run.created_at
         ],
     );
-    state.emit_event(
+    state.emit_workspace_event(
         &conn,
+        workspace_id,
         &format!(
             "octopai/{}/arm/arm-ember/wasm",
             state.config.node.fabric_name
@@ -1058,7 +1115,7 @@ pub async fn sandbox_execute(
     Json(req): Json<WasmExecReq>,
 ) -> ApiResult<Json<Value>> {
     let user = authenticate(&state, &headers, Role::Operator, true)?;
-    let run = exec_wasm_inner(&state, &user.workspace_id, req)?;
+    let run = exec_wasm_inner(&state, &user.workspace_id, req).await?;
     Ok(Json(json!({ "run": run })))
 }
 
@@ -1092,7 +1149,11 @@ pub async fn sandbox_upload(
     let bytes = B64
         .decode(req.wasm_b64.trim())
         .map_err(|_| ApiError::bad_request("Invalid base64 encoding for wasm_b64."))?;
-    let exports = inspect_wasm(&bytes).map_err(|e| ApiError::bad_request(e.to_string()))?;
+    let bytes_for_inspect = bytes.clone();
+    let exports = tokio::task::spawn_blocking(move || inspect_wasm(&bytes_for_inspect))
+        .await
+        .map_err(|e| ApiError::internal("wasm_inspect_join", e))?
+        .map_err(|e| ApiError::bad_request(e.to_string()))?;
     let id = format!("mod_{}", &Uuid::new_v4().simple().to_string()[..12]);
     let desc = req
         .description

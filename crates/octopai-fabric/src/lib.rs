@@ -200,33 +200,42 @@ impl RoutingStrategy {
     }
 }
 
-/// Infer the best matching capability keyword from a task prompt.
+/// Infer the best matching capability keyword from a task prompt using whole-word token boundaries.
 pub fn infer_capability(prompt: &str) -> String {
     let p = prompt.to_lowercase();
-    let rules: &[(&str, &[&str])] = &[
+    let tokens: Vec<&str> = p
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect();
+    let has_agent_card = tokens.windows(2).any(|w| w[0] == "agent" && w[1] == "card");
+
+    let rules: &[(&str, &[&str], &[&str])] = &[
         (
             "wasm",
             &[
                 "wasm",
                 "webassembly",
                 "sandbox",
+                "sandboxed",
                 "bytecode",
                 "fuel",
                 "compute",
                 "fibonacci",
             ],
+            &[],
         ),
         (
             "compress",
             &[
-                "compress",
                 "toon",
                 "graphlink",
                 "delta",
+                "deltas",
                 "prune",
-                "quantiz",
+                "pruning",
                 "bandwidth",
             ],
+            &["compress", "quantiz"],
         ),
         (
             "bft",
@@ -235,25 +244,42 @@ pub fn infer_capability(prompt: &str) -> String {
                 "byzantine",
                 "consensus",
                 "quorum",
-                "equivocat",
                 "slash",
+                "slashing",
                 "verify",
                 "audit",
                 "security",
             ],
+            &["equivocat"],
         ),
         (
             "ledger",
             &[
-                "ledger", "kex", "payment", "x402", "ap2", "mandate", "price", "pricing", "escrow",
-                "settle", "royalt", "wallet",
+                "ledger",
+                "kex",
+                "payment",
+                "payments",
+                "x402",
+                "ap2",
+                "mandate",
+                "mandates",
+                "price",
+                "pricing",
+                "escrow",
+                "settle",
+                "settlement",
+                "wallet",
+                "wallets",
             ],
+            &["royalt"],
         ),
         (
             "memory",
             &[
-                "memory", "recall", "remember", "rag", "vector", "archival", "paging", "qdrant",
+                "memory", "memories", "recall", "remember", "rag", "vector", "vectors", "archival",
+                "paging", "qdrant",
             ],
+            &[],
         ),
         (
             "mcp",
@@ -261,22 +287,30 @@ pub fn infer_capability(prompt: &str) -> String {
                 "mcp",
                 "a2a",
                 "tool",
+                "tools",
                 "connector",
-                "federat",
+                "connectors",
                 "peer",
-                "agent card",
+                "peers",
                 "api",
+                "apis",
             ],
+            &["federat"],
         ),
         (
             "route",
             &[
                 "route", "routing", "topology", "latency", "probe", "mesh", "zenoh", "signal",
             ],
+            &[],
         ),
     ];
-    for (cap, keywords) in rules {
-        if keywords.iter().any(|k| p.contains(k)) {
+    for (cap, exact, prefixes) in rules {
+        let matched = (*cap == "mcp" && has_agent_card)
+            || tokens
+                .iter()
+                .any(|t| exact.contains(t) || prefixes.iter().any(|pfx| t.starts_with(pfx)));
+        if matched {
             return (*cap).to_string();
         }
     }
@@ -346,9 +380,13 @@ pub fn score_arms(
             } else {
                 0.20
             };
-            let trust_raw = arm.trust_score.clamp(0.0, 1.0);
-            // If no measured latency yet, treat neutral-fast by tier (edge=0.85, core=0.75, enclave=0.70, cloud=0.55)
-            let lat_raw = match arm.avg_latency_ms {
+            let trust_raw = if arm.trust_score.is_finite() {
+                arm.trust_score.clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            // If no finite measured latency yet, treat neutral-fast by tier (edge=0.85, core=0.75, enclave=0.70, cloud=0.55)
+            let lat_raw = match arm.avg_latency_ms.filter(|ms| ms.is_finite()) {
                 Some(ms) => (1.0 / (1.0 + (ms.max(0.0) / 50.0))).clamp(0.05, 1.0),
                 None => match arm.tier.as_str() {
                     "edge" => 0.85,
@@ -373,13 +411,23 @@ pub fn score_arms(
             let total = if exclusion.is_some() {
                 0.0
             } else {
-                round4(
-                    capability_component
-                        + trust_component
-                        + latency_component
-                        + cost_component
-                        + locality_component,
-                )
+                let mut raw_total = capability_component
+                    + trust_component
+                    + latency_component
+                    + cost_component
+                    + locality_component;
+                if arm.status == "degraded" {
+                    raw_total *= 0.65;
+                } else if arm.status == "busy" {
+                    raw_total *= 0.85;
+                }
+                if arm.circuit_state == "half_open" {
+                    raw_total *= 0.75;
+                }
+                if arm.fault_mode != FaultMode::None {
+                    raw_total *= 0.50;
+                }
+                round4(raw_total.clamp(0.0, 1.0))
             };
 
             CandidateScore {
@@ -556,6 +604,11 @@ pub fn validate_upstream_url(raw: &str, allow_private: bool) -> Result<Url, Fabr
             "embedded credentials in URL are forbidden".into(),
         ));
     }
+    if url.query().is_some() || url.fragment().is_some() {
+        return Err(FabricError::BlockedUrl(
+            "upstream base URLs must not contain query parameters or fragments".into(),
+        ));
+    }
     let host = url
         .host_str()
         .ok_or_else(|| FabricError::BlockedUrl("missing host".into()))?
@@ -570,7 +623,6 @@ pub fn validate_upstream_url(raw: &str, allow_private: bool) -> Result<Url, Fabr
         "metadata.azure.com",
         "169.254.169.254",
         "100.100.100.200",
-        "fd00:ec2::254",
     ];
     if BLOCKED_HOSTS.contains(&host_norm) || host_norm.ends_with(".internal") {
         return Err(FabricError::BlockedUrl(
@@ -579,6 +631,11 @@ pub fn validate_upstream_url(raw: &str, allow_private: bool) -> Result<Url, Fabr
     }
     if let Ok(ip) = host_norm.trim_matches(['[', ']']).parse::<IpAddr>() {
         check_ip_allowed(ip, allow_private)?;
+        if url.scheme() == "http" && !is_ip_private_or_loopback(ip) {
+            return Err(FabricError::BlockedUrl(
+                "cleartext HTTP is only permitted for private or loopback IP addresses".into(),
+            ));
+        }
     } else if !allow_private
         && (host_norm == "localhost"
             || host_norm.ends_with(".localhost")
@@ -589,6 +646,62 @@ pub fn validate_upstream_url(raw: &str, allow_private: bool) -> Result<Url, Fabr
         ));
     }
     Ok(url)
+}
+
+/// True when `ip` is a loopback, RFC 1918 / CGNAT private IPv4, or unique-local IPv6 address
+/// (excluding cloud metadata addresses `100.100.100.200` and `fd00:ec2::254`).
+pub fn is_ip_private_or_loopback(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => {
+            let oct = v4.octets();
+            if oct == [100, 100, 100, 200] {
+                return false;
+            }
+            v4.is_loopback() || v4.is_private() || (oct[0] == 100 && (64..=127).contains(&oct[1]))
+        }
+        IpAddr::V6(v6) => {
+            let segs = v6.segments();
+            if segs == [0xfd00, 0x0ec2, 0, 0, 0, 0, 0, 0x0254] {
+                return false;
+            }
+            if !v6.is_loopback() && !v6.is_unspecified() {
+                if let Some(v4) = v6.to_ipv4_mapped() {
+                    return is_ip_private_or_loopback(IpAddr::V4(v4));
+                }
+            }
+            v6.is_loopback() || (segs[0] & 0xfe00) == 0xfc00
+        }
+    }
+}
+
+/// Stream a `reqwest::Response` body up to `max_bytes`, aborting if the body exceeds the cap.
+pub async fn read_response_bounded(
+    mut resp: reqwest::Response,
+    max_bytes: usize,
+) -> Result<Vec<u8>, String> {
+    if let Some(cl) = resp.content_length() {
+        if cl > max_bytes as u64 {
+            return Err(format!(
+                "response Content-Length ({cl} bytes) exceeds limit of {max_bytes} bytes"
+            ));
+        }
+    }
+    let init_cap = resp
+        .content_length()
+        .map(|n| (n as usize).min(max_bytes).min(64 * 1024))
+        .unwrap_or(0);
+    let mut buf = Vec::with_capacity(init_cap);
+    while let Some(chunk) = resp
+        .chunk()
+        .await
+        .map_err(|e| format!("failed reading response body: {e}"))?
+    {
+        if buf.len().saturating_add(chunk.len()) > max_bytes {
+            return Err(format!("response body exceeds limit of {max_bytes} bytes"));
+        }
+        buf.extend_from_slice(&chunk);
+    }
+    Ok(buf)
 }
 
 /// Resolve DNS for an already-validated URL and return both the URL and all verified socket addresses.
@@ -605,6 +718,11 @@ pub async fn resolve_and_check_addrs(
     let port = url.port_or_known_default().unwrap_or(443);
     if let Ok(ip) = host.parse::<IpAddr>() {
         check_ip_allowed(ip, allow_private)?;
+        if url.scheme() == "http" && !is_ip_private_or_loopback(ip) {
+            return Err(FabricError::BlockedUrl(
+                "cleartext HTTP is only permitted for private or loopback IP addresses".into(),
+            ));
+        }
         return Ok((url, vec![SocketAddr::new(ip, port)]));
     }
     let addrs: Vec<SocketAddr> = tokio::net::lookup_host((host.as_str(), port))
@@ -619,6 +737,15 @@ pub async fn resolve_and_check_addrs(
     for addr in &addrs {
         check_ip_allowed(addr.ip(), allow_private)?;
     }
+    if url.scheme() == "http"
+        && addrs
+            .iter()
+            .any(|addr| !is_ip_private_or_loopback(addr.ip()))
+    {
+        return Err(FabricError::BlockedUrl(
+            "cleartext HTTP is only permitted for private or loopback IP addresses".into(),
+        ));
+    }
     Ok((url, addrs))
 }
 
@@ -629,19 +756,29 @@ pub async fn resolve_and_check_url(raw: &str, allow_private: bool) -> Result<Url
 }
 
 /// Resolve DNS, verify every resolved IP passes SSRF checks, and build a pinned `reqwest::Client`
-/// bound to those exact IP addresses (eliminating DNS-rebinding TOCTOU) with redirects disabled.
+/// bound to those exact IP addresses (eliminating DNS-rebinding TOCTOU) with redirects and proxies disabled.
 pub async fn resolve_and_pin_client(
     raw: &str,
     allow_private: bool,
     timeout: Duration,
 ) -> Result<(Url, reqwest::Client), FabricError> {
     let (url, addrs) = resolve_and_check_addrs(raw, allow_private).await?;
+    if url.scheme() == "http"
+        && addrs
+            .iter()
+            .any(|addr| !is_ip_private_or_loopback(addr.ip()))
+    {
+        return Err(FabricError::BlockedUrl(
+            "cleartext HTTP is only permitted for private or loopback IP addresses".into(),
+        ));
+    }
     let host = url
         .host_str()
         .unwrap_or_default()
         .trim_matches(['[', ']'])
         .to_string();
     let mut builder = reqwest::Client::builder()
+        .no_proxy()
         .timeout(timeout)
         .redirect(reqwest::redirect::Policy::none())
         .user_agent(format!("OctopAI/{OCTOPAI_VERSION}"));
@@ -677,9 +814,12 @@ pub fn check_ip_allowed(ip: IpAddr, allow_private: bool) -> Result<(), FabricErr
         IpAddr::V4(v4) => {
             let oct = v4.octets();
             // Always block cloud metadata (169.254/16 via is_link_local, 100.100.100.200),
-            // 0.0.0.0/8, multicast, broadcast, unspecified, documentation, benchmarking, reserved.
+            // 0.0.0.0/8, 192.0.0.0/24 (IETF protocol assignments), 192.88.99.0/24 (6to4 relay anycast),
+            // multicast, broadcast, unspecified, documentation, benchmarking, reserved.
             if oct[0] == 0
                 || oct == [100, 100, 100, 200]
+                || (oct[0] == 192 && oct[1] == 0 && oct[2] == 0)
+                || (oct[0] == 192 && oct[1] == 88 && oct[2] == 99)
                 || v4.is_link_local()
                 || v4.is_multicast()
                 || v4.is_broadcast()
@@ -705,6 +845,19 @@ pub fn check_ip_allowed(ip: IpAddr, allow_private: bool) -> Result<(), FabricErr
             }
         }
         IpAddr::V6(v6) => {
+            let segs = v6.segments();
+            // Block SIIT IPv4-translated prefix ::ffff:0:0:0/96 unconditionally.
+            if segs[0] == 0
+                && segs[1] == 0
+                && segs[2] == 0
+                && segs[3] == 0
+                && segs[4] == 0xffff
+                && segs[5] == 0
+            {
+                return Err(FabricError::BlockedUrl(
+                    "SIIT IPv4-translated IPv6 address is blocked".into(),
+                ));
+            }
             // Check IPv4-mapped (::ffff:a.b.c.d) and deprecated IPv4-compatible (::a.b.c.d) first.
             // Note: `::1` (loopback) and `::` (unspecified) are handled explicitly below.
             if !v6.is_loopback() && !v6.is_unspecified() {
@@ -712,11 +865,16 @@ pub fn check_ip_allowed(ip: IpAddr, allow_private: bool) -> Result<(), FabricErr
                     return check_ip_allowed(IpAddr::V4(v4), allow_private);
                 }
             }
-            let segs = v6.segments();
             // Always block AWS IPv6 IMDS (fd00:ec2::254) even when allow_private=true
             if segs == [0xfd00, 0x0ec2, 0, 0, 0, 0, 0, 0x0254] {
                 return Err(FabricError::BlockedUrl(
                     "cloud metadata IPv6 address is blocked".into(),
+                ));
+            }
+            // Local-use NAT64 prefix 64:ff9b:1::/48 (RFC 8215)
+            if segs[0] == 0x0064 && segs[1] == 0xff9b && segs[2] == 0x0001 {
+                return Err(FabricError::BlockedUrl(
+                    "local-use NAT64 IPv6 address is blocked".into(),
                 ));
             }
             // NAT64 well-known prefix 64:ff9b::/96 embeds IPv4 in the final 32 bits
@@ -764,10 +922,20 @@ pub fn check_ip_allowed(ip: IpAddr, allow_private: bool) -> Result<(), FabricErr
                 check_ip_allowed(IpAddr::V4(server_v4), allow_private)?;
                 return check_ip_allowed(IpAddr::V4(client_v4), allow_private);
             }
-            if v6.is_multicast() || v6.is_unspecified() || (segs[0] == 0x2001 && segs[1] == 0x0db8)
+            // Block multicast, unspecified, documentation (2001:db8::/32), discard (100::/64),
+            // benchmarking (2001:2::/48), ORCHID (2001:10::/28 & 2001:20::/28), and deprecated site-local (fec0::/10).
+            if v6.is_multicast()
+                || v6.is_unspecified()
+                || (segs[0] == 0x2001 && segs[1] == 0x0db8)
+                || (segs[0] == 0x0100 && segs[1] == 0 && segs[2] == 0 && segs[3] == 0)
+                || (segs[0] == 0x2001 && segs[1] == 0x0002 && segs[2] == 0)
+                || (segs[0] == 0x2001 && (segs[1] & 0xfff0) == 0x0010)
+                || (segs[0] == 0x2001 && (segs[1] & 0xfff0) == 0x0020)
+                || (segs[0] & 0xffc0) == 0xfec0
             {
                 return Err(FabricError::BlockedUrl(
-                    "multicast, documentation, or unspecified IPv6 is blocked".into(),
+                    "multicast, documentation, discard, benchmarking, ORCHID, site-local, or unspecified IPv6 is blocked"
+                        .into(),
                 ));
             }
             if (segs[0] & 0xffc0) == 0xfe80 {
@@ -814,8 +982,64 @@ pub struct LlmResponse {
     pub reported_model: Option<String>,
 }
 
+const MAX_REPORTED_TOKENS: i64 = 1_000_000_000;
+const MAX_LLM_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
+
 fn usage_field(v: &Value) -> Option<i64> {
-    v.as_i64().filter(|n| *n >= 0)
+    v.as_i64()
+        .filter(|n| *n >= 0)
+        .map(|n| n.min(MAX_REPORTED_TOKENS))
+}
+
+fn provider_endpoint(kind: &str, base_str: &str, safe_model: Option<&str>) -> String {
+    match kind {
+        "openai_compat" => format!("{base_str}/chat/completions"),
+        "anthropic" => {
+            let trimmed = base_str.strip_suffix("/v1").unwrap_or(base_str);
+            format!("{trimmed}/v1/messages")
+        }
+        "gemini" => {
+            let trimmed = base_str.strip_suffix("/v1beta").unwrap_or(base_str);
+            let model = safe_model.unwrap_or_default();
+            format!("{trimmed}/v1beta/models/{model}:generateContent")
+        }
+        _ => base_str.to_string(),
+    }
+}
+
+fn extract_provider_text(kind: &str, body: &Value) -> Result<String, FabricError> {
+    match kind {
+        "openai_compat" => body["choices"][0]["message"]["content"]
+            .as_str()
+            .map(str::to_string)
+            .ok_or_else(|| FabricError::Upstream("missing message content".into())),
+        "anthropic" => body["content"]
+            .as_array()
+            .and_then(|blocks| {
+                blocks.iter().find_map(|b| {
+                    let ty = b.get("type").and_then(Value::as_str);
+                    if matches!(ty, Some("thinking" | "redacted_thinking")) {
+                        return None;
+                    }
+                    if ty.is_some() && ty != Some("text") {
+                        return None;
+                    }
+                    b.get("text").and_then(Value::as_str).map(str::to_string)
+                })
+            })
+            .ok_or_else(|| FabricError::Upstream("missing content text".into())),
+        _ => body["candidates"][0]["content"]["parts"]
+            .as_array()
+            .and_then(|parts| {
+                parts.iter().find_map(|p| {
+                    if p.get("thought").and_then(Value::as_bool) == Some(true) {
+                        return None;
+                    }
+                    p.get("text").and_then(Value::as_str).map(str::to_string)
+                })
+            })
+            .ok_or_else(|| FabricError::Upstream("missing candidate text".into())),
+    }
 }
 
 /// Extract token usage from a provider response body. Missing fields stay `None`.
@@ -846,7 +1070,7 @@ pub async fn call_llm(req: &LlmRequest<'_>) -> Result<LlmResponse, FabricError> 
     let base_str = base.as_str().trim_end_matches('/');
     let (builder, kind) = match req.kind {
         "openai_compat" => {
-            let endpoint = format!("{base_str}/chat/completions");
+            let endpoint = provider_endpoint("openai_compat", base_str, None);
             let mut b = client.post(&endpoint).json(&json!({
                 "model": req.model,
                 "messages": [
@@ -861,7 +1085,7 @@ pub async fn call_llm(req: &LlmRequest<'_>) -> Result<LlmResponse, FabricError> 
             (b, "openai_compat")
         }
         "anthropic" => {
-            let endpoint = format!("{base_str}/v1/messages");
+            let endpoint = provider_endpoint("anthropic", base_str, None);
             let key = req.api_key.filter(|s| !s.is_empty()).ok_or_else(|| {
                 FabricError::Upstream("Anthropic provider requires an API key".into())
             })?;
@@ -883,7 +1107,7 @@ pub async fn call_llm(req: &LlmRequest<'_>) -> Result<LlmResponse, FabricError> 
             })?;
             let safe_model = validate_model_id(req.model)?;
             // Send API key in header (never in URL query parameters).
-            let endpoint = format!("{base_str}/v1beta/models/{safe_model}:generateContent");
+            let endpoint = provider_endpoint("gemini", base_str, Some(safe_model));
             let b = client
                 .post(&endpoint)
                 .header("x-goog-api-key", key)
@@ -911,24 +1135,12 @@ pub async fn call_llm(req: &LlmRequest<'_>) -> Result<LlmResponse, FabricError> 
             resp.status().as_u16()
         )));
     }
-    let body: Value = resp
-        .json()
+    let raw = read_response_bounded(resp, MAX_LLM_RESPONSE_BYTES)
         .await
+        .map_err(FabricError::Upstream)?;
+    let body: Value = serde_json::from_slice(&raw)
         .map_err(|e| FabricError::Upstream(format!("invalid JSON: {e}")))?;
-    let text = match kind {
-        "openai_compat" => body["choices"][0]["message"]["content"]
-            .as_str()
-            .map(str::to_string)
-            .ok_or_else(|| FabricError::Upstream("missing message content".into()))?,
-        "anthropic" => body["content"][0]["text"]
-            .as_str()
-            .map(str::to_string)
-            .ok_or_else(|| FabricError::Upstream("missing content text".into()))?,
-        _ => body["candidates"][0]["content"]["parts"][0]["text"]
-            .as_str()
-            .map(str::to_string)
-            .ok_or_else(|| FabricError::Upstream("missing candidate text".into()))?,
-    };
+    let text = extract_provider_text(kind, &body)?;
     let reported_model = body["model"]
         .as_str()
         .or_else(|| body["modelVersion"].as_str())
@@ -1008,7 +1220,7 @@ pub fn is_local_upstream(base_url: &str) -> bool {
     }
 }
 
-/// Validate a Zenoh-style concrete key expression (no leading/trailing `/`, no empty chunks).
+/// Validate a Zenoh-style concrete key expression (no leading/trailing `/`, no empty or dot segments).
 pub fn validate_key_expr(expr: &str, allow_wildcards: bool) -> Result<(), FabricError> {
     if expr.is_empty() || expr.len() > 256 || expr.starts_with('/') || expr.ends_with('/') {
         return Err(FabricError::InvalidKeyExpr(
@@ -1018,6 +1230,11 @@ pub fn validate_key_expr(expr: &str, allow_wildcards: bool) -> Result<(), Fabric
     for seg in expr.split('/') {
         if seg.is_empty() {
             return Err(FabricError::InvalidKeyExpr("empty segment '//'".into()));
+        }
+        if seg == "." || seg == ".." {
+            return Err(FabricError::InvalidKeyExpr(
+                "path traversal segments '.' and '..' are not allowed".into(),
+            ));
         }
         if !allow_wildcards && (seg.contains('*') || seg.contains('?')) {
             return Err(FabricError::InvalidKeyExpr(
@@ -1039,30 +1256,33 @@ pub fn validate_key_expr(expr: &str, allow_wildcards: bool) -> Result<(), Fabric
 }
 
 /// Match a Zenoh-style pattern (`*` = one segment, `**` = zero or more segments) against a topic.
-/// Uses `O(P * T)` dynamic programming (no catastrophic backtracking).
+/// Uses 2-row `O(T)` space dynamic programming (no catastrophic backtracking).
+/// Returns `false` if either `pattern` or `topic` is empty.
 pub fn key_expr_matches(pattern: &str, topic: &str) -> bool {
+    if pattern.is_empty() || topic.is_empty() {
+        return false;
+    }
     let p: Vec<&str> = pattern.split('/').collect();
     let t: Vec<&str> = topic.split('/').collect();
-    let (m, n) = (p.len(), t.len());
-    let mut dp = vec![vec![false; n + 1]; m + 1];
-    dp[0][0] = true;
-    for i in 1..=m {
-        if p[i - 1] == "**" {
-            dp[i][0] = dp[i - 1][0];
+    let n = t.len();
+    let mut prev = vec![false; n + 1];
+    let mut curr = vec![false; n + 1];
+    prev[0] = true;
+    for &pat in &p {
+        curr.fill(false);
+        if pat == "**" {
+            curr[0] = prev[0];
+            for j in 1..=n {
+                curr[j] = prev[j] || curr[j - 1];
+            }
+        } else {
+            for j in 1..=n {
+                curr[j] = (pat == "*" || pat == t[j - 1]) && prev[j - 1];
+            }
         }
+        std::mem::swap(&mut prev, &mut curr);
     }
-    for i in 1..=m {
-        for j in 1..=n {
-            dp[i][j] = if p[i - 1] == "**" {
-                dp[i - 1][j] || dp[i][j - 1]
-            } else if p[i - 1] == "*" || p[i - 1] == t[j - 1] {
-                dp[i - 1][j - 1]
-            } else {
-                false
-            };
-        }
-    }
-    dp[m][n]
+    prev[n]
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1076,7 +1296,12 @@ pub struct LatencyStats {
 }
 
 pub fn compute_latency_stats(samples_ms: &[f64], budget_ms: u64) -> LatencyStats {
-    if samples_ms.is_empty() {
+    let valid: Vec<f64> = samples_ms
+        .iter()
+        .copied()
+        .filter(|v| v.is_finite() && *v >= 0.0)
+        .collect();
+    if valid.is_empty() {
         return LatencyStats {
             p50: None,
             p95: None,
@@ -1086,8 +1311,8 @@ pub fn compute_latency_stats(samples_ms: &[f64], budget_ms: u64) -> LatencyStats
             samples: 0,
         };
     }
-    let last = samples_ms.last().copied().map(round2);
-    let mut sorted = samples_ms.to_vec();
+    let last = valid.last().copied().map(round2);
+    let mut sorted = valid;
     sorted.sort_by(|a, b| a.total_cmp(b));
     let pct = |p: f64| -> f64 {
         let idx = ((sorted.len() - 1) as f64 * p).round() as usize;
@@ -1206,7 +1431,7 @@ pub fn build_agent_card(
             "pqFingerprint": pq_fingerprint
         },
         "capabilities": {
-            "streaming": true,
+            "streaming": false,
             "pushNotifications": false,
             "stateTransitionHistory": true
         },
@@ -1560,5 +1785,208 @@ mod usage_and_locality_tests {
         ] {
             assert!(!is_local_upstream(u), "{u} should be treated as cloud");
         }
+    }
+
+    #[test]
+    fn hardening_regressions_v1_1_0() {
+        assert_eq!(OCTOPAI_VERSION, "1.1.0");
+
+        // [H-1] Query & fragment rejection, cleartext HTTP public IP rejection, and base path stripping.
+        assert!(validate_upstream_url("https://api.openai.com/v1?key=abc", false).is_err());
+        assert!(validate_upstream_url("https://api.openai.com/v1#frag", false).is_err());
+        assert!(validate_upstream_url("http://8.8.8.8/v1", true).is_err());
+        assert!(validate_upstream_url("http://127.0.0.1:11434/v1", true).is_ok());
+        assert!(is_ip_private_or_loopback("127.0.0.1".parse().unwrap()));
+        assert!(is_ip_private_or_loopback("10.0.0.5".parse().unwrap()));
+        assert!(is_ip_private_or_loopback("::1".parse().unwrap()));
+        assert!(is_ip_private_or_loopback("fd12::1".parse().unwrap()));
+        assert!(!is_ip_private_or_loopback("8.8.8.8".parse().unwrap()));
+        assert!(!is_ip_private_or_loopback(
+            "100.100.100.200".parse().unwrap()
+        ));
+        assert!(!is_ip_private_or_loopback("fd00:ec2::254".parse().unwrap()));
+        assert_eq!(
+            provider_endpoint("anthropic", "https://api.anthropic.com/v1", None),
+            "https://api.anthropic.com/v1/messages"
+        );
+        assert_eq!(
+            provider_endpoint("anthropic", "https://api.anthropic.com", None),
+            "https://api.anthropic.com/v1/messages"
+        );
+        assert_eq!(
+            provider_endpoint(
+                "gemini",
+                "https://generativelanguage.googleapis.com/v1beta",
+                Some("gemini-2.5-flash")
+            ),
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
+        );
+
+        // [M-2] Additional blocked IPv4 and IPv6 special-purpose ranges.
+        for addr in [
+            "192.0.0.1",
+            "192.88.99.1",
+            "::ffff:0:127.0.0.1",
+            "64:ff9b:1::1",
+            "fec0::1",
+            "100::1",
+            "2001:2::1",
+            "2001:10::1",
+            "2001:20::1",
+        ] {
+            let ip: IpAddr = addr.parse().unwrap();
+            assert!(
+                check_ip_allowed(ip, true).is_err(),
+                "expected {addr} to be blocked"
+            );
+        }
+
+        // [H-6] Non-finite trust/latency sanitization & negative/NaN latency filtering.
+        let mut arms: Vec<ArmSummary> = CANONICAL_ARMS
+            .iter()
+            .take(2)
+            .map(|s| ArmSummary {
+                id: s.id.into(),
+                name: s.name.into(),
+                emoji: s.emoji.into(),
+                role: s.role.into(),
+                specialty: s.specialty.into(),
+                accent: s.accent.into(),
+                tier: s.tier.into(),
+                did: format!("did:key:z{}", s.id),
+                public_key_hex: "00".repeat(32),
+                capabilities: s.capabilities.iter().map(|c| (*c).into()).collect(),
+                status: "healthy".into(),
+                trust_score: 0.9,
+                base_cost_ukex: s.base_cost_ukex,
+                stake_ukex: 10_000_000,
+                wallet_id: format!("acct:{}", s.id),
+                balance_ukex: 25_000_000,
+                tasks_completed: 0,
+                tasks_failed: 0,
+                avg_latency_ms: Some(25.0),
+                last_active_at: None,
+                circuit_state: "closed".into(),
+                fault_mode: FaultMode::None,
+                endpoint_url: None,
+            })
+            .collect();
+        arms[0].trust_score = f64::NAN;
+        arms[0].avg_latency_ms = Some(f64::INFINITY);
+        let scored = score_arms(&arms, "reason", RoutingStrategy::Balanced, None);
+        assert!(scored.iter().all(|c| c.total_score.is_finite()));
+        assert_eq!(
+            scored
+                .iter()
+                .find(|c| c.arm_id == arms[0].id)
+                .unwrap()
+                .trust_component,
+            0.0
+        );
+
+        let stats = compute_latency_stats(&[f64::NAN, -5.0, 12.5, f64::INFINITY, 25.0], 300);
+        assert_eq!(stats.samples, 2);
+        assert_eq!(stats.p50, Some(25.0)); // (2-1)*0.50 rounds to index 1
+        assert_eq!(stats.last, Some(25.0));
+        let stats3 = compute_latency_stats(&[f64::NAN, 10.0, -1.0, 12.5, 25.0], 300);
+        assert_eq!(stats3.samples, 3);
+        assert_eq!(stats3.p50, Some(12.5));
+
+        // [L-2] Penalties for degraded, busy, half_open, and fault_mode != None.
+        let base_arm = arms[1].clone();
+        let healthy_score = score_arms(
+            std::slice::from_ref(&base_arm),
+            "memory",
+            RoutingStrategy::Balanced,
+            None,
+        )[0]
+        .total_score;
+        let mut busy_arm = base_arm.clone();
+        busy_arm.status = "busy".into();
+        let busy_score =
+            score_arms(&[busy_arm], "memory", RoutingStrategy::Balanced, None)[0].total_score;
+        let mut degraded_arm = base_arm.clone();
+        degraded_arm.status = "degraded".into();
+        let degraded_score =
+            score_arms(&[degraded_arm], "memory", RoutingStrategy::Balanced, None)[0].total_score;
+        let mut half_open_arm = base_arm.clone();
+        half_open_arm.circuit_state = "half_open".into();
+        let half_open_score =
+            score_arms(&[half_open_arm], "memory", RoutingStrategy::Balanced, None)[0].total_score;
+        let mut faulty_arm = base_arm;
+        faulty_arm.fault_mode = FaultMode::Silent;
+        let faulty_score =
+            score_arms(&[faulty_arm], "memory", RoutingStrategy::Balanced, None)[0].total_score;
+        assert!(busy_score < healthy_score);
+        assert!(degraded_score < busy_score);
+        assert!(half_open_score < healthy_score);
+        assert!(faulty_score < healthy_score);
+
+        // [M-7] Empty pattern/topic returns false and dot segments are rejected.
+        assert!(!key_expr_matches("", ""));
+        assert!(!key_expr_matches("**", ""));
+        assert!(!key_expr_matches("", "octopai/a"));
+        assert!(validate_key_expr("octopai/./events", true).is_err());
+        assert!(validate_key_expr("octopai/../events", true).is_err());
+
+        // [M-8] Whole-word capability matching avoids substring false positives.
+        assert_eq!(
+            infer_capability(
+                "Draft a paragraph about capital allocation for a computer on a stool"
+            ),
+            "reason"
+        );
+        assert_eq!(
+            infer_capability("Call the external API via MCP tool"),
+            "mcp"
+        );
+        assert_eq!(infer_capability("Inspect the agent card"), "mcp");
+
+        // [M-9] Agent card reports streaming=false.
+        let card = build_agent_card(
+            "node-1",
+            "did:key:z1",
+            "local",
+            "http://127.0.0.1:8080",
+            "pq",
+        );
+        assert_eq!(card["capabilities"]["streaming"], json!(false));
+
+        // [M-1 Backend] Token usage capped at 1_000_000_000.
+        let huge = json!({"usage": {"prompt_tokens": 9_999_999_999_i64, "completion_tokens": 42}});
+        assert_eq!(
+            parse_provider_usage("openai_compat", &huge),
+            TokenUsage {
+                input_tokens: Some(1_000_000_000),
+                output_tokens: Some(42),
+            }
+        );
+
+        // [L-4] Anthropic and Gemini thinking/thought blocks are skipped for text extraction.
+        let anth_body = json!({
+            "content": [
+                {"type": "thinking", "thinking": "internal chain"},
+                {"type": "redacted_thinking", "data": "opaque"},
+                {"type": "text", "text": "Final Anthropic answer"}
+            ]
+        });
+        assert_eq!(
+            extract_provider_text("anthropic", &anth_body).unwrap(),
+            "Final Anthropic answer"
+        );
+        let gem_body = json!({
+            "candidates": [{
+                "content": {
+                    "parts": [
+                        {"thought": true, "text": "internal thought"},
+                        {"text": "Final Gemini answer"}
+                    ]
+                }
+            }]
+        });
+        assert_eq!(
+            extract_provider_text("gemini", &gem_body).unwrap(),
+            "Final Gemini answer"
+        );
     }
 }

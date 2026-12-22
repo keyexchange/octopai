@@ -1,4 +1,4 @@
-// OctopAI v1.0.1 — Pure formatting, polarity, geometry & validation utilities
+// OctopAI v1.1.0 — Pure formatting, polarity, geometry & validation utilities
 // Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
 
 import type {
@@ -55,7 +55,11 @@ export function ringPoint(index: number, ringSize: number): { dx: number; dy: nu
   if (ringSize <= 8) {
     return OCTO_UNIT_RING[index % OCTO_UNIT_RING.length];
   }
-  return TWELVE_UNIT_RING[index % TWELVE_UNIT_RING.length];
+  if (ringSize <= 12) {
+    return TWELVE_UNIT_RING[index % TWELVE_UNIT_RING.length];
+  }
+  const theta = (2 * Math.PI * index) / Math.max(ringSize, 1);
+  return { dx: Math.sin(theta), dy: -Math.cos(theta) };
 }
 
 const CANONICAL_ARM_IDS = new Set([
@@ -166,8 +170,9 @@ export function formatUs(us: number | null | undefined): string {
 
 export function formatBytes(bytes: number | null | undefined): string {
   if (bytes === null || bytes === undefined || !Number.isFinite(bytes)) return '—';
-  if (bytes < 1024) return `${Math.round(bytes)} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
+  const abs = Math.abs(bytes);
+  if (abs < 1024) return `${Math.round(bytes)} B`;
+  if (abs < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
   return `${(bytes / (1024 * 1024)).toFixed(2)} MiB`;
 }
 
@@ -290,8 +295,8 @@ export function hasRole(current: UserRole | undefined | null, minimum: UserRole)
   return (ROLE_RANK[current] ?? 0) >= ROLE_RANK[minimum];
 }
 
-export function assignableApiKeyRoles(current: UserRole): Array<'viewer' | 'agent' | 'operator'> {
-  const all: Array<'viewer' | 'agent' | 'operator'> = ['viewer', 'agent', 'operator'];
+export function assignableApiKeyRoles(current: UserRole): UserRole[] {
+  const all: UserRole[] = ['viewer', 'agent', 'operator', 'admin'];
   return all.filter((role) => hasRole(current, role));
 }
 
@@ -418,7 +423,9 @@ export function bytesToBase64(bytes: Uint8Array): string {
 export function decodeBase64Json(b64: string): unknown | null {
   try {
     const normalized = b64.replace(/-/g, '+').replace(/_/g, '/');
-    const text = atob(normalized);
+    const binary = atob(normalized);
+    const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
+    const text = new TextDecoder('utf-8').decode(bytes);
     return JSON.parse(text) as unknown;
   } catch {
     return null;

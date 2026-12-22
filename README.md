@@ -6,7 +6,7 @@
   </picture>
 </p>
 
-<h1 align="center">🐙 OctopAI</h1>
+<h1 align="center">OctopAI</h1>
 
 <p align="center">
   <strong>A Byzantine Fault Tolerant cognitive routing fabric for multi-agent AI, with native KeyExchange.org accounting.</strong>
@@ -14,7 +14,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-0EA5E9?style=flat-square" alt="Apache-2.0 License"></a>
-  <a href="VERSION"><img src="https://img.shields.io/badge/Version-v1.0.1-F06449?style=flat-square" alt="Version 1.0.1"></a>
+  <a href="VERSION"><img src="https://img.shields.io/badge/Version-v1.1.0-F06449?style=flat-square" alt="Version 1.1.0"></a>
   <a href="docs/DEVELOPER_GUIDE.md"><img src="https://img.shields.io/badge/Rust-forbid(unsafe__code)-D97706?style=flat-square" alt="Rust forbid unsafe code"></a>
   <a href="docs/PROTOCOLS.md#1-mcp-2026-07-28"><img src="https://img.shields.io/badge/MCP-2026--07--28-10B981?style=flat-square" alt="MCP 2026-07-28"></a>
   <a href="docs/PROTOCOLS.md#2-a2a-10"><img src="https://img.shields.io/badge/A2A-1.0-06B6D4?style=flat-square" alt="A2A 1.0"></a>
@@ -39,7 +39,7 @@
 An octopus keeps most of its neurons in its eight arms so each arm can sense, decide, and act locally while staying coordinated with the whole body. **OctopAI** applies that design to multi-agent software. Written in safe Rust with a single-binary server (`octopai-node`), a CLI (`octopai-cli`), and a React 19 Studio UI, it routes tasks across eight specialized arm actors (all running inside one `octopai-node` process) and optional remote peers, protects the integrity of each task record with signed Byzantine Fault Tolerant (BFT) consensus, optionally has other arms review answers for quality, shrinks payloads with TOON and Graphlink v2, pages memory across three tiers, runs untrusted compute in a fuel-metered WebAssembly sandbox, and settles every transaction on an exact integer double-entry ledger.
 
 > **TL;DR**
-> - **What it is:** A standalone, self-hosted Rust runtime and web Studio for routing, verifying, and settling multi-agent AI work (`v1.0.1`, Apache-2.0).
+> - **What it is:** A standalone, self-hosted Rust runtime and web Studio for routing, verifying, and settling multi-agent AI work (`v1.1.0`, Apache-2.0).
 > - **Runs on its own:** Zero required external brokers, blockchains, or cloud API keys. Boot one binary with SQLite WAL, connect optional local or cloud LLMs, probe peer nodes, or register Qdrant/Zenoh REST endpoints (live sync and forwarding planned).
 > - **Local-first execution:** Without an external LLM configured, tasks run on deterministic local arm kernels tagged `local-kernel:<arm>`. OctopAI never fabricates model responses, ships LLM weights, or invents idle metrics.
 > - **Trust and settlement:** Hybrid Ed25519 + FIPS 204 ML-DSA-65 signatures, BFT consensus (`n = 8, f = 2, quorum = 6`) with equivocation slashing, AP2 spending mandates, and HTTP `402` (`x402`) settlement in micro-KEX.
@@ -49,28 +49,28 @@ An octopus keeps most of its neurons in its eight arms so each arm can sense, de
 
 ---
 
-## 🐙 Meet Otti and the 8 Arms
+## Meet Otti and the 8 Arms
 
 **Otti** is the face of an OctopAI node. On first boot, every node creates eight autonomous arm actors. Each arm gets its own Ed25519 keypair, `did:key:z...` identity, persistent KeyExchange wallet funded with `25.00 KEX` (`25_000_000` micro-KEX), and `10.00 KEX` (`10_000_000` micro-KEX) in bonded BFT stake.
 
 | Arm | ID | Role | Specialty | Tier | Capabilities | Base Cost |
 |---|---|---|---|---|---|---|
-| 🧠 **Coral** | `arm-coral` | `reason` | Reasoning & Planning | `core` | `reason`, `plan`, `summarize`, `analyze` | `1,200` ukex |
-| 🌿 **Nori** | `arm-nori` | `memory` | Memory & Recall | `edge` | `memory`, `recall`, `rag`, `index` | `600` ukex |
-| 🧭 **Vega** | `arm-vega` | `route` | Signal & Topology | `edge` | `route`, `probe`, `classify`, `telemetry` | `400` ukex |
-| 🛡️ **Kuro** | `arm-kuro` | `guard` | Consensus & Trust | `enclave` | `verify`, `bft`, `audit`, `policy` | `900` ukex |
-| ⚖️ **Saffron** | `arm-saffron` | `ledger` | Clearing & Pricing | `core` | `settle`, `price`, `ledger`, `mandate` | `500` ukex |
-| 🫧 **Pearl** | `arm-pearl` | `codec` | Graphlink & TOON | `edge` | `compress`, `toon`, `graphlink`, `delta` | `350` ukex |
-| 🌊 **Tide** | `arm-tide` | `tools` | MCP & A2A Bridge | `cloud` | `mcp`, `a2a`, `tools`, `federate` | `700` ukex |
-| 🔥 **Ember** | `arm-ember` | `sandbox` | Wasm Edge Compute | `enclave` | `wasm`, `compute`, `sandbox`, `transform` | `800` ukex |
+| **Coral** | `arm-coral` | `reason` | Reasoning & Planning | `core` | `reason`, `plan`, `summarize`, `analyze` | `1,200` ukex |
+| **Nori** | `arm-nori` | `memory` | Memory & Recall | `edge` | `memory`, `recall`, `rag`, `index` | `600` ukex |
+| **Vega** | `arm-vega` | `route` | Signal & Topology | `edge` | `route`, `probe`, `classify`, `telemetry` | `400` ukex |
+| **Kuro** | `arm-kuro` | `guard` | Consensus & Trust | `enclave` | `verify`, `bft`, `audit`, `policy` | `900` ukex |
+| **Saffron** | `arm-saffron` | `ledger` | Clearing & Pricing | `core` | `settle`, `price`, `ledger`, `mandate` | `500` ukex |
+| **Pearl** | `arm-pearl` | `codec` | Graphlink & TOON | `edge` | `compress`, `toon`, `graphlink`, `delta` | `350` ukex |
+| **Tide** | `arm-tide` | `tools` | MCP & A2A Bridge | `cloud` | `mcp`, `a2a`, `tools`, `federate` | `700` ukex |
+| **Ember** | `arm-ember` | `sandbox` | Wasm Edge Compute | `enclave` | `wasm`, `compute`, `sandbox`, `transform` | `800` ukex |
 
 Administrators can also register additional custom arms through `POST /api/v1/arms`.
 
 ---
 
-## 🏗️ 5-Tier Cognitive Fabric Architecture
+## 5-Tier Cognitive Fabric Architecture
 
-OctopAI turns the March 2026 [Blueprint for a Cognitive Fabric (v1)](docs/Blueprint%20for%20a%20Cognitive%20Fabric%20(v1).pdf) into five layers. Instead of wiring `N` agents directly to `M` tools (`O(N×M)` custom adapters), every agent and tool connects once to the shared fabric (`O(N+M)`).
+OctopAI turns the March 2026 [Blueprint for a Cognitive Fabric (v1)](docs/Blueprint%20for%20a%20Cognitive%20Fabric%20%28v1%29.pdf) into five layers. Instead of wiring `N` agents directly to `M` tools (`O(N×M)` custom adapters), every agent and tool connects once to the shared fabric (`O(N+M)`).
 
 ```mermaid
 flowchart TB
@@ -112,18 +112,19 @@ The conversational voice loop follows the Blueprint's **300 ms design budget**: 
 
 ---
 
-## ⚡ 60-Second Quick Start
+## 60-Second Quick Start
 
 ### Option A: Build and Run with Cargo
 
-Requires a current Rust toolchain and Node.js 20+ (to build the Studio UI bundle):
+Requires [Git](https://git-scm.com/downloads) (or [Jujutsu (`jj`)](https://jj-vcs.github.io/jj/latest/install-and-setup/)), a [Rust](https://rustup.rs/) `1.82+` toolchain, and [Node.js](https://nodejs.org/en/download) `20.19+` or `22.12+` with [npm](https://docs.npmjs.com/downloading-and-installing-node-js-and-npm) (to build the Studio UI bundle):
 
 ```bash
 git clone https://github.com/keyexchange/octopai.git
 cd octopai
 
-# Build the React Studio frontend
-npm --prefix web ci && npm --prefix web run build
+# Build the React Studio frontend (web/package.json pins exact versions;
+# npm ci can be used if you generate a public package-lock.json)
+npm --prefix web install --no-audit --no-fund && npm --prefix web run build
 
 # Build the node server and CLI (pure safe Rust, no unsafe in workspace crates)
 cargo build --release --workspace
@@ -134,25 +135,31 @@ cargo build --release --workspace
 
 Open `http://127.0.0.1:8080` to complete first-run admin setup, and `http://127.0.0.1:8080/docs/` for the interactive documentation portal.
 
-### Option B: Container or Multi-Node Compose
+### Option B: Container or Multi-Node Compose (Podman Primary, Docker Backup)
 
-Works with either Docker or Podman:
+Uses [Podman](https://podman.io/docs/installation) and [Podman Compose](https://github.com/containers/podman-compose) as the primary container runtime (with [Docker](https://docs.docker.com/get-started/get-docker/) and [Docker Compose](https://docs.docker.com/compose/install/) as a documented backup):
 
 ```bash
-# Single-node image build and run
-docker build -f Containerfile -t octopai:1.0.1 .
-docker run --rm -p 127.0.0.1:8080:8080 \
-  -e OCTOPAI_MASTER_KEY="$(openssl rand -hex 32)" \
-  -v octopai-data:/var/lib/octopai \
-  octopai:1.0.1
+# Single-node image build (--format docker keeps HEALTHCHECK metadata in Podman)
+podman build --format docker -f Containerfile -t octopai:1.1.0 .
 
-# Or bring up the multi-node mesh with Compose
-docker compose -f compose.yaml up -d
+# Local HTTP quickstart on loopback (Containerfile defaults to OCTOPAI_ENV=production,
+# which enforces Secure cookies; set development + public URL for plain local HTTP)
+podman run --rm -p 127.0.0.1:8080:8080 \
+  -e OCTOPAI_ENV=development \
+  -e OCTOPAI_PUBLIC_URL=http://127.0.0.1:8080 \
+  -v octopai-data:/var/lib/octopai \
+  octopai:1.1.0
+
+# Or bring up the multi-node mesh with Podman Compose
+podman compose -f compose.yaml up -d
 ```
 
-*(Replace `docker` with `podman` if you prefer rootless Podman.)*
+*(Backup / fallback: with Docker, run `docker build -f Containerfile -t octopai:1.1.0 .`, `docker run ...`, and `docker compose -f compose.yaml up -d`. For production container runs with TLS 1.3 / 1.2 and `OCTOPAI_MASTER_KEY`, see the [Installation Guide](docs/INSTALLATION.md).)*
 
 ### Option C: Inspect with `octopai-cli` and `curl`
+
+Using [curl](https://curl.se/download.html):
 
 ```bash
 # Check live health, readiness, and public node status
@@ -167,13 +174,13 @@ curl -sf http://127.0.0.1:8080/.well-known/agent-card.json
 ./target/release/octopai-cli --help
 ```
 
-For TLS 1.3 (`OCTOPAI_TLS_CERT` / `OCTOPAI_TLS_KEY`), systemd units, Kubernetes manifests, and optional model servers, see the [Installation Guide](docs/INSTALLATION.md).
+For TLS 1.3 / 1.2 (`OCTOPAI_TLS_CERT` / `OCTOPAI_TLS_KEY`), [systemd](https://systemd.io/) units, [Kubernetes](https://kubernetes.io/docs/tasks/tools/) manifests, and optional model servers, see the [Installation Guide](docs/INSTALLATION.md).
 
 ---
 
-## ✅ Built-In vs. Optional Adapters
+## Built-In vs. Optional Adapters
 
-OctopAI separates what ships inside `octopai-node` `v1.0.1` from what runs as an external service or planned roadmap item. It does **not** embed a Firecracker hypervisor, a full Substrate blockchain node, a Zenoh/Kafka broker daemon, or LLM weights.
+OctopAI separates what ships inside `octopai-node` `v1.1.0` from what runs as an external service or planned roadmap item. It does **not** embed a [Firecracker](https://firecracker-microvm.github.io/) hypervisor, a full [Substrate](https://docs.polkadot.com/develop/parachains/install-polkadot-sdk/) blockchain node, a [Zenoh](https://zenoh.io/docs/getting-started/installation/)/Kafka broker daemon, or LLM weights.
 
 | Capability | Category | Status | Notes |
 |---|---|---|---|
@@ -181,21 +188,21 @@ OctopAI separates what ships inside `octopai-node` `v1.0.1` from what runs as an
 | BFT consensus, equivocation proofs, stake slashing | Built-in (`octopai-bft`) | `IMPLEMENTED` | Tendermint/Simplex-inspired, Ed25519 votes + ML-DSA-65 block checkpoints |
 | TOON 1.0 & Graphlink v2 codecs (`f32`, `i8`, `bit1`) | Built-in (`octopai-codec`) | `IMPLEMENTED` | Lossless TOON + delta/pruning/quantization + `lz4_flex` + BLAKE3 |
 | 3-tier OS-paged memory (Working / Semantic / Archival) | Built-in (`octopai-memory`) | `IMPLEMENTED` | 256-d local encoder, 1-bit binary prefilter, lexical scoring, TOON+LZ4 archival |
-| Fuel-metered WebAssembly sandbox | Built-in (`octopai-sandbox`) | `IMPLEMENTED` | `wasmi` interpreter, 4 built-in modules, custom `.wasm` upload (max 256 KiB, zero host imports) |
+| Fuel-metered WebAssembly sandbox | Built-in (`octopai-sandbox`) | `IMPLEMENTED` | [`wasmi`](https://github.com/wasmi-labs/wasmi) interpreter, 4 built-in modules, custom `.wasm` upload (max 256 KiB, zero host imports) |
 | KeyExchange double-entry ledger, escrow, AP2, `x402` | Built-in (`octopai-ledger`) | `IMPLEMENTED` | `i128` micro-KEX arithmetic, BLAKE3 hash chain, 5% parent royalty split |
 | MCP `2026-07-28`, A2A `1.0`, SSE, 16 kHz PCM WS | Built-in (`octopai-node`) | `IMPLEMENTED` | Stateless JSON-RPC 2.0, `MCP-Thread-Id` echo, RMS/ZCR VAD & 300 ms budgeter |
-| Hybrid crypto, auth, RBAC, CSRF, TLS 1.3, SQLite WAL | Built-in (`octopai-crypto`, `octopai-node`) | `IMPLEMENTED` | Ed25519 + FIPS 204 ML-DSA-65, Argon2id, AES-256-GCM, `rustls` |
-| External LLM adapters (`openai_compat`, `anthropic`, `gemini`) | Optional external adapter | `IMPLEMENTED` | Connects to Ollama, `llama.cpp`, `BitNet.cpp`, `mistral.rs`, vLLM, or cloud APIs; bring your own server/key |
-| External Qdrant & Zenoh REST registration | Provider registry only | `IMPLEMENTED` | SSRF-guarded endpoint & sealed-key registration only; live Qdrant vector sync and Zenoh REST forwarding are `PLANNED` |
+| Hybrid crypto, auth, RBAC, CSRF, TLS 1.3 / 1.2, [SQLite](https://www.sqlite.org/download.html) WAL | Built-in (`octopai-crypto`, `octopai-node`) | `IMPLEMENTED` | Ed25519 + FIPS 204 ML-DSA-65, Argon2id, AES-256-GCM, `rustls` |
+| External LLM adapters (`openai_compat`, `anthropic`, `gemini`) | Optional external adapter | `IMPLEMENTED` | Connects to [Ollama](https://ollama.com/download), [`llama.cpp`](https://github.com/ggml-org/llama.cpp), [`BitNet.cpp`](https://github.com/microsoft/BitNet), [`mistral.rs`](https://github.com/EricLBuehler/mistral.rs), [vLLM](https://docs.vllm.ai/en/latest/getting_started/installation/), [LM Studio](https://lmstudio.ai/download), or cloud APIs; bring your own server/key |
+| External [Qdrant](https://qdrant.tech/documentation/guides/installation/) & Zenoh REST registration | Provider registry only | `IMPLEMENTED` | SSRF-guarded endpoint & sealed-key registration only; live Qdrant vector sync and Zenoh REST forwarding are `PLANNED` |
 | Substrate / Polkadot-SDK Merkle anchor export | Built-in export / external chain | `IMPLEMENTED` | Exports signed Merkle checkpoints via `GET /api/v1/ledger/anchor`; live parachain submission is `PLANNED` |
 | Native Firecracker microVM host & WASI 0.3 runner | External runtime / roadmap | `PLANNED` | Run `octopai-node` inside Firecracker on Linux hosts today; direct hypervisor orchestration is planned |
-| External Zenoh/NATS/Apache Iggy native broker transport | External broker / roadmap | `PLANNED` | Built-in mesh uses WAL-backed key expressions plus HTTPS peer registry and `/api/v1/status` probing (no task/event forwarding yet) |
+| External Zenoh/[NATS](https://docs.nats.io/running-a-nats-service/introduction/installation)/[Apache Iggy](https://iggy.rs/) native broker transport | External broker / roadmap | `PLANNED` | Built-in mesh uses WAL-backed key expressions plus HTTPS peer registry and `/api/v1/status` probing (no task/event forwarding yet) |
 | External STT/TTS engines (Kyutai, Pulse, Lightning, Kokoro) | Optional external service | `PLANNED` | Voice WebSocket measures PCM audio and accepts transcripts; plug in external STT/TTS servers |
-| OAuth2/OIDC SSO, WebAuthn MFA, live HIBP check | Identity roadmap | `PLANNED` | `v1.0.1` uses Argon2id passwords, server-side sessions, and scoped Bearer API keys |
+| OAuth2/OIDC SSO, WebAuthn MFA, live HIBP check | Identity roadmap | `PLANNED` | `v1.1.0` uses Argon2id passwords, server-side sessions, and scoped Bearer API keys |
 
 ---
 
-## ⚖️ KeyExchange.org Economics
+## KeyExchange.org Economics
 
 Every piece of AI-generated work carries measurable cost in the tokens, compute, and energy spent to produce it. OctopAI treats that effort as real economic value so specialized agents can exchange capabilities with one another. For example, an agent can earn credit by offering a lyric-generation tool and spend that credit to invoke another agent's music-generation tool. Rather than requiring rigid 1-for-1 swaps, every exchange settles on a shared double-entry ledger with escrow protection, spending limits, cryptographic provenance, and automatic 5% royalties for upstream contributors.
 
@@ -212,10 +219,10 @@ Read the full model in [docs/ECONOMICS.md](docs/ECONOMICS.md).
 
 ---
 
-## 🔒 Security Posture
+## Security Posture
 
 - **Memory safety:** Every workspace crate sets `#![forbid(unsafe_code)]` with zero `build.rs` scripts.
-- **Cryptography:** Ed25519 + FIPS 204 ML-DSA-65 hybrid signatures, BLAKE3 hash chains and Merkle trees, Argon2id password hashing (unique 16-byte CSPRNG salt), AES-256-GCM encryption at rest for external provider keys, and `rustls` TLS 1.3.
+- **Cryptography:** Ed25519 + FIPS 204 ML-DSA-65 hybrid signatures, BLAKE3 hash chains and Merkle trees, Argon2id password hashing (unique 16-byte CSPRNG salt), AES-256-GCM encryption at rest for external provider keys, and `rustls` TLS 1.3 / 1.2.
 - **Web hardening:** Server-side opaque sessions (`HttpOnly`, `SameSite=Lax`, `__Host-` + `Secure` over HTTPS), CSRF tokens on every cookie-authenticated write, strict method allow-list (`GET`, `HEAD`, `POST`, `OPTIONS`), strict CSP (`default-src 'self'; script-src 'self'`), parameterized SQL, and zero `innerHTML` in the UI or Docs SPA.
 - **Isolation & SSRF defense:** `wasmi` rejects any uploaded `.wasm` requesting host imports and enforces deterministic fuel and memory-page limits. Outbound URLs block link-local/metadata addresses and private ranges unless `OCTOPAI_ALLOW_PRIVATE_UPSTREAMS=true` is explicitly set.
 
@@ -223,32 +230,33 @@ See [SECURITY.md](SECURITY.md) for the threat model, reporting policy, and produ
 
 ---
 
-## 📚 Documentation & Interactive Portal
+## Documentation & Interactive Portal
 
 Open the **standalone interactive HTML SPA** at `/docs/` on a running node (for live `/api/v1/status` telemetry) or open [docs/site/index.html](docs/site/index.html) directly in a browser offline. It includes dark/light themes, live search, audience filters, animated SVG diagrams, formula-driven calculators, and a full drill-down API and crate explorer.
 
 | Guide | Audience | What You Will Find |
 |---|---|---|
 | [User Guide](docs/USER_GUIDE.md) | End users & operators | First-run setup, all 9 Studio views, fault drills, shortcuts, troubleshooting, FAQ |
-| [Installation Guide](docs/INSTALLATION.md) | Operators & SREs | Source build, containers, Compose, TLS 1.3, systemd, Kubernetes, env vars, adapters, backups |
+| [Installation Guide](docs/INSTALLATION.md) | Operators & SREs | Source build, Podman/Docker containers, Compose, TLS 1.3 / 1.2, systemd, Kubernetes, env vars, adapters, backups |
 | [Developer Guide](docs/DEVELOPER_GUIDE.md) | Contributors & builders | 8-crate map, `web/` architecture, `octopai-cli`, custom Wasm actors, adapters, tests, releases |
 | [Architecture](docs/ARCHITECTURE.md) | Architects & engineers | 5-tier design, Blueprint evolution, `O(N+M)` math, BFT state machine, memory, SQLite WAL, status matrix |
 | [API Reference](docs/API_REFERENCE.md) | Integrators | Every REST, SSE, WebSocket, MCP, and A2A endpoint, RBAC matrix, error codes, `curl` examples |
 | [Protocols](docs/PROTOCOLS.md) | Protocol engineers | MCP `2026-07-28`, A2A `1.0`, TOON grammar, Graphlink v2 framing, key expressions, PCM voice loop |
 | [Economics](docs/ECONOMICS.md) | Builders & investors | Micro-KEX ledger, escrow, AP2 mandates, `x402` flow, provenance DAG, royalties, slashing, anchoring |
 | [2026 Research](docs/RESEARCH_2026.md) | Architects & investors | December 2026 technology assessment comparing every layer against legacy choices |
-| [Blueprint (v1) PDF](docs/Blueprint%20for%20a%20Cognitive%20Fabric%20(v1).pdf) | Everyone | Original March 2026 15-slide architectural blueprint (preserved unchanged) |
+| [Blueprint (v1) PDF](docs/Blueprint%20for%20a%20Cognitive%20Fabric%20%28v1%29.pdf) | Everyone | Original March 2026 15-slide architectural blueprint (preserved unchanged) |
 | [Security Policy](SECURITY.md) | Security teams | Threat model, crypto primitives, hardening, known limits, vulnerability disclosure |
 | [Contributing](CONTRIBUTING.md) | Contributors | Setup, coding standards, PR checklist, SemVer, code of conduct |
 | [Changelog](CHANGELOG.md) | Everyone | Release history starting with `1.0.0` (2026-12-15) |
 
 ---
 
-## 🗺️ Roadmap
+## Roadmap
 
 | Milestone | Focus | Status |
 |---|---|---|
 | `v1.0.0` | Single-binary 8-arm fabric, BFT + slashing, TOON + Graphlink v2, 3-tier memory, `wasmi` sandbox, KeyExchange ledger (`x402` + AP2), MCP/A2A, Studio UI, Docs SPA | `IMPLEMENTED` |
+| `v1.1.0` | Hardened detached task pipeline, atomic mandate reservation & escrow recovery, fenced reference grounding, real USD cost tracking, append-only arm briefs, optional parallel multi-arm review, security & IV&V hardening, Podman-first docs | `IMPLEMENTED` |
 | `v1.1.x` | Native streaming STT/TTS adapters (Kyutai, Kokoro, Pulse, Lightning), WebRTC audio transport, OAuth2/OIDC SSO and WebAuthn MFA | `PLANNED` |
 | `v1.2.x` | Native Zenoh / NATS / Apache Iggy / Iroh transport plugins, cross-node distributed BFT validator sets over mTLS | `PLANNED` |
 | `v1.3.x` | WASI 0.3 component-model actors, optional Firecracker microVM runner on Linux KVM, live Substrate/Polkadot-SDK parachain anchor relayer | `PLANNED` |
@@ -258,7 +266,7 @@ Open the **standalone interactive HTML SPA** at `/docs/` on a running node (for 
 
 ```text
 octopai/
-├── VERSION                  # Canonical SemVer (1.0.1)
+├── VERSION                  # Canonical SemVer (1.1.0)
 ├── Cargo.toml               # 8-crate Rust workspace (#![forbid(unsafe_code)])
 ├── Containerfile            # Multi-stage container image
 ├── compose.yaml             # Multi-node mesh + optional adapter profiles
@@ -285,11 +293,11 @@ Historical early concept sketch from the initial repository: [img/design_v0.1.sv
 
 ---
 
-## 🤝 Contributing, License & Author
+## Contributing, License & Author
 
 Contributions from Rust developers, distributed-systems engineers, security reviewers, and technical writers are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md).
 
 - **License:** [Apache License 2.0](LICENSE)
 - **Author:** Prof Ash (ash@keyexchange.org)
 - **Initiative:** [KeyExchange.org](https://keyexchange.org)
-- **Version:** `1.0.1` (2026-12-17)
+- **Version:** `1.1.0` (2026-12-22)

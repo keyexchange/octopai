@@ -1,4 +1,4 @@
-// OctopAI v1.0.1 — Protocols View: MCP 2026-07-28, A2A 1.0, Mesh Pub/Sub & 300 ms Voice Loop
+// OctopAI v1.1.0 — Protocols View: MCP 2026-07-28, A2A 1.0, Mesh Pub/Sub & 300 ms Voice Loop
 // Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
@@ -90,12 +90,14 @@ export function ProtocolsView({ userRole, notify }: ProtocolsViewProps) {
 
   // Voice loop
   const [transcript, setTranscript] = useState('Check fabric health and current ledger balance.');
-  const [sttMsInput, setSttMsInput] = useState('92');
+  const [sttMsInput, setSttMsInput] = useState('');
   const [voiceRes, setVoiceRes] = useState<VoiceProbeResponse | null>(null);
   const [wsState, setWsState] = useState<'closed' | 'connecting' | 'open'>('closed');
   const [wsMessages, setWsMessages] = useState<VoiceProbeResponse[]>([]);
   const [listening, setListening] = useState(false);
   const wsRef = useRef<WebSocket | null>(null);
+  const speechRef = useRef<SpeechRecognitionLike | null>(null);
+  const meshSeqRef = useRef(0);
   const speechSupported = typeof window !== 'undefined' && getSpeechRecognitionCtor() !== null;
 
   const isAdmin = hasRole(userRole, 'admin');
@@ -121,10 +123,13 @@ export function ProtocolsView({ userRole, notify }: ProtocolsViewProps) {
   }, []);
 
   const loadMesh = useCallback(async (expr: string) => {
+    const seq = ++meshSeqRef.current;
     try {
       const res = await api.getMeshEvents(expr, 50);
+      if (seq !== meshSeqRef.current) return;
       setMesh(res);
     } catch (err) {
+      if (seq !== meshSeqRef.current) return;
       setErrMsg(errorMessage(err));
     }
   }, []);
@@ -133,12 +138,22 @@ export function ProtocolsView({ userRole, notify }: ProtocolsViewProps) {
     setErrMsg(null);
     if (tab === 'mcp') void loadMcp();
     if (tab === 'a2a') void loadA2a();
-    if (tab === 'mesh') void loadMesh(keyFilter);
-  }, [tab, loadMcp, loadA2a, loadMesh, keyFilter]);
+  }, [tab, loadMcp, loadA2a]);
+
+  useEffect(() => {
+    if (tab !== 'mesh') return undefined;
+    const timer = window.setTimeout(() => {
+      void loadMesh(keyFilter);
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [tab, keyFilter, loadMesh]);
 
   useEffect(() => {
     return () => {
       wsRef.current?.close();
+      wsRef.current = null;
+      speechRef.current?.stop();
+      speechRef.current = null;
     };
   }, []);
 
@@ -155,7 +170,20 @@ export function ProtocolsView({ userRole, notify }: ProtocolsViewProps) {
     try {
       const res = await api.callMcp('tools/call', { name: toolName, arguments: parsed }, threadId);
       setMcpOut(res);
-      notify({ title: `MCP ${toolName}`, message: 'JSON-RPC 2.0 response received.', tone: 'info' });
+      const rec =
+        res.result && typeof res.result === 'object'
+          ? (res.result as Record<string, unknown>)
+          : null;
+      const inner =
+        rec?.result && typeof rec.result === 'object'
+          ? (rec.result as Record<string, unknown>)
+          : null;
+      const hasError = Boolean(rec?.error || inner?.isError);
+      notify({
+        title: `MCP ${toolName}`,
+        message: hasError ? 'MCP tool returned an error.' : 'JSON-RPC 2.0 response received.',
+        tone: hasError ? 'bad' : 'info',
+      });
     } catch (err) {
       setErrMsg(errorMessage(err));
     }
@@ -186,7 +214,17 @@ export function ProtocolsView({ userRole, notify }: ProtocolsViewProps) {
         },
       });
       setA2aOut(res);
-      notify({ title: 'A2A task returned', tone: 'good', sticker: 'routed' });
+      const rec = res && typeof res === 'object' ? (res as Record<string, unknown>) : null;
+      const inner =
+        rec?.result && typeof rec.result === 'object'
+          ? (rec.result as Record<string, unknown>)
+          : null;
+      const hasError = Boolean(rec?.error || inner?.isError);
+      notify({
+        title: hasError ? 'A2A call returned an error' : 'A2A task returned',
+        tone: hasError ? 'bad' : 'good',
+        sticker: hasError ? 'slashed' : 'routed',
+      });
     } catch (err) {
       setErrMsg(errorMessage(err));
     }
@@ -237,11 +275,12 @@ export function ProtocolsView({ userRole, notify }: ProtocolsViewProps) {
 
   const handleVoiceHttpProbe = async () => {
     setErrMsg(null);
-    const stt = Number(sttMsInput);
+    const trimmed = sttMsInput.trim();
+    const stt = trimmed !== '' ? Number(trimmed) : Number.NaN;
     try {
       const res = await api.probeVoice({
         transcript: transcript.trim() || 'Status check',
-        ...(Number.isFinite(stt) && stt >= 0 ? { stt_ms: stt } : {}),
+        ...(trimmed !== '' && Number.isFinite(stt) && stt >= 0 ? { stt_ms: stt } : {}),
       });
       setVoiceRes(res);
       const budgetVal = res.budget?.total_ms ?? res.budget_ms ?? VOICE_BUDGET_MS;
@@ -259,24 +298,31 @@ export function ProtocolsView({ userRole, notify }: ProtocolsViewProps) {
 
   const toggleVoiceWs = () => {
     if (wsRef.current && wsState !== 'closed') {
-      wsRef.current.close();
+      const prev = wsRef.current;
       wsRef.current = null;
+      prev.close();
       setWsState('closed');
       return;
     }
     setWsState('connecting');
     const ws = new WebSocket(buildVoiceWsUrl());
     wsRef.current = ws;
-    ws.onopen = () => setWsState('open');
+    ws.onopen = () => {
+      if (wsRef.current !== ws) return;
+      setWsState('open');
+    };
     ws.onclose = () => {
+      if (wsRef.current !== ws) return;
       setWsState('closed');
       wsRef.current = null;
     };
     ws.onerror = () => {
+      if (wsRef.current !== ws) return;
       setErrMsg('Voice WebSocket could not connect.');
       setWsState('closed');
     };
     ws.onmessage = (ev) => {
+      if (wsRef.current !== ws) return;
       try {
         const parsed = JSON.parse(String(ev.data)) as VoiceProbeResponse;
         setWsMessages((prev) => [parsed, ...prev].slice(0, 15));
@@ -295,12 +341,13 @@ export function ProtocolsView({ userRole, notify }: ProtocolsViewProps) {
 
   const sendWsTurn = () => {
     if (!wsRef.current || wsState !== 'open') return;
-    const stt = Number(sttMsInput);
+    const trimmed = sttMsInput.trim();
+    const stt = trimmed !== '' ? Number(trimmed) : Number.NaN;
     wsRef.current.send(
       JSON.stringify({
         type: 'turn',
         transcript: transcript.trim() || 'Status check',
-        ...(Number.isFinite(stt) && stt >= 0 ? { stt_ms: stt } : {}),
+        ...(trimmed !== '' && Number.isFinite(stt) && stt >= 0 ? { stt_ms: stt } : {}),
       }),
     );
   };
@@ -313,7 +360,9 @@ export function ProtocolsView({ userRole, notify }: ProtocolsViewProps) {
   const startSpeech = () => {
     const Ctor = getSpeechRecognitionCtor();
     if (!Ctor) return;
+    speechRef.current?.stop();
     const rec = new Ctor();
+    speechRef.current = rec;
     rec.lang = 'en-US';
     rec.interimResults = false;
     const startedAt = performance.now();
@@ -324,8 +373,14 @@ export function ProtocolsView({ userRole, notify }: ProtocolsViewProps) {
         setSttMsInput(String(Math.round(performance.now() - startedAt)));
       }
     };
-    rec.onerror = () => setListening(false);
-    rec.onend = () => setListening(false);
+    rec.onerror = () => {
+      if (speechRef.current === rec) speechRef.current = null;
+      setListening(false);
+    };
+    rec.onend = () => {
+      if (speechRef.current === rec) speechRef.current = null;
+      setListening(false);
+    };
     setListening(true);
     rec.start();
   };
@@ -667,7 +722,9 @@ export function ProtocolsView({ userRole, notify }: ProtocolsViewProps) {
             </div>
             {totalVoiceMs !== null ? (
               <StatusPill tone={latencyTone(totalVoiceMs, voiceBudget)}>
-                {totalVoiceMs <= voiceBudget ? 'Within 300 ms budget' : 'Over 300 ms budget'}
+                {totalVoiceMs <= voiceBudget
+                  ? `Within ${voiceBudget} ms budget`
+                  : `Over ${voiceBudget} ms budget`}
               </StatusPill>
             ) : null}
           </section>
@@ -687,9 +744,9 @@ export function ProtocolsView({ userRole, notify }: ProtocolsViewProps) {
             </div>
 
             <div className="flex flex-wrap items-end gap-3">
-              <div className="w-36">
-                <label htmlFor="voice-stt" className="octo-label">STT elapsed (ms)</label>
-                <input id="voice-stt" className="octo-input font-mono" value={sttMsInput} onChange={(e) => setSttMsInput(e.target.value)} />
+              <div className="w-48">
+                <label htmlFor="voice-stt" className="octo-label">Reported STT (ms, optional)</label>
+                <input id="voice-stt" className="octo-input font-mono" placeholder="e.g. 92" value={sttMsInput} onChange={(e) => setSttMsInput(e.target.value)} />
               </div>
               <button type="button" className="octo-btn octo-btn-primary" disabled={!isOperator} onClick={() => void handleVoiceHttpProbe()}>
                 <Play className="h-4 w-4" />

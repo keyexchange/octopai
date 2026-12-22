@@ -1,4 +1,4 @@
-/* OctopAI v1.0.1 — Interactive Documentation SPA Controller
+/* OctopAI v1.1.0 — Interactive Documentation SPA Controller
  * Author: Prof Ash (ash@keyexchange.org) | License: Apache-2.0
  * Strict CSP: zero inline scripts, zero raw HTML sinks, zero external CDNs.
  * All dynamic DOM and SVG nodes use createElement / createElementNS / textContent.
@@ -163,15 +163,19 @@
   }
 
   // ---------- Accordions & global expand/collapse ----------
+  function getSecTrigger(sec) {
+    return sec?.querySelector(":scope > .sec-heading > .sec-trigger") || sec?.querySelector(":scope > .sec-trigger");
+  }
+
   function setAccOpen(container, trigger, open) {
     container.classList.toggle("is-open", open);
     if (trigger) trigger.setAttribute("aria-expanded", String(open));
   }
 
-  document.querySelectorAll(".doc-section > .sec-trigger").forEach((btn) => {
+  document.querySelectorAll(".doc-section .sec-trigger").forEach((btn) => {
     btn.addEventListener("click", () => {
-      const sec = btn.parentElement;
-      setAccOpen(sec, btn, !sec.classList.contains("is-open"));
+      const sec = btn.closest(".doc-section");
+      if (sec) setAccOpen(sec, btn, !sec.classList.contains("is-open"));
     });
   });
 
@@ -183,12 +187,12 @@
   });
 
   document.getElementById("expand-all-btn")?.addEventListener("click", () => {
-    document.querySelectorAll(".doc-section").forEach((s) => setAccOpen(s, s.querySelector(":scope > .sec-trigger"), true));
+    document.querySelectorAll(".doc-section").forEach((s) => setAccOpen(s, getSecTrigger(s), true));
     document.querySelectorAll(".sub-acc").forEach((s) => setAccOpen(s, s.querySelector(":scope > .sub-trigger"), true));
   });
 
   document.getElementById("collapse-all-btn")?.addEventListener("click", () => {
-    document.querySelectorAll(".doc-section").forEach((s) => setAccOpen(s, s.querySelector(":scope > .sec-trigger"), false));
+    document.querySelectorAll(".doc-section").forEach((s) => setAccOpen(s, getSecTrigger(s), false));
     document.querySelectorAll(".sub-acc").forEach((s) => setAccOpen(s, s.querySelector(":scope > .sub-trigger"), false));
   });
 
@@ -218,7 +222,7 @@
     a.addEventListener("click", () => {
       const sec = document.getElementById(a.dataset.nav);
       if (sec && sec.classList.contains("doc-section") && !sec.classList.contains("is-open")) {
-        setAccOpen(sec, sec.querySelector(":scope > .sec-trigger"), true);
+        setAccOpen(sec, getSecTrigger(sec), true);
       }
       if (rail && rail.classList.contains("is-open")) {
         rail.classList.remove("is-open");
@@ -274,7 +278,7 @@
       const quorumReq = Number(d.bft_quorum_size ?? 6);
       const okQuorum = healthy >= quorumReq && d.ledger_balanced === true;
       liveDot.className = okQuorum ? "live-dot is-online" : "live-dot is-warn";
-      liveHeadline.textContent = `Connected to ${d.node_id} (${d.fabric_name || "fabric"}) · v${d.version || "1.0.1"} · ${d.tls_enabled ? "TLS 1.3" : "HTTP"}`;
+      liveHeadline.textContent = `Connected to ${d.node_id} (${d.fabric_name || "fabric"}) · v${d.version || "1.1.0"} · ${d.tls_enabled ? "TLS 1.3 / 1.2" : "HTTP"}`;
 
       const nId = document.getElementById("live-node-id");
       const nArms = document.getElementById("live-arms");
@@ -439,7 +443,7 @@
       ]),
       el("h4", { text: t.title }),
       el("div", { class: "kv-line" }, [el("strong", { text: "Blueprint v1 (Mar 2026)" }), t.blueprint]),
-      el("div", { class: "kv-line" }, [el("strong", { text: "OctopAI v1.0.1 (Dec 2026)" }), t.current]),
+      el("div", { class: "kv-line" }, [el("strong", { text: "OctopAI v1.1.0 (Dec 2026)" }), t.current]),
       el("div", { class: "kv-line" }, [el("strong", { text: "Workspace Scope" }), t.crates.join(" · ")]),
       el("div", { class: "callout", text: t.note })
     );
@@ -577,7 +581,7 @@
     }));
 
     // Center pulse ring
-    const centerColor = bftPhase === "finalized" ? (canCommit ? "#10B981" : "#FB7185") : "#22D3EE";
+    const centerColor = bftPhase === "finalized" ? (canCommit ? "#10B981" : "var(--rose)") : "#22D3EE";
     bftSvg.appendChild(svgEl("circle", {
       cx, cy, r: "48",
       fill: centerColor,
@@ -597,7 +601,7 @@
         stroke = isLeader ? "#F06449" : "#22D3EE";
         dash = "flow-dash";
       } else if (isFaulty) {
-        stroke = bftMode === "silent" ? "var(--ink-faint)" : "#FB7185";
+        stroke = bftMode === "silent" ? "var(--ink-faint)" : "var(--rose)";
         dash = bftMode === "silent" ? "" : "flow-dash";
       } else {
         stroke = bftPhase === "finalized" && canCommit ? "#10B981" : "#22D3EE";
@@ -648,14 +652,14 @@
     DATA.ARMS.forEach((arm, idx) => {
       const isFaulty = faultySet.has(idx);
       const isLeader = idx === 0;
-      const ringCol = isFaulty ? "#FB7185" : (bftPhase === "finalized" && canCommit ? "#10B981" : arm.accent);
+      const ringCol = isFaulty ? "var(--rose)" : (bftPhase === "finalized" && canCommit ? "#10B981" : arm.accent);
       let badgeTxt = isLeader ? "leader" : "honest";
       if (bftPhase !== "propose" && isFaulty) {
         badgeTxt = bftMode === "equivocate" ? "slashed" : bftMode;
       } else if (bftPhase === "prevote") {
         badgeTxt = "prevote ✓";
       } else if (bftPhase === "precommit") {
-        badgeTxt = "precommit ✓";
+        badgeTxt = canCommit ? "precommit ✓" : "no quorum";
       } else if (bftPhase === "finalized") {
         badgeTxt = canCommit ? "QC signed" : "waiting";
       }
@@ -689,7 +693,7 @@
           x: arm.x,
           y: arm.y + 39,
           "text-anchor": "middle",
-          fill: isFaulty ? "#FB7185" : "var(--ink-muted)",
+          fill: isFaulty ? "var(--rose)" : "var(--ink-muted)",
           "font-size": "9",
           "font-family": "JetBrains Mono, ui-monospace, monospace",
           text: badgeTxt
@@ -701,7 +705,9 @@
     const phaseNotes = {
       propose: "Leader (Coral) broadcasts a BLAKE3-hashed proposal to all 8 validator arms. If a leader is silent or corrupt, OctopAI-BFT rotates view to the next arm.",
       prevote: "Each honest arm verifies the proposal and signs octopai-bft:v1:{height}:{view}:prevote:{block_hash} with its own Ed25519 key.",
-      precommit: "Once at least 6 valid prevotes arrive, honest arms sign the precommit phase. Conflicting signed votes immediately create an equivocation proof.",
+      precommit: canCommit
+        ? "Once at least 6 valid prevotes arrive, honest arms sign the precommit phase. Conflicting signed votes immediately create an equivocation proof."
+        : `Only ${honest} of ${q} required valid prevotes arrived, so honest arms cannot enter precommit (prevote quorum missed).`,
       finalized: canCommit
         ? `Quorum met (${honest} >= ${q}). Block commits with an Ed25519 Quorum Certificate plus a FIPS 204 ML-DSA-65 checkpoint signature.`
         : `Only ${honest} of ${q} required honest signatures received. Round halts safely (quorum_failed) — zero untrusted state is committed.`
@@ -1016,7 +1022,7 @@
     }
     chartBft.appendChild(svgEl("path", { d: dQ, fill: "none", stroke: "#06B6D4", "stroke-width": "2.4" }));
     chartBft.appendChild(svgEl("path", { d: d2f, fill: "none", stroke: "#F59E0B", "stroke-width": "1.6", "stroke-dasharray": "4 3" }));
-    chartBft.appendChild(svgEl("path", { d: dF, fill: "none", stroke: "#FB7185", "stroke-width": "2.2" }));
+    chartBft.appendChild(svgEl("path", { d: dF, fill: "none", stroke: "var(--rose)", "stroke-width": "2.2" }));
 
     const fSel = Math.floor((sel - 1) / 3);
     const qSel = Math.floor((2 * sel) / 3) + 1;
@@ -1025,12 +1031,12 @@
 
     chartBft.appendChild(svgEl("line", { x1: sx(sel), y1: pad.t, x2: sx(sel), y2: pad.t + h, stroke: "var(--coral)", "stroke-dasharray": "2 3" }));
     chartBft.appendChild(svgEl("circle", { cx: sx(sel), cy: sy(qSel), r: "4.5", fill: "#06B6D4" }));
-    chartBft.appendChild(svgEl("circle", { cx: sx(sel), cy: sy(fSel), r: "4.5", fill: "#FB7185" }));
+    chartBft.appendChild(svgEl("circle", { cx: sx(sel), cy: sy(fSel), r: "4.5", fill: "var(--rose)" }));
 
     const legend = [
       { x: pad.l + 4, col: "#06B6D4", txt: "q = ⌊2n/3⌋+1" },
       { x: pad.l + 104, col: "#F59E0B", txt: "2f+1" },
-      { x: pad.l + 158, col: "#FB7185", txt: "max faults f" }
+      { x: pad.l + 158, col: "var(--rose)", txt: "max faults f" }
     ];
     legend.forEach((l) => {
       chartBft.appendChild(svgEl("rect", { x: l.x, y: 8, width: 10, height: 10, rx: 2, fill: l.col }));
@@ -1651,7 +1657,7 @@
   document.querySelectorAll("[data-jump-tab]").forEach((a) => {
     a.addEventListener("click", () => {
       const sec = document.getElementById("explorer");
-      if (sec) setAccOpen(sec, sec.querySelector(":scope > .sec-trigger"), true);
+      if (sec) setAccOpen(sec, getSecTrigger(sec), true);
       setExpTab(a.dataset.jumpTab);
     });
   });
@@ -1679,6 +1685,18 @@
   const sections = Array.from(document.querySelectorAll(".doc-section"));
   let activeAudience = "all";
 
+  const EXPLORER_INDEX = [
+    ["endpoints", DATA.ENDPOINTS],
+    ["crates", DATA.CRATES],
+    ["wire", DATA.WIRE_FORMATS],
+    ["config", DATA.CONFIG_VARS],
+    ["matrix", DATA.MATRIX],
+    ["errors", DATA.ERROR_CODES]
+  ].map(([tab, rows]) => ({
+    tab,
+    text: JSON.stringify(rows).toLowerCase()
+  }));
+
   function clearMarks() {
     document.querySelectorAll("mark.search-mark").forEach((m) => {
       const parent = m.parentNode;
@@ -1695,7 +1713,7 @@
         const p = node.parentElement;
         if (!p) return NodeFilter.FILTER_REJECT;
         const tag = p.tagName;
-        if (tag === "SCRIPT" || tag === "STYLE" || tag === "TEXTAREA" || tag === "INPUT" || tag === "MARK" || tag === "CODE" || tag === "PRE" || p.closest("svg")) {
+        if (tag === "SCRIPT" || tag === "STYLE" || tag === "TEXTAREA" || tag === "INPUT" || tag === "SELECT" || tag === "OPTION" || tag === "MARK" || tag === "CODE" || tag === "PRE" || p.closest("svg")) {
           return NodeFilter.FILTER_REJECT;
         }
         return node.nodeValue && node.nodeValue.toLowerCase().includes(query)
@@ -1727,10 +1745,15 @@
     return hits;
   }
 
-  function applyFilters() {
+  function applyFilters(opts) {
+    const syncEndpointQuery = Boolean(opts && opts.syncEndpointQuery);
     clearMarks();
     const q = (searchInput?.value || "").trim().toLowerCase();
-    if (epQuery && activeExpTab === "endpoints") {
+    const matchingTabs = q ? EXPLORER_INDEX.filter((entry) => entry.text.includes(q)) : [];
+    if (syncEndpointQuery && q && matchingTabs.length && !matchingTabs.some((entry) => entry.tab === activeExpTab)) {
+      setExpTab(matchingTabs[0].tab);
+    }
+    if (syncEndpointQuery && epQuery && activeExpTab === "endpoints") {
       epQuery.value = q;
       renderExplorer();
     }
@@ -1739,14 +1762,16 @@
     sections.forEach((sec) => {
       const auds = (sec.dataset.audiences || "").split(",");
       const audOk = activeAudience === "all" || auds.includes(activeAudience);
-      const textOk = !q || (sec.textContent || "").toLowerCase().includes(q);
+      const domOk = !q || (sec.textContent || "").toLowerCase().includes(q);
+      const dataOk = sec.id === "explorer" && matchingTabs.length > 0;
+      const textOk = domOk || dataOk;
       const visible = audOk && textOk;
       sec.classList.toggle("is-hidden", !visible);
       sec.classList.toggle("is-match", Boolean(q && visible));
       if (visible) {
         shown += 1;
         if (q) {
-          setAccOpen(sec, sec.querySelector(":scope > .sec-trigger"), true);
+          setAccOpen(sec, getSecTrigger(sec), true);
           totalHits += highlightMatches(sec, q);
         }
       }
@@ -1769,23 +1794,30 @@
     b.addEventListener("click", () => {
       activeAudience = b.dataset.audience;
       document.querySelectorAll("[data-audience]").forEach((x) => x.classList.toggle("is-active", x === b));
-      applyFilters();
+      applyFilters({ syncEndpointQuery: false });
     });
   });
 
-  searchInput?.addEventListener("input", applyFilters);
+  searchInput?.addEventListener("input", () => applyFilters({ syncEndpointQuery: true }));
   document.addEventListener("keydown", (e) => {
     const tag = document.activeElement?.tagName;
     const typing = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
     if (e.key === "/" && !typing && !e.metaKey && !e.ctrlKey) {
       e.preventDefault();
       searchInput?.focus();
-    } else if (e.key === "Escape" && document.activeElement === searchInput) {
-      if (searchInput.value) {
-        searchInput.value = "";
-        applyFilters();
+    } else if (e.key === "Escape") {
+      if (rail && rail.classList.contains("is-open")) {
+        rail.classList.remove("is-open");
+        navToggle?.setAttribute("aria-expanded", "false");
+        navToggle?.focus();
       }
-      searchInput.blur();
+      if (document.activeElement === searchInput) {
+        if (searchInput.value) {
+          searchInput.value = "";
+          applyFilters({ syncEndpointQuery: true });
+        }
+        searchInput.blur();
+      }
     }
   });
 })();

@@ -1,0 +1,42 @@
+# Version control
+.git
+.gitignore
+.jj
+
+# Rust build outputs
+target
+**/*.rs.bk
+*.pdb
+**/mutants.out*
+
+# Node / Web build outputs & host-specific dependencies
+web/node_modules
+web/dist
+web/coverage
+web/package-lock.json
+node_modules
+
+# Runtime data & local secrets (never copy into build context)
+data
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.pem
+*.key
+.env
+.env.*
+!.env.example
+
+# Archives, Python caches, OS & editor artifacts
+archive
+__pycache__
+*.py[cod]
+.pytest_cache
+.coverage
+.DS_Store
+Thumbs.db
+.idea
+.vscode
+*.swp

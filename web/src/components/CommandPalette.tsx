@@ -1,10 +1,11 @@
-// OctopAI v1.0.1 — Cmd/Ctrl+K Quick Command Palette
+// OctopAI v1.1.0 — Cmd/Ctrl+K Quick Command Palette
 // Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, BookOpen, Moon, RefreshCw, Search, Sun } from 'lucide-react';
 import { useDialogFocusTrap } from './Modal';
-import { NAV_ITEMS } from '../lib/presets';
+import { NavIcon } from './Primitives';
+import { NAV_ITEMS, type NavIconName } from '../lib/presets';
 import type { ThemeMode } from '../lib/theme';
 import type { ViewId } from '../lib/types';
 
@@ -22,7 +23,7 @@ interface PaletteEntry {
   label: string;
   hint: string;
   badge?: string;
-  emoji?: string;
+  icon?: NavIconName;
   kind: 'view' | 'theme' | 'refresh' | 'docs';
   run: () => void;
 }
@@ -58,7 +59,7 @@ export function CommandPalette({
       label: `Go to ${item.label}`,
       hint: item.subtitle,
       badge: item.shortcut,
-      emoji: item.emoji,
+      icon: item.icon,
       kind: 'view',
       run: () => {
         onSelectView(item.id);
@@ -172,6 +173,7 @@ export function CommandPalette({
                   key={entry.id}
                   type="button"
                   onMouseEnter={() => setActiveIdx(idx)}
+                  onFocus={() => setActiveIdx(idx)}
                   onClick={entry.run}
                   className={`flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left transition-colors ${
                     selected ? 'bg-[var(--teal-soft)] text-ink' : 'text-secondary hover:bg-[var(--bg-subtle)]'
@@ -185,9 +187,9 @@ export function CommandPalette({
                         <RefreshCw className="h-4 w-4" />
                       ) : entry.kind === 'docs' ? (
                         <BookOpen className="h-4 w-4" />
-                      ) : (
-                        entry.emoji
-                      )}
+                      ) : entry.icon ? (
+                        <NavIcon name={entry.icon} className="h-4 w-4" />
+                      ) : null}
                     </span>
                     <div className="min-w-0">
                       <div className="text-sm font-semibold text-ink truncate">{entry.label}</div>

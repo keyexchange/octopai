@@ -1,29 +1,29 @@
-# 🏗️ Architecture: The 5-Tier Cognitive Fabric
+# Architecture: The 5-Tier Cognitive Fabric
 
-**Author:** Prof Ash (ash@keyexchange.org) · **Version:** `1.0.1` · **License:** [Apache-2.0](../LICENSE)
+**Author:** Prof Ash (ash@keyexchange.org) · **Version:** `1.1.0` · **License:** [Apache-2.0](../LICENSE)
 
 > **TL;DR**
 > - OctopAI replaces brittle `O(N×M)` point-to-point agent-to-tool wiring with a **5-tier `O(N+M)` Cognitive Fabric** running inside a single safe-Rust binary (`octopai-node`) backed by SQLite WAL.
 > - Eight autonomous arm actors coordinate through a multi-objective router and a **Tendermint/Simplex-inspired BFT** engine (`n = 8, f = 2, quorum = 6`) with Ed25519 votes, ML-DSA-65 block checkpoints, and automatic equivocation slashing.
-> - Every component below carries an explicit `IMPLEMENTED` or `PLANNED` status, separating built-in `v1.0.1` code from optional external services and future roadmap items.
+> - Every component below carries an explicit `IMPLEMENTED` or `PLANNED` status, separating built-in `v1.1.0` code from optional external services and future roadmap items.
 
 ---
 
 ## 1. Evolution from the March 2026 Blueprint
 
-The original 15-slide [Blueprint for a Cognitive Fabric (v1)](Blueprint%20for%20a%20Cognitive%20Fabric%20(v1).pdf) (March 2026) sketched an open-source, edge-native AI stack designed around three goals: `O(N+M)` integration scaling, a **300 ms conversational latency design budget**, and zero-copy context with nested isolation.
+The original 15-slide [Blueprint for a Cognitive Fabric (v1)](Blueprint%20for%20a%20Cognitive%20Fabric%20%28v1%29.pdf) (March 2026) sketched an open-source, edge-native AI stack designed around three goals: `O(N+M)` integration scaling, a **300 ms conversational latency design budget**, and zero-copy context with nested isolation.
 
-In `v1.0.1` (December 2026), OctopAI keeps the 5-tier model and sharpens it so a single node runs immediately without bootstrapping a JVM Kafka cluster, a separate Substrate chain, or a Linux-only hypervisor—while keeping clean adapters for external infrastructure.
+In `v1.1.0` (December 2026), OctopAI keeps the 5-tier model and sharpens it so a single node runs immediately without bootstrapping a JVM Kafka cluster, a separate [Substrate](https://docs.polkadot.com/develop/parachains/install-polkadot-sdk/) chain, or a Linux-only hypervisor—while keeping clean adapters for external infrastructure.
 
-| Tier | Blueprint v1 (Mar 2026) | OctopAI `v1.0.1` (Dec 2026) | Why It Evolved |
+| Tier | Blueprint v1 (Mar 2026) | OctopAI `v1.1.0` (Dec 2026) | Why It Evolved |
 |---|---|---|---|
-| **5. Interface** | Web/CLI/API, Pulse STT, Lightning TTS | React 19 + Vite + Tailwind v4 Studio, Axum 0.8 + `rustls` TLS 1.3, SSE, 16 kHz PCM WebSocket budgeter, `octopai-cli`, Docs SPA | Strict-CSP UI and real-time audio/turn budgeter; STT/TTS stays pluggable |
-| **4. Reasoning & Memory** | ZeroClaw, Rig, GraphBit, Qdrant, Letta | 8-arm `O(N+M)` router, 3-tier OS-paged memory (Working / Semantic / Archival), optional LLM adapters + Qdrant registration | Standalone out of the box; connects to local or cloud LLMs when configured |
+| **5. Interface** | Web/CLI/API, Pulse STT, Lightning TTS | React 19 + Vite + Tailwind v4 Studio, Axum 0.8 + `rustls` TLS 1.3 / 1.2, SSE, 16 kHz PCM WebSocket budgeter, `octopai-cli`, Docs SPA | Strict-CSP UI and real-time audio/turn budgeter; STT/TTS stays pluggable |
+| **4. Reasoning & Memory** | ZeroClaw, Rig, GraphBit, Qdrant, Letta | 8-arm `O(N+M)` router, 3-tier OS-paged memory (Working / Semantic / Archival), optional LLM adapters + [Qdrant](https://qdrant.tech/documentation/guides/installation/) registration | Standalone out of the box; connects to local or cloud LLMs when configured |
 | **3. Context & Codecs** | MCP, A2A, TOON, Graphlink | MCP `2026-07-28` stateless JSON-RPC 2.0, A2A `1.0`, lossless TOON 1.0, Graphlink v2 (`f32`/`i8`/`bit1` + `lz4_flex` + BLAKE3) | Tracks 2026 open standards with verifiable byte and distortion metrics |
-| **2. Mesh & Consensus** | Kafka, NATS, Zenoh, Malachite | WAL-backed Zenoh-style key-expression mesh, HTTPS peer registry & status probing, OctopAI-BFT (Tendermint/Simplex-inspired), `zenoh_rest` registration | Pure Rust, zero JVM broker dependency, deterministic finality |
-| **1. Sandbox & Ledger** | Firecracker, WasmEdge, wasmCloud, Substrate | `wasmi` fuel-metered Wasm sandbox, KeyExchange `i128` double-entry ledger (`x402` + AP2), SQLite WAL, Substrate Merkle anchor export | Zero `unsafe` in workspace crates, exact integer accounting, hybrid PQ crypto |
+| **2. Mesh & Consensus** | Kafka, NATS, Zenoh, Malachite | WAL-backed [Zenoh](https://zenoh.io/docs/getting-started/installation/)-style key-expression mesh, HTTPS peer registry & status probing, OctopAI-BFT (Tendermint/Simplex-inspired), `zenoh_rest` registration | Pure Rust, zero JVM broker dependency, deterministic finality |
+| **1. Sandbox & Ledger** | Firecracker, WasmEdge, wasmCloud, Substrate | [`wasmi`](https://github.com/wasmi-labs/wasmi) fuel-metered Wasm sandbox, KeyExchange `i128` double-entry ledger (`x402` + AP2), [SQLite](https://www.sqlite.org/download.html) WAL, Substrate Merkle anchor export | Zero `unsafe` in workspace crates, exact integer accounting, hybrid PQ crypto |
 
-> **Note on Blueprint targets:** The Blueprint's `300 ms` loop (`150 ms STT + 50 ms reasoning + 100 ms TTS`), `600+` concurrent agents, and `70 credits/M records` figures are **architectural design targets**, not claimed `v1.0.1` benchmark results. Measure your own node using `/api/v1/status`, `/api/v1/voice/probe`, and `/metrics`.
+> **Note on Blueprint targets:** The Blueprint's `300 ms` loop (`150 ms STT + 50 ms reasoning + 100 ms TTS`), `600+` concurrent agents, and `70 credits/M records` figures are **architectural design targets**, not claimed `v1.1.0` benchmark results. Measure your own node using `/api/v1/status`, `/api/v1/voice/probe`, and `/metrics`.
 
 ---
 
@@ -215,13 +215,13 @@ Key tables in `crates/octopai-node/src/db.rs` (28 total) cover node metadata (`n
 
 ## 9. Component Status Matrix
 
-Every row uses strictly `IMPLEMENTED` or `PLANNED` (no `PROTOTYPE` stubs ship in `octopai-node` `v1.0.1`).
+Every row uses strictly `IMPLEMENTED` or `PLANNED` (no `PROTOTYPE` stubs ship in `octopai-node` `v1.1.0`).
 
 | Component | Tier | Scope | Status |
 |---|---|---|---|
 | React 19 Studio UI (9 views, dark/light, strict CSP) | 5 | Built-in (`web/`) | `IMPLEMENTED` |
 | Interactive Docs SPA (`/docs/`, offline-ready) | 5 | Built-in (`docs/site/`) | `IMPLEMENTED` |
-| Axum 0.8 + `rustls` TLS 1.3 + SSE + `octopai-cli` | 5 | Built-in (`octopai-node`) | `IMPLEMENTED` |
+| Axum 0.8 + `rustls` TLS 1.3 / 1.2 + SSE + `octopai-cli` | 5 | Built-in (`octopai-node`) | `IMPLEMENTED` |
 | 16 kHz PCM WebSocket, RMS/ZCR VAD & 300 ms budgeter | 5 | Built-in (`octopai-node`, `octopai-fabric`) | `IMPLEMENTED` |
 | External STT/TTS engines (Kyutai, Pulse, Lightning, Kokoro) | 5 | Optional external service | `PLANNED` |
 | WebRTC duplex audio transport | 5 | Roadmap (`v1.1.x`) | `PLANNED` |
@@ -236,11 +236,11 @@ Every row uses strictly `IMPLEMENTED` or `PLANNED` (no `PROTOTYPE` stubs ship in
 | WAL-backed key-expression mesh & HTTPS peer status probing | 2 | Built-in (registry + `/api/v1/status`; no forwarding) | `IMPLEMENTED` |
 | Zenoh REST provider registration (no outbound forwarding yet) | 2 | Registry only (`octopai-node`) | `IMPLEMENTED` |
 | Live Zenoh REST forwarding & cross-node peer forwarding | 2 | Roadmap (`v1.2.x`) | `PLANNED` |
-| Native Zenoh / NATS / Apache Iggy / Iroh broker transport | 2 | Roadmap (`v1.2.x`) | `PLANNED` |
+| Native Zenoh / [NATS](https://docs.nats.io/running-a-nats-service/introduction/installation) / [Apache Iggy](https://iggy.rs/) / Iroh broker transport | 2 | Roadmap (`v1.2.x`) | `PLANNED` |
 | OctopAI-BFT (local validator arms, slashing, ML-DSA-65 QC) | 2 | Built-in (`octopai-bft`) | `IMPLEMENTED` |
 | Cross-node distributed BFT validator sets over mTLS | 2 | Roadmap (`v1.2.x`) | `PLANNED` |
 | `wasmi` fuel-metered Wasm sandbox (4 built-ins + upload) | 1 | Built-in (`octopai-sandbox`) | `IMPLEMENTED` |
-| WASI 0.3 component model & Firecracker microVM host | 1 | Roadmap (`v1.3.x`) | `PLANNED` |
+| WASI 0.3 component model & [Firecracker](https://firecracker-microvm.github.io/) microVM host | 1 | Roadmap (`v1.3.x`) | `PLANNED` |
 | KeyExchange `i128` ledger, escrow, AP2, `x402`, 5% royalties | 1 | Built-in (`octopai-ledger`) | `IMPLEMENTED` |
 | Substrate / Polkadot-SDK Merkle anchor export | 1 | Built-in export (`GET /api/v1/ledger/anchor`) | `IMPLEMENTED` |
 | Live Substrate / Polkadot-SDK parachain relayer | 1 | Roadmap (`v1.3.x`) | `PLANNED` |
@@ -248,9 +248,9 @@ Every row uses strictly `IMPLEMENTED` or `PLANNED` (no `PROTOTYPE` stubs ship in
 | OAuth2/OIDC SSO, WebAuthn MFA, live HIBP check | 5 | Roadmap (`v1.1.x`) | `PLANNED` |
 
 <details>
-<summary><strong>Deep Dive: Single-Node BFT vs. Multi-Node Federation in v1.0.1</strong></summary>
+<summary><strong>Deep Dive: Single-Node BFT vs. Multi-Node Federation in v1.1.0</strong></summary>
 
-In `v1.0.1`, each `octopai-node` runs its own 8-arm BFT validator set in-process using 8 distinct Ed25519 keypairs, real signature verification, real equivocation proofs, and real stake slashing. Multiple `octopai-node` instances federate over HTTPS via `/api/v1/peers`, `/.well-known/agent-card.json`, `/a2a`, and `/mcp`.
+In `v1.1.0`, each `octopai-node` runs its own 8-arm BFT validator set in-process using 8 distinct Ed25519 keypairs, real signature verification, real equivocation proofs, and real stake slashing. Multiple `octopai-node` instances federate over HTTPS via `/api/v1/peers`, `/.well-known/agent-card.json`, `/a2a`, and `/mcp`.
 
 In-process BFT protects against faulty/compromised arm logic, enforces deterministic auditability, and lets operators run fault-injection drills with zero cluster overhead—but all 8 arms on one node still share one OS process and host failure domain. Cross-node BFT consensus across physically separate hosts over mTLS is `PLANNED` for `v1.2.x`.
 

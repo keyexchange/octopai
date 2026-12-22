@@ -1,12 +1,12 @@
-# 🔌 API Reference
+# API Reference
 
-**Author:** Prof Ash (ash@keyexchange.org) · **Version:** `1.0.1` · **License:** [Apache-2.0](../LICENSE)
+**Author:** Prof Ash (ash@keyexchange.org) · **Version:** `1.1.0` · **License:** [Apache-2.0](../LICENSE)
 
 > **TL;DR**
-> - **Base URL:** `http://127.0.0.1:8080` (local HTTP) or `https://127.0.0.1:8443` (TLS 1.3).
+> - **Base URL:** `http://127.0.0.1:8080` (local HTTP) or `https://127.0.0.1:8443` (TLS 1.3 / 1.2).
 > - **Allowed HTTP methods:** `GET`, `HEAD`, `POST`, and `OPTIONS` only (`PUT`, `PATCH`, `DELETE`, and `TRACE` return `405`).
-> - **Auth:** Browser callers use `HttpOnly` session cookies + `X-CSRF-Token` on every `POST`. Machine-to-machine callers send `Authorization: Bearer oct_...` (no CSRF header needed when no session cookie is sent).
-> - **No fake numbers:** When a node has zero task samples, latency percentiles are `null`. Example responses below illustrate schema shapes only.
+> - **Auth:** Browser callers use `HttpOnly` session cookies + `X-CSRF-Token` on every `POST`. Machine-to-machine callers send `Authorization: Bearer oct_...` (if both Bearer and a session cookie are sent, Bearer takes precedence and skips CSRF validation).
+> - **No fake numbers:** When a node has zero finished task samples, latency percentiles are `null`. Example responses below illustrate schema shapes only.
 
 ---
 
@@ -24,22 +24,22 @@ sequenceDiagram
   S-->>C: 201 Created (TaskRecord)
 ```
 
-- **Cookie names:** Over HTTPS (or `force_secure_cookies = true`), cookies use `__Host-octopai_session` and `__Host-octopai_csrf` with `HttpOnly`, `SameSite=Lax`, `Secure`, and `Path=/`. Over plain loopback HTTP, they use `octopai_session` and `octopai_csrf`.
-- **Bearer API keys:** Create via `POST /api/v1/auth/api-keys`. Keys start with `oct_`, are shown once, and are stored BLAKE3-hashed (checked in constant time).
+- **Cookie names:** Over HTTPS, when `force_secure_cookies = true`, or whenever `OCTOPAI_ENV=production`, cookies use `__Host-octopai_session` and `__Host-octopai_csrf` with `HttpOnly`, `SameSite=Lax`, `Secure`, and `Path=/`. Over plain loopback HTTP in development, they use `octopai_session` and `octopai_csrf`.
+- **Bearer API keys:** Create via `POST /api/v1/auth/api-keys`. Keys start with `oct_`, are shown once, and are stored BLAKE3-hashed (checked in constant time). When both `Authorization: Bearer oct_...` and a session cookie are present, Bearer authentication takes precedence (`authenticate` in `crates/octopai-node/src/state.rs`) and skips the CSRF check.
 - **Role hierarchy:** `admin` > `operator` > `agent` > `viewer`.
 
 | Capability Group | `public` | `viewer` | `agent` | `operator` | `admin` |
 |---|---|---|---|---|---|
 | `/healthz`, `/readyz`, `/metrics`, Agent Card, `/api/v1/status` | Yes | Yes | Yes | Yes | Yes |
 | `/api/v1/auth/{csrf,me,setup,login,register}` | Yes | Yes | Yes | Yes | Yes |
-| Read endpoints (arms, tasks, BFT, codecs, memory, sandbox, ledger, market, mesh, MCP catalog, peers, providers), voice WS | No | Yes | Yes | Yes | Yes |
+| Read endpoints (arms, `GET /api/v1/arms/{id}/brief`, tasks, `GET /api/v1/model-calls`, `GET /api/v1/model-prices`, `GET /api/v1/reviews/stats`, BFT, codecs, memory, sandbox, ledger, market, mesh, MCP catalog, peers, providers), voice WS | No | Yes | Yes | Yes | Yes |
 | Route tasks, `/mcp`, `/a2a`, store/page memory, publish/buy marketplace products | No | No | Yes | Yes | Yes |
 | BFT propose, fault drills, codecs, voice probe, delete memory, Wasm execute/upload, ledger transfer, AP2 mandates, mesh publish, peer probe | No | No | No | Yes | Yes |
-| Register arms, rehabilitate quarantined arms, manage users, providers, peers, external MCP servers, read `/api/v1/audit` | No | No | No | No | Yes |
+| Register arms, rehabilitate quarantined arms, `POST /api/v1/arms/{id}/brief`, `POST /api/v1/arms/{id}/model`, `POST /api/v1/model-prices`, manage users, providers, peers, external MCP servers, read `/api/v1/audit` | No | No | No | No | Yes |
 
 ### Standard Error Envelope
 
-Every error returns JSON with a plain human message (never raw SQL or stack traces):
+Application-level errors return JSON with a plain human message (never raw SQL or stack traces). Middleware-level rejections from `security_middleware` / `tower-http` (`405`, `408`, `413`) may return plain-text or empty bodies instead of the JSON envelope:
 
 ```json
 {
@@ -59,7 +59,10 @@ Every error returns JSON with a plain human message (never raw SQL or stack trac
 | `csrf_failed` | `403` | Missing or mismatched `X-CSRF-Token` on a cookie-authenticated `POST` |
 | `mandate_exceeded` | `403` | AP2 mandate cap, category, revocation, or TTL check failed |
 | `not_found` | `404` | Requested resource ID does not exist in caller's scope |
+| *(plain text)* | `405` | HTTP method outside `GET`, `HEAD`, `POST`, `OPTIONS` (e.g., `PUT`, `PATCH`, `DELETE`, `TRACE`) |
+| *(empty / middleware)* | `408` | Request exceeded the 60 s HTTP `TimeoutLayer` (detached tasks continue to settlement) |
 | `conflict` | `409` | Duplicate resource or `/api/v1/auth/setup` called after first user exists |
+| *(plain text / middleware)* | `413` | Request body exceeded the 2 MiB `RequestBodyLimitLayer` |
 | `rate_limited` | `429` | Per-client request budget exceeded (`rate_limit_per_minute` or `auth_rate_limit_per_minute`) |
 | `upstream_error` | `502` | Optional external LLM provider (`openai_compat`, `anthropic`, `gemini`) failed or timed out |
 | `internal_error` | `500` | Unexpected server error (details logged server-side only) |
@@ -87,7 +90,7 @@ Illustrative idle-node response shape:
 ```json
 {
   "name": "OctopAI",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "author": "Prof Ash (ash@keyexchange.org)",
   "node_id": "node-alpha",
   "node_did": "did:key:z<base58btc>",
@@ -125,22 +128,22 @@ Illustrative idle-node response shape:
 |---|---|---|---|
 | `GET` | `/api/v1/auth/csrf` | Public | Returns `{ csrf_token }` and sets `HttpOnly` CSRF cookie |
 | `GET` | `/api/v1/auth/me` | Public | Returns `{ authenticated, setup_required, user }` |
-| `POST` | `/api/v1/auth/setup` | Public + CSRF | `{ username, display_name, password }` (12–256 chars). First user only (`409` afterward). Creates `admin`. |
+| `POST` | `/api/v1/auth/setup` | Public + CSRF | `{ username, display_name, password }` (12–256 chars). First user only (`409` afterward). Returns `201 Created`, creates `admin`, and rotates both session and CSRF token. |
 | `POST` | `/api/v1/auth/login` | Public + CSRF | `{ username, password }`. Rotates session and CSRF token. |
-| `POST` | `/api/v1/auth/register` | Public + CSRF | `{ username, display_name, password }`. Creates `operator` in isolated `ws_<id>` (when `allow_public_registration = true`). |
-| `POST` | `/api/v1/auth/logout` | Session + CSRF | Invalidates **all** active sessions for the user and clears cookie. |
+| `POST` | `/api/v1/auth/register` | Public + CSRF | `{ username, display_name, password }`. Returns `201 Created`, creates `operator` in isolated `ws_<id>` (when `allow_public_registration = true`), and rotates both session and CSRF token. |
+| `POST` | `/api/v1/auth/logout` | Session + CSRF (or Bearer) | Invalidates **all** active sessions for the user and clears cookie (accepts `viewer+` session cookie with CSRF or Bearer API key). |
 | `POST` | `/api/v1/auth/password` | `viewer+` + CSRF | `{ current_password, new_password }`. Invalidates all prior sessions and issues a fresh session + CSRF token. |
 | `GET` | `/api/v1/auth/api-keys` | `viewer+` | Lists caller's API keys (metadata and `prefix` only; never plaintext). |
 | `POST` | `/api/v1/auth/api-keys` | `viewer+` | `{ label, role? }` (`viewer` \| `agent` \| `operator` \| `admin`, `<=` caller role; defaults to `min(agent, caller_role)`). Returns `key: "oct_..."` once. |
 | `POST` | `/api/v1/auth/api-keys/{id}/revoke` | `viewer+` | Revokes an owned API key immediately. |
 
 ```bash
-# Bootstrap first admin and mint an operator API key
+# Bootstrap first admin (capture the rotated CSRF token returned by /setup) and mint an operator API key
 CSRF=$(curl -sf -c /tmp/octo.cookies http://127.0.0.1:8080/api/v1/auth/csrf | python3 -c "import sys,json; print(json.load(sys.stdin)['csrf_token'])")
 
-curl -sf -b /tmp/octo.cookies -c /tmp/octo.cookies -X POST http://127.0.0.1:8080/api/v1/auth/setup \
+CSRF=$(curl -sf -b /tmp/octo.cookies -c /tmp/octo.cookies -X POST http://127.0.0.1:8080/api/v1/auth/setup \
   -H "X-CSRF-Token: $CSRF" -H "Content-Type: application/json" \
-  -d '{"username":"ash","display_name":"Prof Ash","password":"replace-with-strong-passphrase"}'
+  -d '{"username":"ash","display_name":"Prof Ash","password":"replace-with-strong-passphrase"}' | python3 -c "import sys,json; print(json.load(sys.stdin)['csrf_token'])")
 
 export OCTOPAI_API_KEY=$(curl -sf -b /tmp/octo.cookies -X POST http://127.0.0.1:8080/api/v1/auth/api-keys \
   -H "X-CSRF-Token: $CSRF" -H "Content-Type: application/json" \
@@ -218,7 +221,7 @@ curl -sf -X POST http://127.0.0.1:8080/api/v1/tasks/route \
 | `grounding` | `{ memory_sharing, memories_sent, memories_withheld, withheld_reason, context_sent, reference_chars, truncated }` |
 | `usage` | `{ model_calls, input_tokens, output_tokens, real_cost_usd_micros, known_cost_usd_micros, cost_status }`. Totals are `null` unless every call reported them; `cost_status` is `known`, `partial`, `unknown`, or `no_external_calls` |
 | `review` | `{ requested, status: "not_requested"\|"not_reviewed"\|"approved"\|"rejected"\|"inconclusive", reviews: [{ reviewer_arm_id, job, verdict, reason, model, same_model_as_executor, review_hash, signature_hex, reviewer_public_key_hex }], digest, warning? }` |
-| `integrity` | `{ signed, reviewed, bft_committed, bft_payload_includes_reviews }`: record integrity, kept separate from answer quality |
+| `integrity` | `{ signed, reviewed, bft_committed, bft_payload_includes_reviews, meaning }`: record integrity plus a plain-language `meaning` note explaining that signatures/BFT protect the record while only `review` evaluates answer quality |
 | `cost_ukex` / `held_ukex` | KEX fee actually charged / amount held in escrow while running |
 
 ---
@@ -336,11 +339,11 @@ curl -sf -X POST http://127.0.0.1:8080/api/v1/marketplace/products/<product-id>/
 | `GET` | `/api/v1/mesh/events?limit=50&key_expr=octopai/**` | `viewer+` | Query WAL-backed mesh events and topic counts |
 | `POST` | `/api/v1/mesh/publish` | `operator+` | `{ key_expr, payload }` — persists and broadcasts to SSE |
 | `GET` | `/api/v1/events` | `viewer+` | SSE stream (`mesh`, `task`, `bft`, `ledger`, `heartbeat`) |
-| `GET` | `/api/v1/voice/ws` | `viewer+` (cookie or Bearer) | WebSocket for 16 kHz 16-bit mono PCM binary frames or JSON `turn` messages (`transcript`, optional `stt_ms`, `tts_ms`); cookie-authenticated cross-origin upgrades return `403` |
+| `GET` | `/api/v1/voice/ws` | `viewer+` (cookie or Bearer) | WebSocket for 16 kHz 16-bit mono PCM binary frames or JSON `turn` messages (`transcript`, optional `stt_ms`, `tts_ms`); cookie-authenticated upgrades fail closed (`403`) on missing or cross-origin `Origin` headers |
 | `POST` | `/api/v1/voice/probe` | `operator+` | HTTP turn-latency probe (`{ transcript, stt_ms?, tts_ms? }`) compared against the 300 ms design budget |
 | `POST` | `/mcp` | `agent+` | MCP `2026-07-28` stateless JSON-RPC 2.0 (echoes `MCP-Protocol-Version` & `MCP-Thread-Id`) |
 | `GET` | `/api/v1/mcp/catalog` | `viewer+` | Built-in MCP tools/resources/prompts + registered `external_servers` |
-| `POST` | `/api/v1/mcp/servers` | `admin` | Register external MCP HTTP server `{ name, url, description? }` (SSRF-validated; registration only in `v1.0.1`) |
+| `POST` | `/api/v1/mcp/servers` | `admin` | Register external MCP HTTP server `{ name, url, description? }` (SSRF-validated; registration only in `v1.1.0`) |
 | `POST` | `/a2a` | `agent+` | A2A `1.0` JSON-RPC 2.0 (`message/send`, `tasks/get`, `tasks/cancel`, `agent/authenticatedExtendedCard`) |
 | `GET` | `/api/v1/peers` | `viewer+` | List registered federated peer nodes |
 | `POST` | `/api/v1/peers` | `admin` | Register remote `octopai-node` peer `{ name, url }` (SSRF-validated) |
@@ -348,10 +351,10 @@ curl -sf -X POST http://127.0.0.1:8080/api/v1/marketplace/products/<product-id>/
 | `GET` | `/api/v1/providers` | `viewer+` | List adapters (`has_api_key` + `key_hint` only; never plaintext key) |
 | `POST` | `/api/v1/providers` | `admin` | Add `openai_compat`, `anthropic`, or `gemini` LLM adapter (Gemini `model` IDs must be 1–128 chars `[A-Za-z0-9._-]`, no `..`, else `400`), or register `qdrant`/`zenoh_rest` endpoint (registration only; key AES-256-GCM sealed) |
 | `POST` | `/api/v1/providers/{id}/delete` | `admin` | Remove a configured provider |
-| `GET` | `/api/v1/admin/users` | `admin` | List workspace users |
+| `GET` | `/api/v1/admin/users` | `admin` | List users across workspaces |
 | `POST` | `/api/v1/admin/users` | `admin` | Create user with explicit role in admin's workspace |
 | `POST` | `/api/v1/admin/users/{id}/deactivate` | `admin` | Deactivate user and immediately revoke all sessions and API keys |
-| `GET` | `/api/v1/audit` | `admin` | Tamper-evident security and action audit log |
+| `GET` | `/api/v1/audit` | `admin` | Security and action audit log (no secrets logged) |
 
 ```bash
 # Stream live SSE events
@@ -375,10 +378,12 @@ curl -sf -X POST http://127.0.0.1:8080/mcp \
 - `/*` serves `web/dist/` with SPA fallback to `index.html`. Canonical path-boundary checks block `..` traversal and dotfiles.
 - Security headers emitted on responses:
   - `Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`
-  - `Strict-Transport-Security: max-age=31536000; includeSubDomains` (when TLS / `force_secure_cookies` is active)
+  - `Strict-Transport-Security: max-age=31536000; includeSubDomains` (when TLS is enabled, `force_secure_cookies = true`, or `OCTOPAI_ENV=production`)
   - `X-Content-Type-Options: nosniff`
   - `X-Frame-Options: DENY`
   - `Referrer-Policy: no-referrer`
-  - `Cache-Control: no-store` (on API endpoints)
+  - `Permissions-Policy: camera=(), geolocation=(), payment=(), usb=(), microphone=(self)`
+  - `Cross-Origin-Opener-Policy: same-origin`
+  - `Cache-Control: no-store` (on `/api/*`, `/mcp`, and `/a2a` endpoints, excluding the `/api/v1/events` SSE stream)
 
 </details>

@@ -1,4 +1,4 @@
-// OctopAI v1.0.1 — Canonical API & Domain Types
+// OctopAI v1.1.0 — Canonical API & Domain Types
 // Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
 
 export type UserRole = 'admin' | 'operator' | 'agent' | 'viewer';
@@ -54,6 +54,7 @@ export interface NodeStatus {
   pq_public_key_fingerprint: string;
   tls_enabled: boolean;
   setup_required: boolean;
+  allow_public_registration?: boolean;
   uptime_ms: number;
   started_at: string;
   arms_total: number;

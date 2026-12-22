@@ -1,6 +1,6 @@
-# 📡 Protocols & Wire Formats
+# Protocols & Wire Formats
 
-**Author:** Prof Ash (ash@keyexchange.org) · **Version:** `1.0.1` · **License:** [Apache-2.0](../LICENSE)
+**Author:** Prof Ash (ash@keyexchange.org) · **Version:** `1.1.0` · **License:** [Apache-2.0](../LICENSE)
 
 > **TL;DR**
 > - **Vertical tool/context wiring:** Stateless **MCP `2026-07-28`** over `POST /mcp` with `MCP-Protocol-Version` and `MCP-Thread-Id` correlation header echo and 8 built-in tools.
@@ -179,7 +179,7 @@ Because LZ4 is only enabled when `lz4.len() < raw_payload.len()`, the encoded pa
 
 ## 5. Zenoh-Style Key Expressions
 
-The built-in WAL-backed mesh (`/api/v1/mesh/publish`, `/api/v1/mesh/events`) uses slash-separated key expressions:
+The built-in WAL-backed mesh (`/api/v1/mesh/publish`, `/api/v1/mesh/events`) uses [Zenoh](https://zenoh.io/docs/getting-started/installation/)-style slash-separated key expressions:
 
 | Pattern | Matches | Does Not Match |
 |---|---|---|
@@ -205,7 +205,7 @@ flowchart LR
   TTS --> TOT["Total Design Budget: 300 ms"]
 ```
 
-> **Note:** `octopai-node` `v1.0.1` does not bundle a neural STT or TTS model. Pair `/api/v1/voice/ws` with an external STT/TTS service (or browser Web Speech) for spoken audio; native Kyutai/Kokoro/Pulse/Lightning adapters and WebRTC are `PLANNED` for `v1.1.x`.
+> **Note:** `octopai-node` `v1.1.0` does not bundle a neural STT or TTS model. Pair `/api/v1/voice/ws` with an external STT/TTS service (or browser Web Speech) for spoken audio; native Kyutai/Kokoro/Pulse/Lightning adapters and WebRTC are `PLANNED` for `v1.1.x`.
 
 <details>
 <summary><strong>Deep Dive: Local 256-d Context-Delta Encoder</strong></summary>

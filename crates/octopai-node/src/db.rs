@@ -39,6 +39,11 @@ pub fn open_and_init(
     if let Some(parent) = db_path.parent() {
         if !parent.as_os_str().is_empty() {
             std::fs::create_dir_all(parent)?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700));
+            }
         }
     }
     let conn =
@@ -48,7 +53,20 @@ pub fn open_and_init(
         use std::os::unix::fs::PermissionsExt;
         let _ = std::fs::set_permissions(db_path, std::fs::Permissions::from_mode(0o600));
     }
-    init_conn(conn, secret_box)
+    let res = init_conn(conn, secret_box)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        for suffix in ["", "-wal", "-shm"] {
+            let mut os = db_path.as_os_str().to_os_string();
+            os.push(suffix);
+            let p = std::path::PathBuf::from(os);
+            if p.exists() {
+                let _ = std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o600));
+            }
+        }
+    }
+    Ok(res)
 }
 
 pub fn open_memory(secret_box: &SecretBox) -> Result<(Connection, HybridIdentity)> {
@@ -315,6 +333,7 @@ fn migrate(conn: &Connection) -> Result<()> {
         CREATE TABLE IF NOT EXISTS mesh_events (
             seq INTEGER PRIMARY KEY AUTOINCREMENT,
             id TEXT NOT NULL UNIQUE,
+            workspace_id TEXT NOT NULL DEFAULT '',
             key_expr TEXT NOT NULL,
             event_type TEXT NOT NULL,
             payload_json TEXT NOT NULL,
@@ -400,6 +419,12 @@ fn migrate_v1_1(conn: &Connection) -> Result<()> {
     add_column_if_missing(conn, "tasks", "status", "TEXT")?;
     add_column_if_missing(conn, "arms", "default_provider_id", "TEXT")?;
     add_column_if_missing(conn, "arms", "default_model", "TEXT")?;
+    add_column_if_missing(
+        conn,
+        "mesh_events",
+        "workspace_id",
+        "TEXT NOT NULL DEFAULT ''",
+    )?;
     conn.execute_batch(
         "
         UPDATE tasks SET status = COALESCE(json_extract(record_json, '$.status'), 'completed')
@@ -476,6 +501,7 @@ fn migrate_v1_1(conn: &Connection) -> Result<()> {
         );
         CREATE INDEX IF NOT EXISTS idx_task_reviews_task ON task_reviews(task_id);
         CREATE INDEX IF NOT EXISTS idx_task_reviews_arm ON task_reviews(reviewer_arm_id);
+        CREATE INDEX IF NOT EXISTS idx_task_reviews_ws_arm ON task_reviews(workspace_id, reviewer_arm_id);
 
         -- Append-only guards. Corrections are new, opposite entries; never edits or deletes.
         CREATE TRIGGER IF NOT EXISTS ledger_entries_no_update BEFORE UPDATE ON ledger_entries
@@ -958,6 +984,30 @@ pub fn list_escrows(conn: &Connection, limit: usize) -> Result<Vec<Escrow>> {
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
 
+pub fn list_escrows_for_workspace(
+    conn: &Connection,
+    workspace_id: &str,
+    limit: usize,
+) -> Result<Vec<Escrow>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, task_id, payer_account, payee_account, amount_ukex, status, created_at, resolved_at
+         FROM escrows WHERE workspace_id = ?1 ORDER BY created_at DESC LIMIT ?2",
+    )?;
+    let rows = stmt.query_map(params![workspace_id, limit as i64], |r| {
+        Ok(Escrow {
+            id: r.get(0)?,
+            task_id: r.get(1)?,
+            payer_account: r.get(2)?,
+            payee_account: r.get(3)?,
+            amount_ukex: r.get(4)?,
+            status: r.get(5)?,
+            created_at: r.get(6)?,
+            resolved_at: r.get(7)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
 pub fn list_mandates(conn: &Connection, workspace_id: &str) -> Result<Vec<Mandate>> {
     let mut stmt = conn.prepare(
         "SELECT id, workspace_id, label, account_id, max_total_ukex, max_per_tx_ukex, spent_ukex,
@@ -984,6 +1034,13 @@ fn map_mandate(r: &rusqlite::Row<'_>) -> rusqlite::Result<Mandate> {
     let max_total: i64 = r.get(4)?;
     let spent: i64 = r.get(6)?;
     let cats_s: String = r.get(7)?;
+    let mut status: String = r.get(8)?;
+    let expires_at: String = r.get(9)?;
+    if status == "active"
+        && chrono::DateTime::parse_from_rfc3339(&expires_at).is_ok_and(|dt| dt <= Utc::now())
+    {
+        status = "expired".to_string();
+    }
     Ok(Mandate {
         id: r.get(0)?,
         workspace_id: r.get(1)?,
@@ -994,8 +1051,8 @@ fn map_mandate(r: &rusqlite::Row<'_>) -> rusqlite::Result<Mandate> {
         spent_ukex: spent,
         remaining_ukex: max_total.saturating_sub(spent),
         allowed_categories: serde_json::from_str(&cats_s).unwrap_or_default(),
-        status: r.get(8)?,
-        expires_at: r.get(9)?,
+        status,
+        expires_at,
         signature_hex: r.get(10)?,
         created_at: r.get(11)?,
     })
@@ -1319,7 +1376,7 @@ pub fn price_at(
             &format!(
                 "SELECT {PRICE_COLS} FROM model_prices
                  WHERE model = ?1 AND (provider_kind IS NULL OR provider_kind = ?2) AND effective_from <= ?3
-                 ORDER BY (provider_kind IS NULL) ASC, effective_from DESC LIMIT 1"
+                 ORDER BY (provider_kind IS NULL) ASC, effective_from DESC, created_at DESC, rowid DESC LIMIT 1"
             ),
             params![model, provider_kind, at],
             map_price,
@@ -1327,13 +1384,16 @@ pub fn price_at(
         .optional()?)
 }
 
-/// Exact integer cost in micro-USD, rounded half-up. `None` if either token count is unknown.
+/// Exact integer cost in micro-USD, rounded half-up. `None` if either token count is unknown or negative.
 pub fn compute_cost_usd_micros(
     price: &ModelPrice,
     input: Option<i64>,
     output: Option<i64>,
 ) -> Option<i64> {
     let (i, o) = (input?, output?);
+    if i < 0 || o < 0 {
+        return None;
+    }
     let num = i as i128 * price.input_usd_micros_per_mtok as i128
         + o as i128 * price.output_usd_micros_per_mtok as i128;
     i64::try_from((num + 500_000) / 1_000_000).ok()

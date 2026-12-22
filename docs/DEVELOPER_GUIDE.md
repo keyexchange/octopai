@@ -1,10 +1,10 @@
-# 🛠️ Developer Guide
+# Developer Guide
 
-**Author:** Prof Ash (ash@keyexchange.org) · **Version:** `1.0.1` · **License:** [Apache-2.0](../LICENSE)
+**Author:** Prof Ash (ash@keyexchange.org) · **Version:** `1.1.0` · **License:** [Apache-2.0](../LICENSE)
 
 > **TL;DR**
-> - OctopAI is an **8-crate Rust workspace** (`#![forbid(unsafe_code)]`, zero `build.rs`) paired with a **React 19 + Vite + Tailwind CSS v4 + TypeScript** Studio (`web/`) and a zero-dependency **Docs SPA** (`docs/site/`).
-> - Two binaries ship from `crates/octopai-node`: `octopai-node` (Axum 0.8 + `rustls` + SQLite WAL) and `octopai-cli`.
+> - OctopAI is an **8-crate [Rust](https://rustup.rs/) workspace** (`#![forbid(unsafe_code)]`, zero `build.rs`) paired with a **React 19 + Vite + Tailwind CSS v4 + TypeScript** Studio (`web/`, requires [Node.js](https://nodejs.org/en/download) `20.19+` or `22.12+` and [npm](https://docs.npmjs.com/downloading-and-installing-node-js-and-npm)) and a zero-dependency **Docs SPA** (`docs/site/`).
+> - Two binaries ship from `crates/octopai-node`: `octopai-node` (Axum 0.8 + `rustls` TLS 1.3 / 1.2 + [SQLite](https://www.sqlite.org/download.html) WAL) and `octopai-cli`.
 > - Extend OctopAI with **custom Wasm actors** (zero host imports, `<= 256 KiB`), **custom arms** (`POST /api/v1/arms`), **MCP/A2A tools**, or **SSRF-guarded provider adapters**.
 
 ---
@@ -15,7 +15,7 @@ Every crate in `crates/` enforces `#![forbid(unsafe_code)]` and avoids `build.rs
 
 ```mermaid
 flowchart TB
-  NODE["octopai-node (Axum 0.8 · TLS 1.3 · SQLite WAL · CLI)"]
+  NODE["octopai-node (Axum 0.8 · TLS 1.3 / 1.2 · SQLite WAL · CLI)"]
   FAB["octopai-fabric (8-Arm Router · Mesh · MCP · A2A · Voice · Adapters)"]
   BFT["octopai-bft (Consensus · QC · Slashing)"]
   LED["octopai-ledger (i128 · Escrow · AP2 · x402 · Market)"]
@@ -46,7 +46,7 @@ flowchart TB
 | `octopai-bft` | `crates/octopai-bft` | `Propose` / `Prevote` / `Precommit` state machine, fast-path QC, view change, equivocation detection, slashing proofs, Merkle-linked block chain | `IMPLEMENTED` |
 | `octopai-ledger` | `crates/octopai-ledger` | `i128` micro-KEX double-entry ledger, 2-phase escrow, AP2 mandates, `x402` challenge/verify, Value-Add Product marketplace, provenance DAG, dynamic pricing, Merkle anchor export | `IMPLEMENTED` |
 | `octopai-memory` | `crates/octopai-memory` | 3-tier OS-paged memory (Working / Semantic / Archival), 256-d deterministic encoder, 1-bit binary prefilter, lexical + cosine hybrid search, TOON+LZ4 paging | `IMPLEMENTED` |
-| `octopai-sandbox` | `crates/octopai-sandbox` | `wasmi` fuel-metered Wasm runtime, linear-memory page limiter, 4 built-in `.wasm` kernels, custom `.wasm` validator/runner | `IMPLEMENTED` |
+| `octopai-sandbox` | `crates/octopai-sandbox` | [`wasmi`](https://github.com/wasmi-labs/wasmi) fuel-metered Wasm runtime, linear-memory page limiter, 4 built-in `.wasm` kernels, custom `.wasm` validator/runner | `IMPLEMENTED` |
 | `octopai-fabric` | `crates/octopai-fabric` | 8-arm registry, 5-strategy `O(N+M)` router, circuit breakers, Zenoh-style key-expression mesh, MCP `2026-07-28` hub, A2A `1.0` handler, 300 ms voice-loop budgeter, SSRF-guarded adapters | `IMPLEMENTED` |
 | `octopai-node` | `crates/octopai-node` | `octopai-node` HTTP/TLS/SSE/WS server, SQLite WAL persistence, auth/RBAC/CSRF/rate-limit/CSP, static serving, and `octopai-cli` binary | `IMPLEMENTED` |
 
@@ -68,7 +68,7 @@ flowchart TB
 npm --prefix web run dev
 
 # Type-check, test, and build production bundle
-npx --prefix web tsc --noEmit
+npm --prefix web run typecheck
 npm --prefix web test
 npm --prefix web run build
 ```
@@ -143,7 +143,7 @@ rustc --target wasm32-unknown-unknown --crate-type=cdylib -O \
 wc -c priority.wasm
 ```
 
-*(Alternatively, assemble a tiny `.wat` module with `wat2wasm`.)*
+*(Alternatively, assemble a tiny `.wat` module with [`wat2wasm`](https://github.com/WebAssembly/wabt/releases).)*
 
 ### Step 3: Upload and Execute via API
 
@@ -185,7 +185,7 @@ curl -sf -X POST http://127.0.0.1:8080/api/v1/arms \
   -H "Content-Type: application/json" \
   -d '{
     "name": "Kelp",
-    "emoji": "🪸",
+    "emoji": "K",
     "role": "bio",
     "specialty": "Sensor & Time-Series Triage",
     "accent": "#14B8A6",
@@ -221,7 +221,7 @@ cargo test -p octopai-ledger
 cargo test -p octopai-codec
 
 # 3. Frontend type-check, unit/coverage tests, and dependency audit
-npx --prefix web tsc --noEmit
+npm --prefix web run typecheck
 npm --prefix web run test -- --coverage
 npm --prefix web audit --audit-level=high
 
@@ -232,7 +232,7 @@ node --check docs/site/app.js
 # 5. CLI smoke check (reads OCTOPAI_URL, default http://127.0.0.1:8080, and optional OCTOPAI_API_KEY)
 OCTOPAI_URL=http://127.0.0.1:8080 ./target/release/octopai-cli status
 
-# 6. Optional: Rust coverage (with cargo-llvm-cov installed)
+# 6. Optional: Rust coverage (with cargo-llvm-cov: https://github.com/taiki-e/cargo-llvm-cov#installation)
 cargo llvm-cov --workspace --summary-only
 ```
 
@@ -244,7 +244,7 @@ cargo llvm-cov --workspace --summary-only
 | **Consensus** | `n = 8, f = 2, q = 6` commit with 0/1/2 faults; safe stall on 3 faults; equivocation proof + slash + quarantine; view change; genesis-to-head verify |
 | **Sandbox** | Built-in kernel outputs; `octo-spin-guard` deterministic `out_of_fuel`; memory-page cap; bad magic & host-import rejection; `> 256 KiB` rejection |
 | **Security** | Auth bypass, RBAC & cross-workspace IDOR, CSRF enforcement, CSWSH `403` on voice WS, method allow-list (`405` on `TRACE`/`PUT`/`DELETE`), rate limiting, DNS-pinned SSRF blocking, Gemini model ID validation, strict Ed25519, path traversal, `x402` purchase-verified payment tokens, AP2 mandate caps |
-| **Integration & E2E** | Two independent `octopai-node` instances over TLS 1.3 on `127.0.0.1` (distinct `node_id`/`node_did`); Playwright checks on Studio and Docs SPA (dark & light) |
+| **Integration** | Two independent `octopai-node` instances over TLS 1.3 / 1.2 on `127.0.0.1` (distinct `node_id`/`node_did`); task pipeline, escrow recovery, review, and cost-tracking integration tests; Vitest component/view tests on Studio |
 
 ---
 
@@ -255,14 +255,14 @@ OctopAI uses strict **SemVer 2.0.0** (`MAJOR.MINOR.PATCH`).
 - [ ] Bump version in lockstep across `VERSION`, `Cargo.toml` (workspace package version), `web/package.json`, `README.md`, `docs/*.md`, and `docs/site/`.
 - [ ] Add a dated section to [CHANGELOG.md](../CHANGELOG.md) summarizing `Added`, `Changed`, `Fixed`, and `Security` items.
 - [ ] Run `cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo test --workspace`, `web/` build + tests, and `node --check` on `docs/site/*.js`.
-- [ ] Build the `Containerfile` image and smoke-test `/healthz`, `/readyz`, `/api/v1/status`, `/api/v1/bft/verify`, `/api/v1/ledger/verify`, and `/docs/` over TLS 1.3 on `127.0.0.1`.
+- [ ] Build the `Containerfile` image (with [Podman](https://podman.io/docs/installation) or [Docker](https://docs.docker.com/get-started/get-docker/) backup) and smoke-test `/healthz`, `/readyz`, `/api/v1/status`, `/api/v1/bft/verify`, `/api/v1/ledger/verify`, and `/docs/` over TLS 1.3 / 1.2 on `127.0.0.1`.
 - [ ] Verify no secrets, test certificates, or local paths are tracked.
 - [ ] Tag `vX.Y.Z` and publish release notes.
 
 <details>
 <summary><strong>Deep Dive: Minimal Hand-Written WAT Actor Example</strong></summary>
 
-If you want to test `POST /api/v1/sandbox/upload` without installing the Rust Wasm target, write `add.wat` and compile with `wat2wasm`:
+If you want to test `POST /api/v1/sandbox/upload` without installing the Rust Wasm target, write `add.wat` and compile with [`wat2wasm`](https://github.com/WebAssembly/wabt/releases) (see [Installation Guide](INSTALLATION.md#prerequisites--external-tools) for full tool links, including [Podman](https://podman.io/docs/installation), [Docker](https://docs.docker.com/get-started/get-docker/), [`cargo-llvm-cov`](https://github.com/taiki-e/cargo-llvm-cov#installation), and [Jujutsu (`jj`)](https://jj-vcs.github.io/jj/latest/install-and-setup/)):
 
 ```wat
 (module

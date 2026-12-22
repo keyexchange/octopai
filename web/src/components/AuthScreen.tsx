@@ -1,4 +1,4 @@
-// OctopAI v1.0.1 — Split-panel first-run setup & sign-in screen
+// OctopAI v1.1.0 — Split-panel first-run setup & sign-in screen
 // Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
 
 import { useState, type FormEvent } from 'react';
@@ -35,7 +35,9 @@ export function AuthScreen({
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
-  const isCreating = setupRequired || mode === 'register';
+  const canRegister = status?.allow_public_registration !== false;
+  const activeMode = canRegister ? mode : 'login';
+  const isCreating = setupRequired || activeMode === 'register';
   const pwStrength = evaluatePassword(password);
 
   const handleSubmit = async (e: FormEvent) => {
@@ -61,7 +63,7 @@ export function AuthScreen({
     try {
       const res = setupRequired
         ? await api.setup({ username: cleanUser, display_name: cleanName, password })
-        : mode === 'register'
+        : activeMode === 'register'
           ? await api.register({ username: cleanUser, display_name: cleanName, password })
           : await api.login({ username: cleanUser, password });
       setPassword('');
@@ -165,7 +167,7 @@ export function AuthScreen({
       <section className="lg:col-span-5 flex flex-col justify-between p-6 sm:p-10 bg-[var(--bg-surface)]/70 backdrop-blur-sm">
         <div className="flex items-center justify-between">
           <span className="text-xs font-mono text-muted">
-            OctopAI v{status?.version ?? '1.0.1'}
+            OctopAI v{status?.version ?? '1.1.0'}
           </span>
           <button
             type="button"
@@ -191,26 +193,26 @@ export function AuthScreen({
               <h2 className="font-display text-2xl font-bold text-ink">
                 {setupRequired
                   ? 'Create Admin Account'
-                  : mode === 'login'
+                  : activeMode === 'login'
                     ? 'Welcome back'
                     : 'Create Workspace'}
               </h2>
               <p className="text-xs text-muted mt-0.5">
                 {setupRequired
                   ? 'First boot detected. Set up the initial administrator for this node.'
-                  : mode === 'login'
+                  : activeMode === 'login'
                     ? 'Sign in with your node account to open the Studio.'
                     : 'Starts an isolated operator workspace with its own KEX wallet.'}
               </p>
             </div>
           </div>
 
-          {!setupRequired ? (
+          {!setupRequired && canRegister ? (
             <div className="octo-tabs mb-5 w-full grid grid-cols-2" role="tablist">
               <button
                 type="button"
                 role="tab"
-                aria-selected={mode === 'login'}
+                aria-selected={activeMode === 'login'}
                 className="octo-tab justify-center"
                 onClick={() => {
                   setMode('login');
@@ -222,7 +224,7 @@ export function AuthScreen({
               <button
                 type="button"
                 role="tab"
-                aria-selected={mode === 'register'}
+                aria-selected={activeMode === 'register'}
                 className="octo-tab justify-center"
                 onClick={() => {
                   setMode('register');
@@ -306,7 +308,7 @@ export function AuthScreen({
                 ? 'Signing in…'
                 : setupRequired
                   ? 'Create Admin Account'
-                  : mode === 'login'
+                  : activeMode === 'login'
                     ? 'Sign In'
                     : 'Create Workspace'}
             </button>

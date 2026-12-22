@@ -1,4 +1,4 @@
-// OctopAI v1.0.1 — Accessible in-app Modal, ConfirmModal & Drawer (zero native dialogs)
+// OctopAI v1.1.0 — Accessible in-app Modal, ConfirmModal & Drawer (zero native dialogs)
 // Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
 
 import { useEffect, useRef, type ReactNode, type RefObject } from 'react';
@@ -18,8 +18,9 @@ export function useDialogFocusTrap(
 
   useEffect(() => {
     if (!open) return undefined;
+    const active = document.activeElement;
     const previouslyFocused =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      active instanceof HTMLElement || active instanceof SVGElement ? active : null;
 
     if (autoFocusFirst) {
       const container = containerRef.current;

@@ -1,4 +1,4 @@
-// OctopAI v1.0.1 — Animated sticker toast notifications
+// OctopAI v1.1.0 — Animated sticker toast notifications
 // Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
 
 import { X } from 'lucide-react';
@@ -21,7 +21,6 @@ interface ToastHostProps {
 }
 
 export function ToastHost({ toasts, onDismiss }: ToastHostProps) {
-  if (toasts.length === 0) return null;
   return (
     <div
       className="fixed bottom-4 right-4 z-50 flex w-[min(380px,calc(100vw-2rem))] flex-col gap-2.5 pointer-events-none"

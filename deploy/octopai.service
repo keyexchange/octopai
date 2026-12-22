@@ -11,17 +11,26 @@ EnvironmentFile=-/etc/octopai/octopai.env
 ExecStart=/usr/local/bin/octopai-node --config /etc/octopai/production.toml
 Restart=on-failure
 RestartSec=3
+TimeoutStopSec=65
+LimitNOFILE=65536
 WorkingDirectory=/var/lib/octopai
 
 # Hardening
 NoNewPrivileges=yes
 PrivateTmp=yes
 PrivateDevices=yes
+PrivateIPC=yes
 ProtectSystem=strict
 ProtectHome=yes
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectClock=yes
+ProtectHostname=yes
 ProtectControlGroups=yes
+ProtectProc=invisible
+ProcSubset=pid
+ReadOnlyPaths=/etc/octopai /opt/octopai
 ReadWritePaths=/var/lib/octopai
 CapabilityBoundingSet=
 AmbientCapabilities=
@@ -32,6 +41,7 @@ RestrictNamespaces=yes
 RestrictRealtime=yes
 RestrictSUIDSGID=yes
 SystemCallArchitectures=native
+SystemCallFilter=@system-service
 UMask=0077
 
 [Install]

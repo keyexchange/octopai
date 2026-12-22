@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>OctopAI Docs v1.0.1 — Distributed Cognitive Fabric</title>
-  <meta name="description" content="Interactive documentation, architecture diagrams, formula-driven calculators, and API explorer for OctopAI v1.0.1 by Prof Ash (KeyExchange.org).">
+  <title>OctopAI Docs v1.1.0 — Distributed Cognitive Fabric</title>
+  <meta name="description" content="Interactive documentation, architecture diagrams, formula-driven calculators, and API explorer for OctopAI v1.1.0 by Prof Ash (KeyExchange.org).">
   <meta name="author" content="Prof Ash (ash@keyexchange.org)">
-  <meta property="og:title" content="OctopAI Docs v1.0.1 — Distributed Cognitive Fabric">
+  <meta property="og:title" content="OctopAI Docs v1.1.0 — Distributed Cognitive Fabric">
   <meta property="og:description" content="Byzantine Fault Tolerant multi-agent routing, tiered memory, Wasm sandbox, and KeyExchange.org double-entry accounting in safe Rust.">
   <meta property="og:image" content="./assets/brand/og-card.jpg">
   <link rel="icon" type="image/svg+xml" href="./assets/brand/svg/favicon.svg">
@@ -32,7 +32,7 @@
       <a class="brand" href="#tldr">
         <img class="brand-logo" src="./assets/brand/svg/logo-mark.svg" alt="Otti logo">
         <span class="brand-name">OctopAI Docs</span>
-        <span class="ver-mark">v1.0.1</span>
+        <span class="ver-mark">v1.1.0</span>
       </a>
 
       <div class="search-wrap">
@@ -89,8 +89,8 @@
       </ul>
 
       <div class="rail-box">
-        <strong>🐙 About this release</strong>
-        <span>OctopAI <code>v1.0.1</code> · 2026-12-17. Safe Rust (<code>forbid(unsafe_code)</code>), SQLite WAL, single binary.</span>
+        <strong>About this release</strong>
+        <span>OctopAI <code>v1.1.0</code> · 2026-12-22. Safe Rust (<code>forbid(unsafe_code)</code>), SQLite WAL, single binary.</span>
         <div class="rail-links-mini">
           <a href="https://github.com/keyexchange/octopai" rel="noopener noreferrer">GitHub Repository ↗</a>
           <a href="https://keyexchange.org" rel="noopener noreferrer">KeyExchange.org ↗</a>
@@ -105,7 +105,7 @@
       <section class="hero" id="tldr" data-audiences="all">
         <div class="hero-grid">
           <div>
-            <span class="eyebrow">🐙 TL;DR · 30-Second Summary</span>
+            <span class="eyebrow">TL;DR · 30-Second Summary</span>
             <h1>Eight arms. One verifiable cognitive fabric.</h1>
             <p class="hero-lead">
               <strong>OctopAI</strong> is a self-hosted, Byzantine Fault Tolerant routing fabric for multi-agent AI, built in safe Rust for the KeyExchange.org initiative. It connects agents and tools once instead of wiring every pair, protects the integrity of every task record with signed consensus (all eight arms run inside one node process), can have other arms review answers for quality, shrinks payloads, isolates Wasm compute, and settles every credit on an exact double-entry ledger.
@@ -190,7 +190,7 @@
         <!-- Start in 60 seconds -->
         <div class="qs-box">
           <div class="tab-row" role="tablist" aria-label="Start in 60 seconds">
-            <span class="audience-label">⚡ Start in 60 seconds:</span>
+            <span class="audience-label">Start in 60 seconds:</span>
             <button type="button" class="seg-btn is-active" role="tab" aria-selected="true" data-qs="cargo">Cargo</button>
             <button type="button" class="seg-btn" role="tab" aria-selected="false" data-qs="container">Container</button>
             <button type="button" class="seg-btn" role="tab" aria-selected="false" data-qs="cli">CLI &amp; curl</button>
@@ -207,17 +207,19 @@
 
       <!-- 2. USER GUIDE -->
       <section class="doc-section is-open" id="user-guide" data-audiences="users,operators">
-        <button type="button" class="sec-trigger" aria-expanded="true" aria-controls="body-user-guide">
-          <span class="sec-title-group">
-            <span class="sec-kicker">02 · User Guide</span>
-            <h2>🧭 Meet Otti, the 8 Arms &amp; Studio</h2>
-            <span class="sec-sub">First-run setup, interactive 8-arm showcase, all 9 Studio views, fault drills, and FAQ.</span>
-          </span>
-          <span class="sec-meta">
-            <span class="tag">End Users</span>
-            <span class="chev" aria-hidden="true">⌄</span>
-          </span>
-        </button>
+        <h2 class="sec-heading">
+          <button type="button" class="sec-trigger" aria-expanded="true" aria-controls="body-user-guide">
+            <span class="sec-title-group">
+              <span class="sec-kicker">02 · User Guide</span>
+              <span class="sec-title">Meet Otti, the 8 Arms &amp; Studio</span>
+              <span class="sec-sub">First-run setup, interactive 8-arm showcase, all 9 Studio views, fault drills, and FAQ.</span>
+            </span>
+            <span class="sec-meta">
+              <span class="tag">End Users</span>
+              <span class="chev" aria-hidden="true">⌄</span>
+            </span>
+          </button>
+        </h2>
         <div class="acc-body" id="body-user-guide">
           <div class="acc-inner">
             <div class="sec-pad">
@@ -234,7 +236,7 @@
                   <span class="chev" aria-hidden="true">⌄</span>
                 </button>
                 <div class="acc-body"><div class="acc-inner"><div class="sub-pad">
-                  <p>Open <code>http://127.0.0.1:8080</code> (or <code>https://127.0.0.1:8443</code> with TLS 1.3). On a fresh database, <code>setup_required</code> is <code>true</code>: create your first <code>admin</code> user with a 12–256 character password. Setup permanently locks with HTTP <code>409</code> once the first account exists.</p>
+                  <p>Open <code>http://127.0.0.1:8080</code> (or <code>https://127.0.0.1:8443</code> with TLS 1.3 / 1.2). On a fresh database, <code>setup_required</code> is <code>true</code>: create your first <code>admin</code> user with a 12–256 character password. Setup permanently locks with HTTP <code>409</code> once the first account exists.</p>
                   <p>Genesis accounting funds <code>acct:operator</code> with <strong>100.00 KEX</strong> and each of the 8 arms with <strong>25.00 KEX</strong> (plus <strong>10.00 KEX</strong> bonded stake). Roles descend strictly: <code>admin</code> &gt; <code>operator</code> &gt; <code>agent</code> &gt; <code>viewer</code>. Self-registration (enabled in local dev, disabled in production config) places each new user as an <code>operator</code> in an isolated <code>ws_&lt;id&gt;</code> workspace.</p>
                 </div></div></div>
               </div>
@@ -266,9 +268,9 @@
                   <span class="chev" aria-hidden="true">⌄</span>
                 </button>
                 <div class="acc-body"><div class="acc-inner"><div class="sub-pad">
-                  <p><strong>Shortcuts:</strong> Press <kbd>/</kbd> to focus search, <kbd>Esc</kbd> to clear/close, <kbd>Tab</kbd> to move across controls, and <kbd>Enter</kbd>/<kbd>Space</kbd> to toggle accordions.</p>
-                  <p><strong>Does OctopAI include LLM weights or need a GPU?</strong> No. It runs on CPU-only hardware. Connect Ollama, <code>llama.cpp</code>, <code>BitNet.cpp</code>, <code>mistral.rs</code>, vLLM, OpenAI, Anthropic, or Gemini in Settings when you want neural inference.</p>
-                  <p><strong>Is KEX a public cryptocurrency?</strong> In <code>v1.0.1</code>, KEX is a node-local exact-integer accounting unit (1 KEX = 1,000,000 ukex) with hybrid-signed Merkle anchor export for future external settlement.</p>
+                  <p><strong>Shortcuts:</strong> In Studio, press <kbd>Cmd</kbd>/<kbd>Ctrl</kbd>+<kbd>K</kbd> for the command palette and <kbd>1</kbd>–<kbd>9</kbd> to switch views. In the Docs SPA, press <kbd>/</kbd> to focus search, <kbd>Esc</kbd> to clear search or close the mobile rail, <kbd>Tab</kbd> to move across controls, and <kbd>Enter</kbd>/<kbd>Space</kbd> to toggle accordions.</p>
+                  <p><strong>Does OctopAI include LLM weights or need a GPU?</strong> No. It runs on CPU-only hardware. Connect <a href="https://ollama.com/download" rel="noopener noreferrer">Ollama</a>, <a href="https://github.com/ggml-org/llama.cpp" rel="noopener noreferrer"><code>llama.cpp</code></a>, <a href="https://github.com/microsoft/BitNet" rel="noopener noreferrer"><code>BitNet.cpp</code></a>, <a href="https://github.com/EricLBuehler/mistral.rs" rel="noopener noreferrer"><code>mistral.rs</code></a>, <a href="https://docs.vllm.ai/en/latest/getting_started/installation/" rel="noopener noreferrer">vLLM</a>, <a href="https://lmstudio.ai/download" rel="noopener noreferrer">LM Studio</a>, OpenAI, Anthropic, or Gemini in Settings when you want neural inference.</p>
+                  <p><strong>Is KEX a public cryptocurrency?</strong> In <code>v1.1.0</code>, KEX is a node-local exact-integer accounting unit (1 KEX = 1,000,000 ukex) with hybrid-signed Merkle anchor export for future external settlement.</p>
                 </div></div></div>
               </div>
             </div>
@@ -278,26 +280,28 @@
 
       <!-- 3. INSTALLATION & OPERATIONS -->
       <section class="doc-section is-open" id="installation" data-audiences="operators,developers">
-        <button type="button" class="sec-trigger" aria-expanded="true" aria-controls="body-installation">
-          <span class="sec-title-group">
-            <span class="sec-kicker">03 · Installation &amp; Operations</span>
-            <h2>📦 Deploy, Secure &amp; Connect Adapters</h2>
-            <span class="sec-sub">Source builds, Docker/Podman, Compose, TLS 1.3, systemd, Kubernetes, and optional upstreams.</span>
-          </span>
-          <span class="sec-meta">
-            <span class="tag">Operators</span>
-            <span class="chev" aria-hidden="true">⌄</span>
-          </span>
-        </button>
+        <h2 class="sec-heading">
+          <button type="button" class="sec-trigger" aria-expanded="true" aria-controls="body-installation">
+            <span class="sec-title-group">
+              <span class="sec-kicker">03 · Installation &amp; Operations</span>
+              <span class="sec-title">Deploy, Secure &amp; Connect Adapters</span>
+              <span class="sec-sub">Source builds, Podman/Docker, Compose, TLS 1.3 / 1.2, systemd, Kubernetes, and optional upstreams.</span>
+            </span>
+            <span class="sec-meta">
+              <span class="tag">Operators</span>
+              <span class="chev" aria-hidden="true">⌄</span>
+            </span>
+          </button>
+        </h2>
         <div class="acc-body" id="body-installation">
           <div class="acc-inner">
             <div class="sec-pad">
               <div>
                 <div class="tab-row" role="tablist" aria-label="Deployment method">
                   <button type="button" class="seg-btn is-active" role="tab" aria-selected="true" data-inst="source">Source</button>
-                  <button type="button" class="seg-btn" role="tab" aria-selected="false" data-inst="container">Docker / Podman</button>
+                  <button type="button" class="seg-btn" role="tab" aria-selected="false" data-inst="container">Podman / Docker</button>
                   <button type="button" class="seg-btn" role="tab" aria-selected="false" data-inst="compose">Compose</button>
-                  <button type="button" class="seg-btn" role="tab" aria-selected="false" data-inst="tls">TLS 1.3</button>
+                  <button type="button" class="seg-btn" role="tab" aria-selected="false" data-inst="tls">TLS 1.3 / 1.2</button>
                   <button type="button" class="seg-btn" role="tab" aria-selected="false" data-inst="systemd">systemd</button>
                   <button type="button" class="seg-btn" role="tab" aria-selected="false" data-inst="k8s">Kubernetes &amp; Backup</button>
                 </div>
@@ -312,7 +316,32 @@
               </div>
 
               <div class="callout callout-warn">
-                <strong>Production gate:</strong> When <code>OCTOPAI_ENV=production</code>, <code>octopai-node</code> fails closed if <code>OCTOPAI_MASTER_KEY</code> (64 hex chars = 32 bytes) is unset. For local/LAN upstreams like Ollama or Qdrant, explicitly set <code>OCTOPAI_ALLOW_PRIVATE_UPSTREAMS=true</code>; cloud metadata ranges (<code>169.254.0.0/16</code>, <code>fe80::/10</code>) stay blocked.
+                <strong>Production gate:</strong> When <code>OCTOPAI_ENV=production</code>, <code>octopai-node</code> fails closed if <code>OCTOPAI_MASTER_KEY</code> (64 hex chars = 32 bytes) is unset and unconditionally enforces <code>Secure</code> <code>__Host-</code> cookies and HSTS. For local/LAN upstreams like Ollama or Qdrant, explicitly set <code>OCTOPAI_ALLOW_PRIVATE_UPSTREAMS=true</code>; cloud metadata ranges (<code>169.254.0.0/16</code>, <code>fe80::/10</code>) stay blocked.
+              </div>
+
+              <div class="callout">
+                <strong>Prerequisites &amp; official downloads:</strong>
+                <a href="https://podman.io/docs/installation" rel="noopener noreferrer">Podman</a> (primary),
+                <a href="https://github.com/containers/podman-compose" rel="noopener noreferrer">Podman Compose</a>,
+                <a href="https://docs.docker.com/get-started/get-docker/" rel="noopener noreferrer">Docker</a> (backup),
+                <a href="https://docs.docker.com/compose/install/" rel="noopener noreferrer">Docker Compose</a>,
+                <a href="https://rustup.rs/" rel="noopener noreferrer">Rust / rustup</a> (1.82+),
+                <a href="https://nodejs.org/en/download" rel="noopener noreferrer">Node.js</a> (20.19+ or 22.12+),
+                <a href="https://docs.npmjs.com/downloading-and-installing-node-js-and-npm" rel="noopener noreferrer">npm</a>,
+                <a href="https://git-scm.com/downloads" rel="noopener noreferrer">Git</a>,
+                <a href="https://jj-vcs.github.io/jj/latest/install-and-setup/" rel="noopener noreferrer">Jujutsu (<code>jj</code>)</a>,
+                <a href="https://www.gnu.org/software/make/" rel="noopener noreferrer">GNU Make</a>,
+                <a href="https://openssl-library.org/source/" rel="noopener noreferrer">OpenSSL</a>,
+                <a href="https://curl.se/download.html" rel="noopener noreferrer">curl</a>,
+                <a href="https://www.sqlite.org/download.html" rel="noopener noreferrer">SQLite</a>,
+                <a href="https://www.python.org/downloads/" rel="noopener noreferrer">Python 3</a>,
+                <a href="https://kubernetes.io/docs/tasks/tools/" rel="noopener noreferrer">kubectl</a>,
+                <a href="https://prometheus.io/download/" rel="noopener noreferrer">Prometheus</a>,
+                <a href="https://systemd.io/" rel="noopener noreferrer">systemd</a>,
+                <a href="https://caddyserver.com/download" rel="noopener noreferrer">Caddy</a>,
+                <a href="https://nginx.org/en/download.html" rel="noopener noreferrer">Nginx</a>,
+                <a href="https://www.envoyproxy.io/docs/envoy/latest/start/install" rel="noopener noreferrer">Envoy</a>,
+                <a href="https://letsencrypt.org/getting-started/" rel="noopener noreferrer">Let's Encrypt</a>.
               </div>
 
               <div class="table-wrap">
@@ -326,12 +355,12 @@
                     </tr>
                   </thead>
                   <tbody>
-                    <tr><td>Ollama / <code>llama.cpp</code> / <code>BitNet.cpp</code> / <code>mistral.rs</code> / vLLM</td><td><code>openai_compat</code></td><td><code>http://127.0.0.1:11434/v1</code></td><td>Self-hosted local or quantized 1.58-bit inference</td></tr>
+                    <tr><td><a href="https://ollama.com/download" rel="noopener noreferrer">Ollama</a> / <a href="https://github.com/ggml-org/llama.cpp" rel="noopener noreferrer"><code>llama.cpp</code></a> / <a href="https://github.com/microsoft/BitNet" rel="noopener noreferrer"><code>BitNet.cpp</code></a> / <a href="https://github.com/EricLBuehler/mistral.rs" rel="noopener noreferrer"><code>mistral.rs</code></a> / <a href="https://docs.vllm.ai/en/latest/getting_started/installation/" rel="noopener noreferrer">vLLM</a> / <a href="https://lmstudio.ai/download" rel="noopener noreferrer">LM Studio</a></td><td><code>openai_compat</code></td><td><code>http://127.0.0.1:11434/v1</code></td><td>Self-hosted local or quantized 1.58-bit inference</td></tr>
                     <tr><td>OpenAI</td><td><code>openai_compat</code></td><td><code>https://api.openai.com/v1</code></td><td>API key sealed at rest with AES-256-GCM</td></tr>
                     <tr><td>Anthropic</td><td><code>anthropic</code></td><td><code>https://api.anthropic.com</code></td><td>API key sealed; only masked hint returned</td></tr>
                     <tr><td>Gemini API</td><td><code>gemini</code></td><td><code>https://generativelanguage.googleapis.com</code></td><td>API key sealed; only masked hint returned</td></tr>
-                    <tr><td>Qdrant</td><td><code>qdrant</code></td><td><code>http://127.0.0.1:6333</code></td><td>Registration only in v1.0.1 (live vector sync <code>PLANNED</code>)</td></tr>
-                    <tr><td>Zenoh REST plugin</td><td><code>zenoh_rest</code></td><td><code>http://127.0.0.1:8001</code></td><td>Registration only in v1.0.1 (live REST forwarding <code>PLANNED</code>)</td></tr>
+                    <tr><td><a href="https://qdrant.tech/documentation/guides/installation/" rel="noopener noreferrer">Qdrant</a></td><td><code>qdrant</code></td><td><code>http://127.0.0.1:6333</code></td><td>Registration only in v1.1.0 (live vector sync <code>PLANNED</code>)</td></tr>
+                    <tr><td><a href="https://zenoh.io/docs/getting-started/installation/" rel="noopener noreferrer">Zenoh</a> REST plugin</td><td><code>zenoh_rest</code></td><td><code>http://127.0.0.1:8001</code></td><td>Registration only in v1.1.0 (live REST forwarding <code>PLANNED</code>)</td></tr>
                   </tbody>
                 </table>
               </div>
@@ -342,24 +371,26 @@
 
       <!-- 4. ARCHITECTURE & 5-TIER STACK -->
       <section class="doc-section is-open" id="architecture" data-audiences="developers,operators,investors">
-        <button type="button" class="sec-trigger" aria-expanded="true" aria-controls="body-architecture">
-          <span class="sec-title-group">
-            <span class="sec-kicker">04 · Architecture &amp; Consensus</span>
-            <h2>🏗️ 5-Tier Stack, BFT Stepper &amp; 300 ms Voice Loop</h2>
-            <span class="sec-sub">Interactive animated SVG diagrams tracing the March 2026 Blueprint into v1.0.1.</span>
-          </span>
-          <span class="sec-meta">
-            <span class="tag tag-indigo">Interactive SVG</span>
-            <span class="chev" aria-hidden="true">⌄</span>
-          </span>
-        </button>
+        <h2 class="sec-heading">
+          <button type="button" class="sec-trigger" aria-expanded="true" aria-controls="body-architecture">
+            <span class="sec-title-group">
+              <span class="sec-kicker">04 · Architecture &amp; Consensus</span>
+              <span class="sec-title">5-Tier Stack, BFT Stepper &amp; 300 ms Voice Loop</span>
+              <span class="sec-sub">Interactive animated SVG diagrams tracing the March 2026 Blueprint into v1.1.0.</span>
+            </span>
+            <span class="sec-meta">
+              <span class="tag tag-indigo">Interactive SVG</span>
+              <span class="chev" aria-hidden="true">⌄</span>
+            </span>
+          </button>
+        </h2>
         <div class="acc-body" id="body-architecture">
           <div class="acc-inner">
             <div class="sec-pad">
               <!-- 4A: 5-Tier Isometric Stack -->
               <div class="panel">
                 <h3>5-Tier Cognitive Fabric Stack</h3>
-                <p class="panel-sub">Click any layer to inspect how the March 2026 Blueprint maps to <code>v1.0.1</code> crates, protocols, and roadmap boundaries.</p>
+                <p class="panel-sub">Click any layer to inspect how the March 2026 Blueprint maps to <code>v1.1.0</code> crates, protocols, and roadmap boundaries.</p>
                 <div class="diagram-split">
                   <svg id="tier-svg" class="svg-stage" viewBox="0 0 540 430" role="img" aria-label="Interactive 5-tier isometric Cognitive Fabric stack"></svg>
                   <div class="inspector" id="tier-inspector" aria-live="polite"></div>
@@ -429,17 +460,19 @@
 
       <!-- 5. INTERACTIVE CHARTS & CALCULATORS -->
       <section class="doc-section is-open" id="charts" data-audiences="users,developers,operators,investors">
-        <button type="button" class="sec-trigger" aria-expanded="true" aria-controls="body-charts">
-          <span class="sec-title-group">
-            <span class="sec-kicker">05 · Charts &amp; Calculators</span>
-            <h2>📊 Formula-Driven Scaling &amp; Live Codec Lab</h2>
-            <span class="sec-sub">Every chart uses exact algebra or live client-side UTF-8 encoding — zero fabricated benchmarks.</span>
-          </span>
-          <span class="sec-meta">
-            <span class="tag tag-impl">Exact Math</span>
-            <span class="chev" aria-hidden="true">⌄</span>
-          </span>
-        </button>
+        <h2 class="sec-heading">
+          <button type="button" class="sec-trigger" aria-expanded="true" aria-controls="body-charts">
+            <span class="sec-title-group">
+              <span class="sec-kicker">05 · Charts &amp; Calculators</span>
+              <span class="sec-title">Formula-Driven Scaling &amp; Live Codec Lab</span>
+              <span class="sec-sub">Every chart uses exact algebra or live client-side UTF-8 encoding — zero fabricated benchmarks.</span>
+            </span>
+            <span class="sec-meta">
+              <span class="tag tag-impl">Exact Math</span>
+              <span class="chev" aria-hidden="true">⌄</span>
+            </span>
+          </button>
+        </h2>
         <div class="acc-body" id="body-charts">
           <div class="acc-inner">
             <div class="sec-pad">
@@ -559,17 +592,19 @@
 
       <!-- 6. DEVELOPER GUIDE & PROTOCOLS -->
       <section class="doc-section is-open" id="developers" data-audiences="developers">
-        <button type="button" class="sec-trigger" aria-expanded="true" aria-controls="body-developers">
-          <span class="sec-title-group">
-            <span class="sec-kicker">06 · Developers &amp; Protocols</span>
-            <h2>🛠️ 8-Crate Workspace, MCP, A2A &amp; Wasm Actors</h2>
-            <span class="sec-sub">Safe Rust layout, protocol surfaces, built-in Wasm kernels, and a custom actor walkthrough.</span>
-          </span>
-          <span class="sec-meta">
-            <span class="tag">Developers</span>
-            <span class="chev" aria-hidden="true">⌄</span>
-          </span>
-        </button>
+        <h2 class="sec-heading">
+          <button type="button" class="sec-trigger" aria-expanded="true" aria-controls="body-developers">
+            <span class="sec-title-group">
+              <span class="sec-kicker">06 · Developers &amp; Protocols</span>
+              <span class="sec-title">8-Crate Workspace, MCP, A2A &amp; Wasm Actors</span>
+              <span class="sec-sub">Safe Rust layout, protocol surfaces, built-in Wasm kernels, and a custom actor walkthrough.</span>
+            </span>
+            <span class="sec-meta">
+              <span class="tag">Developers</span>
+              <span class="chev" aria-hidden="true">⌄</span>
+            </span>
+          </button>
+        </h2>
         <div class="acc-body" id="body-developers">
           <div class="acc-inner">
             <div class="sec-pad">
@@ -605,7 +640,7 @@
 
               <div class="panel">
                 <h3>Build &amp; Upload a Custom Wasm Actor (Zero Host Imports)</h3>
-                <p class="panel-sub"><code>octopai-sandbox</code> ships 4 built-in modules (<code>octo-math</code>, <code>octo-score</code>, <code>octo-hash</code>, <code>octo-spin-guard</code>) and accepts custom <code>.wasm</code> binaries up to 256 KiB with zero imports.</p>
+                <p class="panel-sub"><code>octopai-sandbox</code> ships 4 built-in modules (<code>octo-math</code>, <code>octo-score</code>, <code>octo-hash</code>, <code>octo-spin-guard</code>) on <a href="https://github.com/wasmi-labs/wasmi" rel="noopener noreferrer"><code>wasmi</code></a> and accepts custom <code>.wasm</code> binaries up to 256 KiB with zero imports (assemble <code>.wat</code> with <a href="https://github.com/WebAssembly/wabt/releases" rel="noopener noreferrer"><code>wat2wasm</code></a>; check Rust coverage with <a href="https://github.com/taiki-e/cargo-llvm-cov#installation" rel="noopener noreferrer"><code>cargo-llvm-cov</code></a>).</p>
                 <div class="code-wrap">
                   <div class="code-head">
                     <span>wat + bash · custom actor</span>
@@ -636,7 +671,7 @@ curl -sf -X POST http://127.0.0.1:8080/api/v1/sandbox/upload \
                 <pre><code id="dev-verify">cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-npx --prefix web tsc --noEmit &amp;&amp; npm --prefix web test &amp;&amp; npm --prefix web run build</code></pre>
+npm --prefix web run typecheck &amp;&amp; npm --prefix web test &amp;&amp; npm --prefix web run build</code></pre>
               </div>
             </div>
           </div>
@@ -645,23 +680,25 @@ npx --prefix web tsc --noEmit &amp;&amp; npm --prefix web test &amp;&amp; npm --
 
       <!-- 7. KEYEXCHANGE ECONOMICS -->
       <section class="doc-section is-open" id="economics" data-audiences="investors,developers,operators">
-        <button type="button" class="sec-trigger" aria-expanded="true" aria-controls="body-economics">
-          <span class="sec-title-group">
-            <span class="sec-kicker">07 · KeyExchange.org Economics</span>
-            <h2>⚖️ Double-Entry Ledger, AP2, x402 &amp; Royalties</h2>
-            <span class="sec-sub">Animated settlement flow plus an exact integer pricing and 5% parent royalty calculator.</span>
-          </span>
-          <span class="sec-meta">
-            <span class="tag">Investors &amp; Builders</span>
-            <span class="chev" aria-hidden="true">⌄</span>
-          </span>
-        </button>
+        <h2 class="sec-heading">
+          <button type="button" class="sec-trigger" aria-expanded="true" aria-controls="body-economics">
+            <span class="sec-title-group">
+              <span class="sec-kicker">07 · KeyExchange.org Economics</span>
+              <span class="sec-title">Double-Entry Ledger, AP2, x402 &amp; Royalties</span>
+              <span class="sec-sub">Animated settlement flow plus an exact integer pricing and 5% parent royalty calculator.</span>
+            </span>
+            <span class="sec-meta">
+              <span class="tag">Investors &amp; Builders</span>
+              <span class="chev" aria-hidden="true">⌄</span>
+            </span>
+          </button>
+        </h2>
         <div class="acc-body" id="body-economics">
           <div class="acc-inner">
             <div class="sec-pad">
               <div class="panel">
                 <h3>Settlement Pipeline (Click Any Stage)</h3>
-                <p class="panel-sub">From bounded human intent to hybrid-signed Merkle checkpoint. In <code>v1.0.1</code>, KEX is a node-local accounting unit; live Substrate parachain relaying is <code>PLANNED</code>.</p>
+                <p class="panel-sub">From bounded human intent to hybrid-signed Merkle checkpoint. In <code>v1.1.0</code>, KEX is a node-local accounting unit; live <a href="https://docs.polkadot.com/develop/parachains/install-polkadot-sdk/" rel="noopener noreferrer">Substrate</a> parachain relaying is <code>PLANNED</code>.</p>
                 <svg id="econ-svg" class="svg-stage" viewBox="0 0 820 140" role="img" aria-label="Animated AP2 to Escrow to x402 to Double-Entry to Merkle Anchor settlement flow"></svg>
                 <div class="callout" id="econ-detail" aria-live="polite"></div>
               </div>
@@ -697,17 +734,19 @@ npx --prefix web tsc --noEmit &amp;&amp; npm --prefix web test &amp;&amp; npm --
 
       <!-- 8. 2026 RESEARCH & SECURITY -->
       <section class="doc-section is-open" id="research-security" data-audiences="investors,operators,developers">
-        <button type="button" class="sec-trigger" aria-expanded="true" aria-controls="body-research-security">
-          <span class="sec-title-group">
-            <span class="sec-kicker">08 · 2026 Research &amp; Security</span>
-            <h2>🔒 Stack Choices, Cryptography &amp; Threat Model</h2>
-            <span class="sec-sub">Why each December 2026 technology was selected, plus cryptographic primitives and known limits.</span>
-          </span>
-          <span class="sec-meta">
-            <span class="tag">Security</span>
-            <span class="chev" aria-hidden="true">⌄</span>
-          </span>
-        </button>
+        <h2 class="sec-heading">
+          <button type="button" class="sec-trigger" aria-expanded="true" aria-controls="body-research-security">
+            <span class="sec-title-group">
+              <span class="sec-kicker">08 · 2026 Research &amp; Security</span>
+              <span class="sec-title">Stack Choices, Cryptography &amp; Threat Model</span>
+              <span class="sec-sub">Why each December 2026 technology was selected, plus cryptographic primitives and known limits.</span>
+            </span>
+            <span class="sec-meta">
+              <span class="tag">Security</span>
+              <span class="chev" aria-hidden="true">⌄</span>
+            </span>
+          </button>
+        </h2>
         <div class="acc-body" id="body-research-security">
           <div class="acc-inner">
             <div class="sec-pad">
@@ -733,8 +772,8 @@ npx --prefix web tsc --noEmit &amp;&amp; npm --prefix web test &amp;&amp; npm --
                   <p>Encrypts optional external provider API keys at rest under <code>OCTOPAI_MASTER_KEY</code>; never returned in GETs.</p>
                 </div>
                 <div class="mini-card">
-                  <h4>TLS 1.3 (<code>rustls</code>) <span class="tag tag-impl">Transport</span></h4>
-                  <p>Pure-Rust TLS 1.3 enabling <code>__Host-</code> and <code>Secure</code> cookies alongside strict CSP and CSRF tokens.</p>
+                  <h4>TLS 1.3 / 1.2 (<code>rustls</code>) <span class="tag tag-impl">Transport</span></h4>
+                  <p>Pure-Rust TLS 1.3 / 1.2 enabling <code>__Host-</code> and <code>Secure</code> cookies alongside strict CSP and CSRF tokens.</p>
                 </div>
               </div>
 
@@ -744,24 +783,24 @@ npx --prefix web tsc --noEmit &amp;&amp; npm --prefix web test &amp;&amp; npm --
                     <tr>
                       <th>Layer</th>
                       <th>Legacy Choice</th>
-                      <th>OctopAI v1.0.1 (Dec 2026)</th>
+                      <th>OctopAI v1.1.0 (Dec 2026)</th>
                       <th>Why</th>
                     </tr>
                   </thead>
                   <tbody>
-                    <tr><td>Runtime</td><td>GC microservices</td><td>Rust 1.82+ (<code>unsafe_code = "forbid"</code>) + Axum 0.8</td><td>No GC pauses, single stripped binary</td></tr>
-                    <tr><td>Sandbox</td><td>Containers / JIT</td><td><code>wasmi</code> 0.40 (WASI 0.3 &amp; Firecracker planned)</td><td>No JIT surface, deterministic fuel traps, 0 imports</td></tr>
+                    <tr><td>Runtime</td><td>GC microservices</td><td><a href="https://rustup.rs/" rel="noopener noreferrer">Rust</a> 1.82+ (<code>unsafe_code = "forbid"</code>) + Axum 0.8</td><td>No GC pauses, single stripped binary</td></tr>
+                    <tr><td>Sandbox</td><td>Containers / JIT</td><td><a href="https://github.com/wasmi-labs/wasmi" rel="noopener noreferrer"><code>wasmi</code></a> 0.40 (WASI 0.3 &amp; <a href="https://firecracker-microvm.github.io/" rel="noopener noreferrer">Firecracker</a> planned)</td><td>No JIT surface, deterministic fuel traps, 0 imports</td></tr>
                     <tr><td>Protocols</td><td>Custom wrappers</td><td>MCP <code>2026-07-28</code> + A2A <code>1.0</code></td><td>Stateless MRTR-aligned tools + opaque-peer delegation</td></tr>
                     <tr><td>Consensus</td><td>Raft (crash-only)</td><td>OctopAI-BFT (Tendermint/Simplex-inspired)</td><td>Handles Byzantine faults, deterministic finality, slashing</td></tr>
                     <tr><td>Codecs</td><td>Raw JSON + full f32</td><td>TOON <code>1.0</code> + Graphlink v2 + 1-bit prefilter</td><td>Drops repeated keys and unchanged vector dims</td></tr>
                     <tr><td>Accounting</td><td>Float balances</td><td><code>i128</code> double-entry + AP2 + <code>x402</code></td><td>Zero rounding drift, bounded spend, HTTP-native pay</td></tr>
-                    <tr><td>Mesh</td><td>JVM Kafka</td><td>WAL-backed key-expr + HTTPS peers</td><td>Zero JVM; Zenoh/NATS/Iggy/Iroh planned for v1.2.x</td></tr>
+                    <tr><td>Mesh</td><td>JVM Kafka</td><td>WAL-backed key-expr + HTTPS peers</td><td>Zero JVM; <a href="https://zenoh.io/docs/getting-started/installation/" rel="noopener noreferrer">Zenoh</a>/<a href="https://docs.nats.io/running-a-nats-service/introduction/installation" rel="noopener noreferrer">NATS</a>/<a href="https://iggy.rs/" rel="noopener noreferrer">Iggy</a>/Iroh planned for v1.2.x</td></tr>
                   </tbody>
                 </table>
               </div>
 
               <div class="callout">
-                <strong>Vulnerability disclosure &amp; limits:</strong> Report security issues privately to <code>ash@keyexchange.org</code> with subject <code>[SECURITY] OctopAI</code>. Note that OAuth2/OIDC SSO, WebAuthn MFA, live HIBP checks, and native Firecracker orchestration are <code>PLANNED</code> and not yet included in <code>v1.0.1</code>.
+                <strong>Vulnerability disclosure &amp; limits:</strong> Report security issues privately to <code>ash@keyexchange.org</code> with subject <code>[SECURITY] OctopAI</code>. Note that OAuth2/OIDC SSO, WebAuthn MFA, live HIBP checks, and native Firecracker orchestration are <code>PLANNED</code> and not yet included in <code>v1.1.0</code>.
               </div>
             </div>
           </div>
@@ -770,17 +809,19 @@ npx --prefix web tsc --noEmit &amp;&amp; npm --prefix web test &amp;&amp; npm --
 
       <!-- 9. DEEP DRILL-IN EXPLORER -->
       <section class="doc-section drill-down is-open" id="explorer" data-audiences="users,developers,operators,investors">
-        <button type="button" class="sec-trigger" aria-expanded="true" aria-controls="body-explorer">
-          <span class="sec-title-group">
-            <span class="sec-kicker">09 · Deep Drill-In Explorer</span>
-            <h2>🔎 Deep Drill-Down Reference Inspector</h2>
-            <span class="sec-sub">Drill down into every API endpoint, Rust crate, binary wire format, config key, status row, and error code.</span>
-          </span>
-          <span class="sec-meta">
-            <span class="tag tag-get" id="ep-tally-tag">API + Specs</span>
-            <span class="chev" aria-hidden="true">⌄</span>
-          </span>
-        </button>
+        <h2 class="sec-heading">
+          <button type="button" class="sec-trigger" aria-expanded="true" aria-controls="body-explorer">
+            <span class="sec-title-group">
+              <span class="sec-kicker">09 · Deep Drill-In Explorer</span>
+              <span class="sec-title">Deep Drill-Down Reference Inspector</span>
+              <span class="sec-sub">Drill down into every API endpoint, Rust crate, binary wire format, config key, status row, and error code.</span>
+            </span>
+            <span class="sec-meta">
+              <span class="tag tag-get" id="ep-tally-tag">API + Specs</span>
+              <span class="chev" aria-hidden="true">⌄</span>
+            </span>
+          </button>
+        </h2>
         <div class="acc-body" id="body-explorer">
           <div class="acc-inner">
             <div class="sec-pad">
@@ -849,7 +890,7 @@ npx --prefix web tsc --noEmit &amp;&amp; npm --prefix web test &amp;&amp; npm --
   <footer class="site-footer">
     <div class="footer-inner">
       <img class="footer-mascot" src="./assets/brand/otti-mascot.jpg" alt="Otti mascot">
-      <p>OctopAI v1.0.1 · Created by Prof Ash (ash@keyexchange.org) · KeyExchange.org · Apache-2.0 License</p>
+      <p>OctopAI v1.1.0 · Created by Prof Ash (ash@keyexchange.org) · KeyExchange.org · Apache-2.0 License</p>
       <p class="formula-note">Full Markdown guides live in <code>docs/</code> · Original March 2026 Blueprint PDF preserved unchanged.</p>
     </div>
   </footer>

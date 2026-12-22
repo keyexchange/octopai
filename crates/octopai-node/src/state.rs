@@ -4,7 +4,7 @@ use crate::config::AppConfig;
 use crate::db;
 use crate::error::{ApiError, ApiResult};
 use axum::body::Body;
-use axum::extract::State;
+use axum::extract::{ConnectInfo, State};
 use axum::http::{header, HeaderMap, HeaderValue, Method, Request, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
@@ -15,14 +15,15 @@ use octopai_fabric::{
     compute_latency_stats, A2A_PROTOCOL_VERSION, MCP_PROTOCOL_VERSION, OCTOPAI_AUTHOR,
     OCTOPAI_VERSION,
 };
-use octopai_ledger::verify_ledger;
+use octopai_ledger::{verify_ledger, LEDGER_GENESIS_HASH};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, Semaphore};
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -72,32 +73,70 @@ pub struct AuthUser {
 pub struct MeshEvent {
     pub seq: i64,
     pub id: String,
+    #[serde(default)]
+    pub workspace_id: String,
     pub key_expr: String,
     pub event_type: String,
     pub payload: Value,
     pub created_at: String,
 }
 
+/// Whether a user in `user_workspace_id` may observe a mesh event tagged with `ev_workspace_id`.
+/// Empty `ev_workspace_id` denotes a global node-wide event (visible to default workspace, or to
+/// all workspaces for public `bft` block/slash events).
+pub fn can_see_mesh_event(
+    user_workspace_id: &str,
+    ev_workspace_id: &str,
+    event_type: &str,
+) -> bool {
+    ev_workspace_id == user_workspace_id
+        || (ev_workspace_id.is_empty()
+            && (user_workspace_id == db::DEFAULT_WORKSPACE || event_type == "bft"))
+}
+
+const MAX_RATE_LIMIT_BUCKETS: usize = 10_000;
+const RATE_LIMIT_PRUNE_INTERVAL: Duration = Duration::from_secs(5);
+
+struct RateLimiterInner {
+    buckets: HashMap<String, VecDeque<Instant>>,
+    last_prune: Option<Instant>,
+}
+
 /// Bounded in-memory sliding-window rate limiter (per key, 60-second window).
 pub struct RateLimiter {
-    buckets: Mutex<HashMap<String, VecDeque<Instant>>>,
+    inner: Mutex<RateLimiterInner>,
 }
 
 impl RateLimiter {
     pub fn new() -> Self {
         Self {
-            buckets: Mutex::new(HashMap::new()),
+            inner: Mutex::new(RateLimiterInner {
+                buckets: HashMap::new(),
+                last_prune: None,
+            }),
         }
     }
 
     pub fn allow(&self, key: &str, max_per_minute: u32) -> bool {
         let now = Instant::now();
         let window = Duration::from_secs(60);
-        let mut map = self.buckets.lock().unwrap_or_else(|e| e.into_inner());
-        if map.len() > 10_000 {
-            map.retain(|_, q| q.back().is_some_and(|&t| now.duration_since(t) < window));
+        let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        if guard.buckets.len() >= MAX_RATE_LIMIT_BUCKETS && !guard.buckets.contains_key(key) {
+            let should_prune = match guard.last_prune {
+                None => true,
+                Some(t) => now.duration_since(t) >= RATE_LIMIT_PRUNE_INTERVAL,
+            };
+            if should_prune {
+                guard
+                    .buckets
+                    .retain(|_, q| q.back().is_some_and(|&t| now.duration_since(t) < window));
+                guard.last_prune = Some(now);
+            }
+            if guard.buckets.len() >= MAX_RATE_LIMIT_BUCKETS {
+                return false;
+            }
         }
-        let q = map.entry(key.to_string()).or_default();
+        let q = guard.buckets.entry(key.to_string()).or_default();
         while let Some(&front) = q.front() {
             if now.duration_since(front) >= window {
                 q.pop_front();
@@ -119,6 +158,14 @@ impl Default for RateLimiter {
     }
 }
 
+#[derive(Debug, Clone)]
+struct CachedLedgerCheck {
+    entries_count: i64,
+    max_seq: i64,
+    head_hash: String,
+    chain_valid: bool,
+}
+
 pub struct AppState {
     pub config: AppConfig,
     pub db: Mutex<Connection>,
@@ -130,6 +177,8 @@ pub struct AppState {
     pub http_client: reqwest::Client,
     pub limiter: RateLimiter,
     pub auth_limiter: RateLimiter,
+    pub task_semaphore: Arc<Semaphore>,
+    ledger_cache: Mutex<Option<CachedLedgerCheck>>,
 }
 
 pub type SharedState = Arc<AppState>;
@@ -158,6 +207,8 @@ impl AppState {
             http_client,
             limiter: RateLimiter::new(),
             auth_limiter: RateLimiter::new(),
+            task_semaphore: Arc::new(Semaphore::new(32)),
+            ledger_cache: Mutex::new(None),
         }))
     }
 
@@ -186,9 +237,12 @@ impl AppState {
         format!("{name}={value}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age_secs}{secure}")
     }
 
-    pub fn emit_event(
+    /// Persist a mesh event inside an open SQLite transaction WITHOUT broadcasting it yet.
+    /// Call [`Self::broadcast_events`] only after the transaction commits.
+    pub fn record_event_in_tx(
         &self,
-        conn: &Connection,
+        tx: &Connection,
+        workspace_id: &str,
         key_expr: &str,
         event_type: &str,
         payload: Value,
@@ -196,39 +250,72 @@ impl AppState {
         let id = format!("evt_{}", Uuid::new_v4().simple());
         let now = Utc::now().to_rfc3339();
         let payload_s = serde_json::to_string(&payload).unwrap_or_else(|_| "{}".into());
-        if conn
+        if tx
             .execute(
-                "INSERT INTO mesh_events (id, key_expr, event_type, payload_json, created_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![id, key_expr, event_type, payload_s, now],
+                "INSERT INTO mesh_events (id, workspace_id, key_expr, event_type, payload_json, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![id, workspace_id, key_expr, event_type, payload_s, now],
             )
             .is_err()
         {
             return None;
         }
-        let seq = conn.last_insert_rowid();
-        let ev = MeshEvent {
+        let seq = tx.last_insert_rowid();
+        Some(MeshEvent {
             seq,
             id,
+            workspace_id: workspace_id.into(),
             key_expr: key_expr.into(),
             event_type: event_type.into(),
             payload,
             created_at: now,
-        };
+        })
+    }
+
+    /// Fan out previously committed events to live SSE subscribers.
+    pub fn broadcast_events(&self, events: &[MeshEvent]) {
+        for ev in events {
+            let _ = self.events_tx.send(ev.clone());
+        }
+    }
+
+    /// Persist and broadcast a workspace-scoped mesh event.
+    pub fn emit_workspace_event(
+        &self,
+        conn: &Connection,
+        workspace_id: &str,
+        key_expr: &str,
+        event_type: &str,
+        payload: Value,
+    ) -> Option<MeshEvent> {
+        let ev = self.record_event_in_tx(conn, workspace_id, key_expr, event_type, payload)?;
         let _ = self.events_tx.send(ev.clone());
         Some(ev)
     }
 
-    /// Execute a BFT consensus round, persist any finalized block & slashing evidence,
-    /// quarantine equivocators, and post double-entry stake slashes to `acct:slash-pool`.
-    pub fn execute_bft_and_persist(
+    /// Persist and broadcast a global node-wide mesh event (`workspace_id = ""`).
+    pub fn emit_event(
         &self,
         conn: &Connection,
+        key_expr: &str,
+        event_type: &str,
+        payload: Value,
+    ) -> Option<MeshEvent> {
+        self.emit_workspace_event(conn, "", key_expr, event_type, payload)
+    }
+
+    /// Execute a BFT consensus round inside an already-open SQLite transaction, persist any
+    /// finalized block & slashing evidence, quarantine equivocators, and post double-entry stake
+    /// slashes to `acct:slash-pool`. Returns collected mesh events so callers broadcast them via
+    /// [`Self::broadcast_events`] ONLY after the transaction commits.
+    pub fn execute_bft_and_persist_in_tx(
+        &self,
+        tx: &Connection,
         topic: &str,
         payload: &str,
         overrides: Option<&BTreeMap<String, FaultMode>>,
-    ) -> ApiResult<BftOutcome> {
-        let mut validators = db::load_validators(conn, &self.secret_box)
+    ) -> ApiResult<(BftOutcome, Vec<MeshEvent>)> {
+        let mut validators = db::load_validators(tx, &self.secret_box)
             .map_err(|e| ApiError::internal("load_validators", e))?;
         if let Some(map) = overrides {
             for v in &mut validators {
@@ -237,7 +324,7 @@ impl AppState {
                 }
             }
         }
-        let (last_h, prev_hash): (u64, String) = conn
+        let (last_h, prev_hash): (u64, String) = tx
             .query_row(
                 "SELECT height, block_hash FROM bft_blocks ORDER BY height DESC LIMIT 1",
                 [],
@@ -257,11 +344,13 @@ impl AppState {
         )
         .map_err(|e| ApiError::bad_request(e.to_string()))?;
 
+        let mut pending_events = Vec::new();
+
         // Persist slashing evidence & quarantine equivocating arms
         for slash in &outcome.new_slashes {
             let sjson =
                 serde_json::to_string(slash).map_err(|e| ApiError::internal("slash_json", e))?;
-            conn.execute(
+            tx.execute(
                 "INSERT INTO bft_slashes (id, validator_id, height, slash_json, created_at)
                  VALUES (?1, ?2, ?3, ?4, ?5)",
                 params![
@@ -273,7 +362,7 @@ impl AppState {
                 ],
             )
             .map_err(|e| ApiError::internal("insert_slash", e))?;
-            conn.execute(
+            tx.execute(
                 "UPDATE arms SET status = 'quarantined',
                                  circuit_state = 'open',
                                  trust_score = MAX(0.10, trust_score - 0.35),
@@ -286,7 +375,7 @@ impl AppState {
 
             if slash.slashed_ukex > 0 {
                 let wallet = format!("acct:{}", slash.validator_id);
-                let bal: i64 = conn
+                let bal: i64 = tx
                     .query_row(
                         "SELECT balance_ukex FROM accounts WHERE id = ?1",
                         params![wallet],
@@ -295,8 +384,8 @@ impl AppState {
                     .unwrap_or(0);
                 let actual = slash.slashed_ukex.min(bal);
                 if actual > 0 {
-                    let _ = db::post_ledger_entry(
-                        conn,
+                    db::post_ledger_entry_in_tx(
+                        tx,
                         &self.identity.ed25519,
                         &wallet,
                         db::ACCT_SLASH_POOL,
@@ -308,11 +397,13 @@ impl AppState {
                         ),
                         Some(&slash.id),
                         None,
-                    );
+                    )
+                    .map_err(|e| ApiError::internal("slash_ledger", e))?;
                 }
             }
-            self.emit_event(
-                conn,
+            if let Some(ev) = self.record_event_in_tx(
+                tx,
+                "",
                 &format!(
                     "octopai/{}/bft/slash/{}",
                     self.config.node.fabric_name, slash.validator_id
@@ -326,13 +417,15 @@ impl AppState {
                     "slashed_ukex": slash.slashed_ukex,
                     "reason": slash.reason,
                 }),
-            );
+            ) {
+                pending_events.push(ev);
+            }
         }
 
         if let Some(blk) = &outcome.block {
             let bjson =
                 serde_json::to_string(blk).map_err(|e| ApiError::internal("block_json", e))?;
-            conn.execute(
+            tx.execute(
                 "INSERT INTO bft_blocks (height, block_hash, prev_hash, block_json, created_at)
                  VALUES (?1, ?2, ?3, ?4, ?5)",
                 params![
@@ -344,8 +437,9 @@ impl AppState {
                 ],
             )
             .map_err(|e| ApiError::internal("insert_block", e))?;
-            self.emit_event(
-                conn,
+            if let Some(ev) = self.record_event_in_tx(
+                tx,
+                "",
                 &format!("octopai/{}/bft/block", self.config.node.fabric_name),
                 "bft",
                 json!({
@@ -358,60 +452,163 @@ impl AppState {
                     "precommits": blk.precommits.len(),
                     "fast_path": outcome.round.fast_path,
                 }),
-            );
+            ) {
+                pending_events.push(ev);
+            }
         }
-        Ok(outcome)
+        Ok((outcome, pending_events))
+    }
+
+    /// Lightweight ledger health check for `/readyz` and `/api/v1/status`.
+    /// Checks `SUM(balance_ukex) == 0` in SQL and caches full Ed25519 chain verification keyed by
+    /// `(entries_count, max_seq, head_hash)`. On cache miss, releases `self.db` before running
+    /// cryptographic verification so the SQLite lock is never held during signature replay.
+    pub fn fast_ledger_health(&self) -> ApiResult<(usize, bool, String)> {
+        let (sum_bal, entries_count, max_seq, head_hash, refresh_data) = {
+            let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
+            let sum_bal: i64 = conn
+                .query_row(
+                    "SELECT COALESCE(SUM(balance_ukex), 0) FROM accounts",
+                    [],
+                    |r| r.get(0),
+                )
+                .map_err(|e| ApiError::internal("ledger_sum", e))?;
+            let entries_count: i64 = conn
+                .query_row("SELECT COUNT(*) FROM ledger_entries", [], |r| r.get(0))
+                .map_err(|e| ApiError::internal("ledger_cnt", e))?;
+            let (max_seq, head_hash): (i64, String) = conn
+                .query_row(
+                    "SELECT seq, entry_hash FROM ledger_entries ORDER BY seq DESC LIMIT 1",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()
+                .map_err(|e| ApiError::internal("ledger_head", e))?
+                .unwrap_or((0, LEDGER_GENESIS_HASH.to_string()));
+
+            let cache_hit = {
+                let guard = self.ledger_cache.lock().unwrap_or_else(|e| e.into_inner());
+                guard.as_ref().and_then(|c| {
+                    if c.entries_count == entries_count
+                        && c.max_seq == max_seq
+                        && c.head_hash == head_hash
+                    {
+                        Some(c.chain_valid)
+                    } else {
+                        None
+                    }
+                })
+            };
+            if let Some(chain_valid) = cache_hit {
+                return Ok((
+                    entries_count as usize,
+                    sum_bal == 0 && chain_valid,
+                    head_hash,
+                ));
+            }
+            let accounts =
+                db::list_accounts(&conn).map_err(|e| ApiError::internal("status_acct", e))?;
+            let entries = db::list_ledger_entries(&conn, None)
+                .map_err(|e| ApiError::internal("status_entries", e))?;
+            (
+                sum_bal,
+                entries_count,
+                max_seq,
+                head_hash,
+                (accounts, entries),
+            )
+        };
+
+        let (accounts, entries) = refresh_data;
+        let inv = verify_ledger(&accounts, &entries, &self.identity.ed25519.public_key_hex());
+        {
+            let mut guard = self.ledger_cache.lock().unwrap_or_else(|e| e.into_inner());
+            *guard = Some(CachedLedgerCheck {
+                entries_count,
+                max_seq,
+                head_hash: head_hash.clone(),
+                chain_valid: inv.chain_valid,
+            });
+        }
+        Ok((
+            inv.entries_count,
+            sum_bal == 0 && inv.balanced && inv.chain_valid,
+            inv.head_hash,
+        ))
     }
 
     pub fn build_status_json(&self) -> ApiResult<Value> {
-        let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
-        let user_count: i64 = conn
-            .query_row("SELECT COUNT(*) FROM users", [], |r| r.get(0))
-            .map_err(|e| ApiError::internal("status_users", e))?;
-        let arms = db::list_arms(&conn).map_err(|e| ApiError::internal("status_arms", e))?;
-        let healthy = arms.iter().filter(|a| a.status != "quarantined").count();
-        let quarantined = arms.iter().filter(|a| a.status == "quarantined").count();
-        let quorum = compute_quorum(arms.len(), healthy, quarantined);
+        let (
+            user_count,
+            arms_total,
+            healthy,
+            quarantined,
+            quorum,
+            bft_height,
+            tasks_total,
+            memory_total,
+            wasm_runs_total,
+            products_total,
+            samples,
+        ) = {
+            let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
+            let user_count: i64 = conn
+                .query_row("SELECT COUNT(*) FROM users", [], |r| r.get(0))
+                .map_err(|e| ApiError::internal("status_users", e))?;
+            let arms = db::list_arms(&conn).map_err(|e| ApiError::internal("status_arms", e))?;
+            let healthy = arms.iter().filter(|a| a.status != "quarantined").count();
+            let quarantined = arms.iter().filter(|a| a.status == "quarantined").count();
+            let quorum = compute_quorum(arms.len(), healthy, quarantined);
 
-        let bft_height: i64 = conn
-            .query_row("SELECT COALESCE(MAX(height), 0) FROM bft_blocks", [], |r| {
-                r.get(0)
-            })
-            .unwrap_or(0);
-        let tasks_total: i64 = conn
-            .query_row("SELECT COUNT(*) FROM tasks", [], |r| r.get(0))
-            .unwrap_or(0);
-        let memory_total: i64 = conn
-            .query_row("SELECT COUNT(*) FROM memories", [], |r| r.get(0))
-            .unwrap_or(0);
-        let wasm_runs_total: i64 = conn
-            .query_row("SELECT COUNT(*) FROM wasm_runs", [], |r| r.get(0))
-            .unwrap_or(0);
-        let products_total: i64 = conn
-            .query_row("SELECT COUNT(*) FROM products", [], |r| r.get(0))
-            .unwrap_or(0);
+            let bft_height: i64 = conn
+                .query_row("SELECT COALESCE(MAX(height), 0) FROM bft_blocks", [], |r| {
+                    r.get(0)
+                })
+                .unwrap_or(0);
+            let tasks_total: i64 = conn
+                .query_row("SELECT COUNT(*) FROM tasks", [], |r| r.get(0))
+                .unwrap_or(0);
+            let memory_total: i64 = conn
+                .query_row("SELECT COUNT(*) FROM memories", [], |r| r.get(0))
+                .unwrap_or(0);
+            let wasm_runs_total: i64 = conn
+                .query_row("SELECT COUNT(*) FROM wasm_runs", [], |r| r.get(0))
+                .unwrap_or(0);
+            let products_total: i64 = conn
+                .query_row("SELECT COUNT(*) FROM products", [], |r| r.get(0))
+                .unwrap_or(0);
 
-        let accounts =
-            db::list_accounts(&conn).map_err(|e| ApiError::internal("status_acct", e))?;
-        let entries = db::list_ledger_entries(&conn, None)
-            .map_err(|e| ApiError::internal("status_entries", e))?;
-        let inv = verify_ledger(&accounts, &entries, &self.identity.ed25519.public_key_hex());
-
-        let mut stmt = conn
-            .prepare(
-                "SELECT latency_ms FROM (
-                     SELECT latency_ms, created_at, rowid FROM tasks
-                     WHERE COALESCE(status, 'completed') IN ('completed', 'rejected', 'quorum_failed')
-                       AND latency_ms > 0
-                     ORDER BY created_at DESC, rowid DESC LIMIT 500
-                 ) ORDER BY created_at ASC, rowid ASC",
+            let mut stmt = conn
+                .prepare(
+                    "SELECT latency_ms FROM (
+                         SELECT latency_ms, created_at, rowid FROM tasks
+                         WHERE COALESCE(status, 'completed') IN ('completed', 'rejected', 'quorum_failed')
+                           AND latency_ms > 0
+                         ORDER BY created_at DESC, rowid DESC LIMIT 500
+                     ) ORDER BY created_at ASC, rowid ASC",
+                )
+                .map_err(|e| ApiError::internal("status_lat", e))?;
+            let samples: Vec<f64> = stmt
+                .query_map([], |r| r.get(0))
+                .map_err(|e| ApiError::internal("status_lat_q", e))?
+                .filter_map(Result::ok)
+                .collect();
+            (
+                user_count,
+                arms.len(),
+                healthy,
+                quarantined,
+                quorum,
+                bft_height,
+                tasks_total,
+                memory_total,
+                wasm_runs_total,
+                products_total,
+                samples,
             )
-            .map_err(|e| ApiError::internal("status_lat", e))?;
-        let samples: Vec<f64> = stmt
-            .query_map([], |r| r.get(0))
-            .map_err(|e| ApiError::internal("status_lat_q", e))?
-            .filter_map(Result::ok)
-            .collect();
+        };
+
+        let (ledger_entries, ledger_balanced, ledger_head_hash) = self.fast_ledger_health()?;
         let latency = compute_latency_stats(&samples, self.config.voice.budget_ms);
 
         Ok(json!({
@@ -428,16 +625,16 @@ impl AppState {
             "allow_public_registration": self.config.security.allow_public_registration,
             "uptime_ms": self.started_instant.elapsed().as_millis() as u64,
             "started_at": self.started_at,
-            "arms_total": arms.len(),
+            "arms_total": arms_total,
             "arms_healthy": healthy,
             "arms_quarantined": quarantined,
             "bft_height": bft_height,
             "bft_fault_tolerance_f": quorum.f,
             "bft_quorum_size": quorum.required,
             "tasks_total": tasks_total,
-            "ledger_entries": inv.entries_count,
-            "ledger_balanced": inv.balanced && inv.chain_valid,
-            "ledger_head_hash": inv.head_hash,
+            "ledger_entries": ledger_entries,
+            "ledger_balanced": ledger_balanced,
+            "ledger_head_hash": ledger_head_hash,
             "memory_total": memory_total,
             "wasm_runs_total": wasm_runs_total,
             "products_total": products_total,
@@ -645,22 +842,72 @@ pub fn authenticate(
     })
 }
 
-pub fn client_key(headers: &HeaderMap) -> String {
-    // Only trust a simple IP-like first token when present; otherwise bucket by loopback/default.
-    headers
-        .get("x-forwarded-for")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|s| s.split(',').next())
-        .map(str::trim)
-        .filter(|s| !s.is_empty() && s.len() <= 64)
-        .unwrap_or("local")
-        .to_string()
+fn ip_matches_cidr(ip: IpAddr, entry: &str) -> bool {
+    let entry = entry.trim();
+    if let Some((net_str, prefix_str)) = entry.split_once('/') {
+        let Ok(net) = net_str.trim().parse::<IpAddr>() else {
+            return false;
+        };
+        let Ok(prefix) = prefix_str.trim().parse::<u32>() else {
+            return false;
+        };
+        match (ip, net) {
+            (IpAddr::V4(a), IpAddr::V4(b)) if prefix <= 32 => {
+                let mask = if prefix == 0 {
+                    0u32
+                } else {
+                    u32::MAX << (32 - prefix)
+                };
+                (u32::from(a) & mask) == (u32::from(b) & mask)
+            }
+            (IpAddr::V6(a), IpAddr::V6(b)) if prefix <= 128 => {
+                let mask = if prefix == 0 {
+                    0u128
+                } else {
+                    u128::MAX << (128 - prefix)
+                };
+                (u128::from(a) & mask) == (u128::from(b) & mask)
+            }
+            _ => false,
+        }
+    } else {
+        entry.parse::<IpAddr>().is_ok_and(|t| t == ip)
+    }
+}
+
+fn ip_matches_trusted(ip: IpAddr, trusted_proxies: &[String]) -> bool {
+    trusted_proxies.iter().any(|e| ip_matches_cidr(ip, e))
+}
+
+/// Derive the rate-limit client key. Only inspects `X-Forwarded-For` when `peer_ip` matches a
+/// configured trusted reverse proxy (taking the rightmost untrusted hop); otherwise ignores
+/// spoofable forwarding headers and buckets by peer IP (or `"local"` in in-process tests).
+pub fn client_key(
+    peer_ip: Option<IpAddr>,
+    headers: &HeaderMap,
+    trusted_proxies: &[String],
+) -> String {
+    if let Some(peer) = peer_ip {
+        if !trusted_proxies.is_empty() && ip_matches_trusted(peer, trusted_proxies) {
+            if let Some(xff) = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok()) {
+                for hop in xff.split(',').rev() {
+                    if let Ok(ip) = hop.trim().parse::<IpAddr>() {
+                        if !ip_matches_trusted(ip, trusted_proxies) {
+                            return ip.to_string();
+                        }
+                    }
+                }
+            }
+        }
+        return peer.to_string();
+    }
+    "local".to_string()
 }
 
 /// Global security middleware:
 /// - Strict HTTP method allow-list (`GET`, `HEAD`, `POST`, `OPTIONS`) — blocks `TRACE`, `PUT`, `DELETE`, etc.
 /// - Strict CORS origin allow-list (never `*`)
-/// - Per-client sliding-window rate limiting on `/api/*`, `/mcp`, `/a2a`
+/// - Per-client sliding-window rate limiting on `/api/*`, `/mcp`, `/a2a`, `/readyz`, `/metrics`
 /// - Strict CSP (`script-src 'self'`, no `unsafe-inline`/`unsafe-eval` scripts), `X-Frame-Options: DENY`,
 ///   `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Permissions-Policy`, HSTS on TLS,
 ///   and `Cache-Control: no-store` on API responses.
@@ -671,6 +918,10 @@ pub async fn security_middleware(
 ) -> Response {
     let method = req.method().clone();
     let path = req.uri().path().to_string();
+    let peer_ip = req
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|c| c.0.ip());
     let origin = req
         .headers()
         .get(header::ORIGIN)
@@ -707,9 +958,17 @@ pub async fn security_middleware(
         return resp;
     }
 
-    let is_api = path.starts_with("/api/") || path == "/mcp" || path == "/a2a";
-    if is_api {
-        let key = client_key(req.headers());
+    let is_rate_limited_route = path.starts_with("/api/")
+        || path == "/mcp"
+        || path == "/a2a"
+        || path == "/readyz"
+        || path == "/metrics";
+    if is_rate_limited_route {
+        let key = client_key(
+            peer_ip,
+            req.headers(),
+            &state.config.security.trusted_proxies,
+        );
         let is_auth_mut = path.starts_with("/api/v1/auth/")
             && method == Method::POST
             && path != "/api/v1/auth/logout";

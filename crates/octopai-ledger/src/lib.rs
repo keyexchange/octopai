@@ -11,14 +11,15 @@
 
 #![forbid(unsafe_code)]
 
-use base64::engine::general_purpose::STANDARD as B64;
+use base64::engine::general_purpose::{STANDARD as B64, URL_SAFE_NO_PAD};
 use base64::Engine;
 use chrono::{DateTime, Utc};
 use octopai_crypto::{
-    blake3_domain_hex, merkle_root_hex, verify_ed25519_hex, Ed25519Identity, HybridIdentity,
-    HybridSignature,
+    blake3_domain_hex, did_key_from_ed25519, fingerprint, merkle_root_hex, verify_ed25519_hex,
+    verify_hybrid_strict, Ed25519Identity, HybridIdentity, HybridSignature,
 };
 use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
 use thiserror::Error;
 
 pub const UKEX_PER_KEX: i64 = 1_000_000;
@@ -31,6 +32,8 @@ pub const MAX_SAFE_AMOUNT_UKEX: i64 = 1_000_000_000_000_000; // 1B KEX, well wit
 pub enum LedgerError {
     #[error("amount must be between 1 and {MAX_SAFE_AMOUNT_UKEX} ukex")]
     InvalidAmount,
+    #[error("source and destination accounts must be non-empty")]
+    InvalidAccount,
     #[error("source and destination accounts must differ")]
     SelfTransfer,
     #[error("insufficient balance: have {available} ukex, need {required} ukex")]
@@ -148,8 +151,8 @@ pub fn verify_ledger(
     let mut total_credits: i128 = 0;
     let mut expected_prev = LEDGER_GENESIS_HASH.to_string();
     let mut sigs_verified = 0usize;
-    let mut replayed_balances: std::collections::BTreeMap<&str, i128> =
-        std::collections::BTreeMap::new();
+    let mut replayed_balances: BTreeMap<&str, i128> = BTreeMap::new();
+    let mut seen_entry_ids: BTreeSet<&str> = BTreeSet::new();
 
     for (idx, e) in entries.iter().enumerate() {
         let expected_seq = (idx as i64) + 1;
@@ -159,8 +162,23 @@ pub fn verify_ledger(
                 e.seq
             ));
         }
+        if !seen_entry_ids.insert(e.id.as_str()) {
+            issues.push(format!("duplicate entry id {}", e.id));
+        }
         if e.amount_ukex <= 0 {
             issues.push(format!("entry {} has non-positive amount", e.seq));
+        } else if e.amount_ukex > MAX_SAFE_AMOUNT_UKEX {
+            issues.push(format!(
+                "entry {} amount {} exceeds MAX_SAFE_AMOUNT_UKEX ({MAX_SAFE_AMOUNT_UKEX})",
+                e.seq, e.amount_ukex
+            ));
+        }
+        let expected_amount_kex = format_kex(e.amount_ukex);
+        if e.amount_kex != expected_amount_kex {
+            issues.push(format!(
+                "entry {} amount_kex '{}' does not match amount_ukex ({expected_amount_kex})",
+                e.seq, e.amount_kex
+            ));
         }
         if e.debit_account == e.credit_account {
             issues.push(format!(
@@ -208,9 +226,21 @@ pub fn verify_ledger(
             "account balances do not sum to zero (net={net_sum} ukex)"
         ));
     }
-    let mut account_map: std::collections::BTreeMap<&str, i128> = std::collections::BTreeMap::new();
+    let mut account_map: BTreeMap<&str, i128> = BTreeMap::new();
     for a in accounts {
-        account_map.insert(a.id.as_str(), a.balance_ukex as i128);
+        if account_map
+            .insert(a.id.as_str(), a.balance_ukex as i128)
+            .is_some()
+        {
+            issues.push(format!("duplicate account id {}", a.id));
+        }
+        let expected_bal_kex = format_kex(a.balance_ukex);
+        if a.balance_kex != expected_bal_kex {
+            issues.push(format!(
+                "account {} balance_kex '{}' does not match balance_ukex ({expected_bal_kex})",
+                a.id, a.balance_kex
+            ));
+        }
         if !a.allow_negative && a.balance_ukex < 0 {
             issues.push(format!(
                 "account {} has negative balance {}",
@@ -265,8 +295,10 @@ pub struct Mandate {
     pub created_at: String,
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn mandate_sign_bytes(
     id: &str,
+    workspace_id: &str,
     account_id: &str,
     max_total_ukex: i64,
     max_per_tx_ukex: i64,
@@ -278,6 +310,7 @@ pub fn mandate_sign_bytes(
     serde_json::json!({
         "protocol": "ap2-intent-mandate/1.0",
         "id": id,
+        "workspace_id": workspace_id,
         "account_id": account_id,
         "max_total_ukex": max_total_ukex,
         "max_per_tx_ukex": max_per_tx_ukex,
@@ -323,6 +356,7 @@ pub fn check_mandate(
     }
     let msg = mandate_sign_bytes(
         &mandate.id,
+        &mandate.workspace_id,
         &mandate.account_id,
         mandate.max_total_ukex,
         mandate.max_per_tx_ukex,
@@ -331,11 +365,15 @@ pub fn check_mandate(
     );
     verify_ed25519_hex(signer_pubkey_hex, &msg, &mandate.signature_hex)
         .map_err(|_| LedgerError::MandateRejected("mandate signature invalid".into()))?;
-    if !mandate.allowed_categories.is_empty()
-        && !mandate
-            .allowed_categories
-            .iter()
-            .any(|c| c == "*" || c.eq_ignore_ascii_case(category))
+    if mandate.allowed_categories.is_empty() {
+        return Err(LedgerError::MandateRejected(
+            "mandate must explicitly specify allowed categories (use '*' for wildcard)".into(),
+        ));
+    }
+    if !mandate
+        .allowed_categories
+        .iter()
+        .any(|c| c == "*" || c.eq_ignore_ascii_case(category))
     {
         return Err(LedgerError::MandateRejected(format!(
             "category '{category}' is not permitted by this mandate"
@@ -415,15 +453,32 @@ impl X402Challenge {
 }
 
 /// Sign a compact x402 payment receipt token bound to `(product_id, buyer_account, entry_hash)`.
+/// Returns an empty string if any field is empty or contains the `|` delimiter.
 pub fn sign_payment_token(
     signer: &Ed25519Identity,
     product_id: &str,
     buyer_account: &str,
     entry_hash: &str,
 ) -> String {
-    let payload = format!("{product_id}|{buyer_account}|{entry_hash}");
-    let sig = signer.sign_hex(payload.as_bytes());
-    B64.encode(format!("{payload}|{sig}"))
+    if product_id.is_empty()
+        || buyer_account.is_empty()
+        || entry_hash.is_empty()
+        || product_id.contains('|')
+        || buyer_account.contains('|')
+        || entry_hash.contains('|')
+    {
+        return String::new();
+    }
+    let digest = blake3_domain_hex(
+        "octopai.x402.receipt.v1",
+        &[
+            product_id.as_bytes(),
+            buyer_account.as_bytes(),
+            entry_hash.as_bytes(),
+        ],
+    );
+    let sig = signer.sign_hex(digest.as_bytes());
+    B64.encode(format!("{product_id}|{buyer_account}|{entry_hash}|{sig}"))
 }
 
 pub fn verify_payment_token(
@@ -431,14 +486,27 @@ pub fn verify_payment_token(
     token: &str,
     expected_product_id: &str,
 ) -> Option<(String, String)> {
+    if expected_product_id.is_empty() || expected_product_id.contains('|') {
+        return None;
+    }
     let raw = B64.decode(token.trim()).ok()?;
     let text = String::from_utf8(raw).ok()?;
     let parts: Vec<&str> = text.split('|').collect();
     if parts.len() != 4 || parts[0] != expected_product_id {
         return None;
     }
-    let payload = format!("{}|{}|{}", parts[0], parts[1], parts[2]);
-    verify_ed25519_hex(pubkey_hex, payload.as_bytes(), parts[3]).ok()?;
+    if parts[1].is_empty() || parts[2].is_empty() {
+        return None;
+    }
+    let digest = blake3_domain_hex(
+        "octopai.x402.receipt.v1",
+        &[
+            parts[0].as_bytes(),
+            parts[1].as_bytes(),
+            parts[2].as_bytes(),
+        ],
+    );
+    verify_ed25519_hex(pubkey_hex, digest.as_bytes(), parts[3]).ok()?;
     Some((parts[1].to_string(), parts[2].to_string()))
 }
 
@@ -461,6 +529,61 @@ pub struct LedgerAnchor {
     pub signature: HybridSignature,
 }
 
+#[allow(clippy::too_many_arguments)]
+fn anchor_signing_digest(
+    node_id: &str,
+    fabric_name: &str,
+    head_seq: i64,
+    head_hash: &str,
+    merkle_root: &str,
+    total_volume_ukex: &str,
+    balanced: bool,
+    entries_count: usize,
+    created_at: &str,
+    node_did: &str,
+    pq_public_key_fingerprint: &str,
+) -> String {
+    blake3_domain_hex(
+        "octopai.anchor.v2",
+        &[
+            node_id.as_bytes(),
+            fabric_name.as_bytes(),
+            &head_seq.to_le_bytes(),
+            head_hash.as_bytes(),
+            merkle_root.as_bytes(),
+            total_volume_ukex.as_bytes(),
+            &[u8::from(balanced)],
+            &(entries_count as u64).to_le_bytes(),
+            created_at.as_bytes(),
+            node_did.as_bytes(),
+            pq_public_key_fingerprint.as_bytes(),
+        ],
+    )
+}
+
+fn decode_hex_32(hex_str: &str) -> Option<[u8; 32]> {
+    let bytes = hex_str.as_bytes();
+    if bytes.len() != 64 {
+        return None;
+    }
+    let mut out = [0u8; 32];
+    for (i, pair) in bytes.chunks_exact(2).enumerate() {
+        let hi = hex_nibble(pair[0])?;
+        let lo = hex_nibble(pair[1])?;
+        out[i] = (hi << 4) | lo;
+    }
+    Some(out)
+}
+
+fn hex_nibble(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+
 pub fn build_anchor(
     node_id: &str,
     fabric_name: &str,
@@ -476,36 +599,96 @@ pub fn build_anchor(
         .map(|e| e.entry_hash.clone())
         .unwrap_or_else(|| LEDGER_GENESIS_HASH.to_string());
     let total_volume: i128 = entries.iter().map(|e| e.amount_ukex as i128).sum();
+    let total_volume_ukex = total_volume.to_string();
     let created_at = Utc::now().to_rfc3339();
-    let sign_msg = format!(
-        "octopai-anchor:v1:{node_id}:{fabric_name}:{head_seq}:{head_hash}:{merkle_root}:{total_volume}:{created_at}"
+    let node_did = identity.ed25519.did_key();
+    let pq_public_key_fingerprint = identity.pq_public_key_fingerprint();
+    let sign_digest = anchor_signing_digest(
+        node_id,
+        fabric_name,
+        head_seq,
+        &head_hash,
+        &merkle_root,
+        &total_volume_ukex,
+        balanced,
+        entries.len(),
+        &created_at,
+        &node_did,
+        &pq_public_key_fingerprint,
     );
     let signature = identity
-        .sign(sign_msg.as_bytes())
+        .sign(sign_digest.as_bytes())
         .map_err(|e| LedgerError::Crypto(e.to_string()))?;
     Ok(LedgerAnchor {
         schema: "keyexchange.anchor.v1".into(),
         target_settlement: "polkadot-sdk/substrate-xcm-compatible".into(),
         node_id: node_id.into(),
-        node_did: identity.ed25519.did_key(),
+        node_did,
         fabric_name: fabric_name.into(),
         entries_count: entries.len(),
         head_seq,
         head_hash,
         merkle_root,
-        total_volume_ukex: total_volume.to_string(),
+        total_volume_ukex,
         balanced,
         created_at,
-        pq_public_key_fingerprint: identity.pq_public_key_fingerprint(),
+        pq_public_key_fingerprint,
         signature,
     })
+}
+
+/// Verify a hybrid-signed `LedgerAnchor` against the expected Ed25519 and ML-DSA-65
+/// public keys, checking DID and PQ public key fingerprint binding alongside the
+/// strict hybrid signature over the canonical `octopai.anchor.v2` digest.
+pub fn verify_anchor(
+    anchor: &LedgerAnchor,
+    expected_ed25519_pk_hex: &str,
+    expected_pq_pk_b64: &str,
+) -> bool {
+    let Some(ed_pk_raw) = decode_hex_32(expected_ed25519_pk_hex) else {
+        return false;
+    };
+    if did_key_from_ed25519(&ed_pk_raw) != anchor.node_did {
+        return false;
+    }
+    let Ok(pq_pk_raw) = URL_SAFE_NO_PAD.decode(expected_pq_pk_b64) else {
+        return false;
+    };
+    if fingerprint(&pq_pk_raw) != anchor.pq_public_key_fingerprint {
+        return false;
+    }
+    let sign_digest = anchor_signing_digest(
+        &anchor.node_id,
+        &anchor.fabric_name,
+        anchor.head_seq,
+        &anchor.head_hash,
+        &anchor.merkle_root,
+        &anchor.total_volume_ukex,
+        anchor.balanced,
+        anchor.entries_count,
+        &anchor.created_at,
+        &anchor.node_did,
+        &anchor.pq_public_key_fingerprint,
+    );
+    verify_hybrid_strict(
+        expected_ed25519_pk_hex,
+        expected_pq_pk_b64,
+        sign_digest.as_bytes(),
+        &anchor.signature,
+    )
+    .is_ok()
 }
 
 pub fn validate_transfer(from: &str, to: &str, amount_ukex: i64) -> Result<(), LedgerError> {
     if !(1..=MAX_SAFE_AMOUNT_UKEX).contains(&amount_ukex) {
         return Err(LedgerError::InvalidAmount);
     }
-    if from.trim() == to.trim() {
+    let from_t = from.trim();
+    let to_t = to.trim();
+    if from_t.is_empty() || to_t.is_empty() {
+        return Err(LedgerError::InvalidAccount);
+    }
+    if from_t == to_t {
         return Err(LedgerError::SelfTransfer);
     }
     Ok(())
@@ -581,6 +764,11 @@ mod tests {
         let anchor = build_anchor("node-a", "fab", &[entry], true, &id).unwrap();
         assert_eq!(anchor.head_seq, 1);
         assert_eq!(anchor.schema, "keyexchange.anchor.v1");
+        assert!(verify_anchor(
+            &anchor,
+            &id.ed25519.public_key_hex(),
+            &id.pq_public_key_b64()
+        ));
     }
 
     #[test]
@@ -590,7 +778,13 @@ mod tests {
         let exp = (now + Duration::hours(1)).to_rfc3339();
         let cats = vec!["research".to_string(), "compute".to_string()];
         let sig = id.sign_hex(&mandate_sign_bytes(
-            "m1", "acct:op", 10_000, 4_000, &cats, &exp,
+            "m1",
+            "ws_default",
+            "acct:op",
+            10_000,
+            4_000,
+            &cats,
+            &exp,
         ));
         let mut m = Mandate {
             id: "m1".into(),
@@ -716,7 +910,13 @@ mod tests {
         let exp = (now_dt + Duration::hours(1)).to_rfc3339();
         let cats = vec!["*".to_string()];
         let sig = id.ed25519.sign_hex(&mandate_sign_bytes(
-            "m2", "acct:op", 10_000, 4_000, &cats, &exp,
+            "m2",
+            "ws_default",
+            "acct:op",
+            10_000,
+            4_000,
+            &cats,
+            &exp,
         ));
         let m = Mandate {
             id: "m2".into(),
@@ -765,5 +965,265 @@ mod tests {
                 assert_eq!(sum, total as i128, "total={total}, parents={parents}");
             }
         }
+    }
+
+    #[test]
+    fn regression_h2_h3_l3_mandate_workspace_categories_anchor_tokens_and_ledger_integrity() {
+        let id = HybridIdentity::generate().unwrap();
+        let other = HybridIdentity::generate().unwrap();
+        let now_dt = Utc::now();
+        let now = now_dt.to_rfc3339();
+        let exp = (now_dt + Duration::hours(1)).to_rfc3339();
+
+        // H-3: empty allowed_categories fails closed even with a valid signature
+        let empty_cats: Vec<String> = Vec::new();
+        let empty_sig = id.ed25519.sign_hex(&mandate_sign_bytes(
+            "m_empty",
+            "ws_alpha",
+            "acct:op",
+            10_000,
+            5_000,
+            &empty_cats,
+            &exp,
+        ));
+        let m_empty = Mandate {
+            id: "m_empty".into(),
+            workspace_id: "ws_alpha".into(),
+            label: "Empty".into(),
+            account_id: "acct:op".into(),
+            max_total_ukex: 10_000,
+            max_per_tx_ukex: 5_000,
+            spent_ukex: 0,
+            remaining_ukex: 10_000,
+            allowed_categories: empty_cats,
+            status: "active".into(),
+            expires_at: exp.clone(),
+            signature_hex: empty_sig,
+            created_at: now.clone(),
+        };
+        assert!(check_mandate(
+            &m_empty,
+            "acct:op",
+            100,
+            "research",
+            &id.ed25519.public_key_hex(),
+            now_dt
+        )
+        .is_err());
+
+        // H-2: workspace_id is bound by mandate_sign_bytes; mutating workspace_id invalidates sig
+        let star_cats = vec!["*".to_string()];
+        let ws_sig = id.ed25519.sign_hex(&mandate_sign_bytes(
+            "m_ws", "ws_alpha", "acct:op", 10_000, 5_000, &star_cats, &exp,
+        ));
+        let mut m_ws = Mandate {
+            id: "m_ws".into(),
+            workspace_id: "ws_alpha".into(),
+            label: "Scoped".into(),
+            account_id: "acct:op".into(),
+            max_total_ukex: 10_000,
+            max_per_tx_ukex: 5_000,
+            spent_ukex: 0,
+            remaining_ukex: 10_000,
+            allowed_categories: star_cats,
+            status: "active".into(),
+            expires_at: exp,
+            signature_hex: ws_sig,
+            created_at: now.clone(),
+        };
+        assert!(check_mandate(
+            &m_ws,
+            "acct:op",
+            100,
+            "research",
+            &id.ed25519.public_key_hex(),
+            now_dt
+        )
+        .is_ok());
+        m_ws.workspace_id = "ws_beta".into();
+        assert!(check_mandate(
+            &m_ws,
+            "acct:op",
+            100,
+            "research",
+            &id.ed25519.public_key_hex(),
+            now_dt
+        )
+        .is_err());
+
+        // H-3: verify_ledger rejects duplicate account id, duplicate entry id,
+        // amount_ukex > MAX_SAFE_AMOUNT_UKEX, mismatched amount_kex, and mismatched balance_kex.
+        let make_entry = |seq: i64, eid: &str, amt: i64, prev: &str| {
+            let h = compute_entry_hash(
+                seq,
+                eid,
+                "acct:reserve",
+                "acct:op",
+                amt,
+                "transfer",
+                "m",
+                prev,
+                &now,
+            );
+            LedgerEntry {
+                seq,
+                id: eid.into(),
+                debit_account: "acct:reserve".into(),
+                credit_account: "acct:op".into(),
+                amount_ukex: amt,
+                amount_kex: format_kex(amt),
+                kind: "transfer".into(),
+                memo: "m".into(),
+                ref_id: None,
+                mandate_id: None,
+                prev_hash: prev.into(),
+                entry_hash: h.clone(),
+                signature_hex: id.ed25519.sign_hex(h.as_bytes()),
+                created_at: now.clone(),
+            }
+        };
+        let e1 = make_entry(1, "tx_dup", 1_000, LEDGER_GENESIS_HASH);
+        let e2 = make_entry(2, "tx_dup", 1_000, &e1.entry_hash);
+        let accts_2k = vec![
+            Account {
+                id: "acct:reserve".into(),
+                label: "Reserve".into(),
+                kind: "reserve".into(),
+                workspace_id: "ws_default".into(),
+                balance_ukex: -2_000,
+                balance_kex: format_kex(-2_000),
+                allow_negative: true,
+                updated_at: now.clone(),
+            },
+            Account {
+                id: "acct:op".into(),
+                label: "Op".into(),
+                kind: "operator".into(),
+                workspace_id: "ws_default".into(),
+                balance_ukex: 2_000,
+                balance_kex: format_kex(2_000),
+                allow_negative: false,
+                updated_at: now.clone(),
+            },
+        ];
+        let pk = id.ed25519.public_key_hex();
+        let inv_dup_entry = verify_ledger(&accts_2k, &[e1.clone(), e2], &pk);
+        assert!(!inv_dup_entry.chain_valid);
+        assert!(inv_dup_entry
+            .issues
+            .iter()
+            .any(|i| i.contains("duplicate entry id")));
+
+        // Duplicate account id
+        let mut dup_accts = accts_2k;
+        dup_accts[0].balance_ukex = -1_000;
+        dup_accts[0].balance_kex = format_kex(-1_000);
+        dup_accts[1].balance_ukex = 1_000;
+        dup_accts[1].balance_kex = format_kex(1_000);
+        let mut with_dup = dup_accts.clone();
+        with_dup.push(Account {
+            id: "acct:op".into(),
+            label: "Dup".into(),
+            kind: "operator".into(),
+            workspace_id: "ws_default".into(),
+            balance_ukex: 0,
+            balance_kex: format_kex(0),
+            allow_negative: false,
+            updated_at: now.clone(),
+        });
+        let inv_dup_acct = verify_ledger(&with_dup, std::slice::from_ref(&e1), &pk);
+        assert!(!inv_dup_acct.chain_valid);
+        assert!(inv_dup_acct
+            .issues
+            .iter()
+            .any(|i| i.contains("duplicate account id")));
+
+        // Mismatched amount_kex and balance_kex
+        let mut bad_amt_kex = e1.clone();
+        bad_amt_kex.amount_kex = "999.000000".into();
+        let mut bad_bal_kex = dup_accts;
+        bad_bal_kex[1].balance_kex = "999.000000".into();
+        let inv_kex = verify_ledger(&bad_bal_kex, &[bad_amt_kex], &pk);
+        assert!(!inv_kex.chain_valid);
+        assert!(inv_kex.issues.iter().any(|i| i.contains("amount_kex")));
+        assert!(inv_kex.issues.iter().any(|i| i.contains("balance_kex")));
+
+        // Over MAX_SAFE_AMOUNT_UKEX
+        let over_amt = MAX_SAFE_AMOUNT_UKEX + 1;
+        let e_over = make_entry(1, "tx_over", over_amt, LEDGER_GENESIS_HASH);
+        let accts_over = vec![
+            Account {
+                id: "acct:reserve".into(),
+                label: "Reserve".into(),
+                kind: "reserve".into(),
+                workspace_id: "ws_default".into(),
+                balance_ukex: -over_amt,
+                balance_kex: format_kex(-over_amt),
+                allow_negative: true,
+                updated_at: now.clone(),
+            },
+            Account {
+                id: "acct:op".into(),
+                label: "Op".into(),
+                kind: "operator".into(),
+                workspace_id: "ws_default".into(),
+                balance_ukex: over_amt,
+                balance_kex: format_kex(over_amt),
+                allow_negative: false,
+                updated_at: now,
+            },
+        ];
+        let inv_over = verify_ledger(&accts_over, &[e_over], &pk);
+        assert!(!inv_over.chain_valid);
+        assert!(inv_over
+            .issues
+            .iter()
+            .any(|i| i.contains("MAX_SAFE_AMOUNT_UKEX")));
+
+        // H-2: build_anchor + verify_anchor binds all fields including balanced, entries_count, node_did, pq_public_key_fingerprint
+        let anchor = build_anchor("node-a", "fab", &[e1], true, &id).unwrap();
+        let pq_pk = id.pq_public_key_b64();
+        assert!(verify_anchor(&anchor, &pk, &pq_pk));
+        assert!(!verify_anchor(
+            &anchor,
+            &other.ed25519.public_key_hex(),
+            &pq_pk
+        ));
+        assert!(!verify_anchor(&anchor, &pk, &other.pq_public_key_b64()));
+        let mut bad_bal = anchor.clone();
+        bad_bal.balanced = false;
+        assert!(!verify_anchor(&bad_bal, &pk, &pq_pk));
+        let mut bad_cnt = anchor.clone();
+        bad_cnt.entries_count = 99;
+        assert!(!verify_anchor(&bad_cnt, &pk, &pq_pk));
+        let mut bad_did = anchor.clone();
+        bad_did.node_did = other.ed25519.did_key();
+        assert!(!verify_anchor(&bad_did, &pk, &pq_pk));
+        let mut bad_fp = anchor;
+        bad_fp.pq_public_key_fingerprint = other.pq_public_key_fingerprint();
+        assert!(!verify_anchor(&bad_fp, &pk, &pq_pk));
+
+        // H-2: x402 payment token rejects '|' inside fields and uses domain-prefixed digest
+        assert!(sign_payment_token(&id.ed25519, "prod|1", "acct:op", "hash1").is_empty());
+        assert!(sign_payment_token(&id.ed25519, "prod1", "acct|op", "hash1").is_empty());
+        assert!(sign_payment_token(&id.ed25519, "prod1", "acct:op", "hash|1").is_empty());
+        let legacy_payload = "prod1|acct:op|hash1";
+        let legacy_sig = id.ed25519.sign_hex(legacy_payload.as_bytes());
+        let legacy_tok = B64.encode(format!("{legacy_payload}|{legacy_sig}"));
+        assert!(verify_payment_token(&pk, &legacy_tok, "prod1").is_none());
+
+        // L-3: validate_transfer rejects empty/whitespace accounts
+        assert_eq!(
+            validate_transfer("", "acct:b", 10),
+            Err(LedgerError::InvalidAccount)
+        );
+        assert_eq!(
+            validate_transfer("   ", "acct:b", 10),
+            Err(LedgerError::InvalidAccount)
+        );
+        assert_eq!(
+            validate_transfer("acct:a", "   ", 10),
+            Err(LedgerError::InvalidAccount)
+        );
     }
 }

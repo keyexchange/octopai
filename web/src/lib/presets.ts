@@ -1,14 +1,25 @@
-// OctopAI v1.0.1 — Navigation registry & user-editable workbench starter inputs
+// OctopAI v1.1.0 — Navigation registry & user-editable workbench starter inputs
 // Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
 // Note: These are purely optional input templates for interactive forms, never runtime telemetry.
 
 import type { GraphlinkMode, ProviderKind, RoutingStrategy, ViewId } from './types';
 
+export type NavIconName =
+  | 'network'
+  | 'compass'
+  | 'shield'
+  | 'minimize'
+  | 'layers'
+  | 'box'
+  | 'scale'
+  | 'radio'
+  | 'settings';
+
 export interface NavItem {
   id: ViewId;
   label: string;
   shortLabel: string;
-  emoji: string;
+  icon: NavIconName;
   shortcut: string;
   subtitle: string;
 }
@@ -18,7 +29,7 @@ export const NAV_ITEMS: ReadonlyArray<NavItem> = [
     id: 'fabric',
     label: 'Fabric',
     shortLabel: 'Fabric',
-    emoji: '🐙',
+    icon: 'network',
     shortcut: '1',
     subtitle: 'Live 8-arm topology, quorum health, and event stream',
   },
@@ -26,7 +37,7 @@ export const NAV_ITEMS: ReadonlyArray<NavItem> = [
     id: 'router',
     label: 'Router',
     shortLabel: 'Router',
-    emoji: '🧭',
+    icon: 'compass',
     shortcut: '2',
     subtitle: 'Score all arms, dispatch tasks, and inspect signed receipts',
   },
@@ -34,7 +45,7 @@ export const NAV_ITEMS: ReadonlyArray<NavItem> = [
     id: 'consensus',
     label: 'Consensus',
     shortLabel: 'BFT',
-    emoji: '🛡️',
+    icon: 'shield',
     shortcut: '3',
     subtitle: 'Signed BFT rounds, Byzantine fault drills, and chain proof',
   },
@@ -42,7 +53,7 @@ export const NAV_ITEMS: ReadonlyArray<NavItem> = [
     id: 'codecs',
     label: 'Codecs',
     shortLabel: 'Codecs',
-    emoji: '🫧',
+    icon: 'minimize',
     shortcut: '4',
     subtitle: 'TOON and Graphlink v2 compression workbench',
   },
@@ -50,7 +61,7 @@ export const NAV_ITEMS: ReadonlyArray<NavItem> = [
     id: 'memory',
     label: 'Memory',
     shortLabel: 'Memory',
-    emoji: '🌿',
+    icon: 'layers',
     shortcut: '5',
     subtitle: 'Three-tier paged memory with binary prefilter search',
   },
@@ -58,7 +69,7 @@ export const NAV_ITEMS: ReadonlyArray<NavItem> = [
     id: 'sandbox',
     label: 'Sandbox',
     shortLabel: 'Wasm',
-    emoji: '🔥',
+    icon: 'box',
     shortcut: '6',
     subtitle: 'Fuel-metered WebAssembly actor runner and module upload',
   },
@@ -66,7 +77,7 @@ export const NAV_ITEMS: ReadonlyArray<NavItem> = [
     id: 'exchange',
     label: 'Exchange',
     shortLabel: 'Exchange',
-    emoji: '⚖️',
+    icon: 'scale',
     shortcut: '7',
     subtitle: 'KeyExchange ledger, AP2 mandates, x402, and marketplace',
   },
@@ -74,7 +85,7 @@ export const NAV_ITEMS: ReadonlyArray<NavItem> = [
     id: 'protocols',
     label: 'Protocols',
     shortLabel: 'Protocols',
-    emoji: '🌊',
+    icon: 'radio',
     shortcut: '8',
     subtitle: 'MCP 2026-07-28, A2A 1.0, mesh pub/sub, and 300 ms voice loop',
   },
@@ -82,7 +93,7 @@ export const NAV_ITEMS: ReadonlyArray<NavItem> = [
     id: 'settings',
     label: 'Settings',
     shortLabel: 'Settings',
-    emoji: '⚙️',
+    icon: 'settings',
     shortcut: '9',
     subtitle: 'Providers, API keys, account, users, and audit log',
   },
@@ -108,20 +119,32 @@ export const CAPABILITY_OPTIONS: ReadonlyArray<{ id: string; label: string }> = 
   { id: 'analyze', label: 'analyze · Coral' },
   { id: 'memory', label: 'memory · Nori' },
   { id: 'recall', label: 'recall · Nori' },
+  { id: 'rag', label: 'rag · Nori' },
+  { id: 'index', label: 'index · Nori' },
   { id: 'route', label: 'route · Vega' },
   { id: 'classify', label: 'classify · Vega' },
+  { id: 'probe', label: 'probe · Vega' },
+  { id: 'telemetry', label: 'telemetry · Vega' },
   { id: 'verify', label: 'verify · Kuro' },
   { id: 'bft', label: 'bft · Kuro' },
   { id: 'audit', label: 'audit · Kuro' },
+  { id: 'policy', label: 'policy · Kuro' },
   { id: 'settle', label: 'settle · Saffron' },
   { id: 'price', label: 'price · Saffron' },
+  { id: 'ledger', label: 'ledger · Saffron' },
+  { id: 'mandate', label: 'mandate · Saffron' },
   { id: 'compress', label: 'compress · Pearl' },
   { id: 'toon', label: 'toon · Pearl' },
   { id: 'graphlink', label: 'graphlink · Pearl' },
+  { id: 'delta', label: 'delta · Pearl' },
   { id: 'mcp', label: 'mcp · Tide' },
   { id: 'a2a', label: 'a2a · Tide' },
+  { id: 'tools', label: 'tools · Tide' },
+  { id: 'federate', label: 'federate · Tide' },
   { id: 'wasm', label: 'wasm · Ember' },
   { id: 'compute', label: 'compute · Ember' },
+  { id: 'sandbox', label: 'sandbox · Ember' },
+  { id: 'transform', label: 'transform · Ember' },
 ];
 
 export const ROUTER_PROMPT_EXAMPLES: ReadonlyArray<{ label: string; prompt: string; capability: string }> = [
@@ -258,14 +281,14 @@ export const PROVIDER_KINDS: ReadonlyArray<{
   {
     id: 'anthropic',
     label: 'Anthropic',
-    placeholderUrl: 'https://api.anthropic.com/v1',
+    placeholderUrl: 'https://api.anthropic.com',
     placeholderModel: 'claude-sonnet-4-5',
     hint: 'Messages API adapter.',
   },
   {
     id: 'gemini',
     label: 'Gemini',
-    placeholderUrl: 'https://generativelanguage.googleapis.com/v1beta',
+    placeholderUrl: 'https://generativelanguage.googleapis.com',
     placeholderModel: 'gemini-2.5-flash',
     hint: 'Gemini API adapter.',
   },
@@ -274,14 +297,14 @@ export const PROVIDER_KINDS: ReadonlyArray<{
     label: 'Qdrant',
     placeholderUrl: 'http://127.0.0.1:6333',
     placeholderModel: 'octopai_memory',
-    hint: 'Registration only in v1.0.1; live vector sync is planned.',
+    hint: 'Registration only in v1.1.0; live vector sync is planned.',
   },
   {
     id: 'zenoh_rest',
     label: 'Zenoh REST',
     placeholderUrl: 'http://127.0.0.1:8001',
     placeholderModel: '',
-    hint: 'Registration only in v1.0.1; live REST forwarding is planned.',
+    hint: 'Registration only in v1.1.0; live REST forwarding is planned.',
   },
 ];
 

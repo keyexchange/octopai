@@ -1,4 +1,4 @@
-// OctopAI v1.0.1 — Interactive animated 8-arm SVG Cognitive Fabric
+// OctopAI v1.1.0 — Interactive animated 8-arm SVG Cognitive Fabric
 // Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
 
 import {
