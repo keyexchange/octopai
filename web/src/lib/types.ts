@@ -169,8 +169,133 @@ export interface StageTimings {
   route_ms: number;
   memory_ms: number;
   execute_ms: number;
+  review_ms?: number;
   bft_ms: number;
   settle_ms: number;
+}
+
+export type TaskStatus =
+  | 'running'
+  | 'completed'
+  | 'failed'
+  | 'rejected'
+  | 'quorum_failed'
+  | 'interrupted';
+
+export type ReviewStatus = 'not_requested' | 'not_reviewed' | 'approved' | 'rejected' | 'inconclusive';
+
+export interface TaskReview {
+  id: string;
+  reviewer_arm_id: string;
+  reviewer_arm_name: string;
+  job: 'answers_question' | 'fact_check' | 'policy_check' | string;
+  verdict: 'approve' | 'reject' | 'abstain';
+  reason: string;
+  model: string;
+  provider_kind: string;
+  same_model_as_executor: boolean;
+  brief_version: number | null;
+  model_call_id: string;
+  review_hash: string;
+  signature_hex: string;
+  reviewer_public_key_hex: string;
+}
+
+export interface TaskReviewSummary {
+  requested: boolean;
+  status: ReviewStatus;
+  reason?: string;
+  policy?: string;
+  reviews?: TaskReview[];
+  digest?: string;
+  warning?: string | null;
+}
+
+/** Real model usage and cost; totals are null unless every call reported them. */
+export interface TaskUsage {
+  model_calls: number;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  real_cost_usd_micros: number | null;
+  known_cost_usd_micros?: number;
+  cost_status: 'known' | 'partial' | 'unknown' | 'no_external_calls';
+}
+
+export interface TaskIntegrity {
+  signed: boolean;
+  reviewed: boolean;
+  bft_committed: boolean | null;
+  bft_payload_includes_reviews: boolean;
+  meaning?: string;
+}
+
+export interface ArmBrief {
+  id: string;
+  arm_id: string;
+  version: number;
+  purpose: string;
+  refuse: string;
+  good_result: string;
+  brief_hash: string;
+  created_by: string;
+  created_at: string;
+}
+
+export interface ArmModelConfig {
+  default_provider_id: string | null;
+  default_model: string | null;
+}
+
+export interface ArmBriefResponse {
+  arm_id: string;
+  current: ArmBrief | null;
+  history: ArmBrief[];
+  model: ArmModelConfig;
+}
+
+export interface ModelPrice {
+  id: string;
+  model: string;
+  provider_kind: string | null;
+  input_usd_micros_per_mtok: number;
+  output_usd_micros_per_mtok: number;
+  effective_from: string;
+  note: string;
+  created_by: string;
+  created_at: string;
+}
+
+export interface ModelCallRecord {
+  id: string;
+  task_id: string;
+  purpose: 'execute' | 'review' | string;
+  arm_id: string;
+  provider_id: string | null;
+  provider_name: string;
+  provider_kind: string;
+  model: string;
+  reported_model: string | null;
+  status: 'started' | 'completed' | 'failed' | 'interrupted';
+  input_tokens: number | null;
+  output_tokens: number | null;
+  price_id: string | null;
+  cost_usd_micros: number | null;
+  error: string | null;
+  latency_ms: number | null;
+  started_at: string;
+  completed_at: string | null;
+}
+
+export interface ReviewerStat {
+  reviewer_arm_id: string;
+  reviewer_arm_name: string;
+  reviews: number;
+  approve: number;
+  reject: number;
+  abstain: number;
+  reject_rate: number | null;
+  same_model_as_executor: number;
+  never_rejects: boolean;
 }
 
 export interface CandidateScore {
@@ -194,7 +319,7 @@ export interface TaskRecord {
   strategy: RoutingStrategy;
   selected_arm_id: string;
   selected_arm_name: string;
-  status: 'completed' | 'failed' | 'quorum_failed';
+  status: TaskStatus;
   execution_engine: string;
   output_text: string;
   output_toon: string;
@@ -208,6 +333,14 @@ export interface TaskRecord {
   pq_sig_fingerprint: string;
   compression_saved_pct: number | null;
   created_at: string;
+  error?: string;
+  held_ukex?: number;
+  model?: { source: 'request' | 'arm_default' | 'local_kernel'; provider_id?: string | null; provider_name?: string; provider_kind?: string; model?: string };
+  arm_brief?: { version: number; hash: string } | null;
+  grounding?: Record<string, unknown>;
+  usage?: TaskUsage;
+  review?: TaskReviewSummary;
+  integrity?: TaskIntegrity;
 }
 
 export interface CompressionStats {
@@ -231,6 +364,8 @@ export interface RouteTaskRequest {
   mandate_id: string | null;
   preferred_provider_id: string | null;
   context_json: unknown | null;
+  review?: boolean;
+  reviewers?: number;
 }
 
 export interface RouteTaskResponse {

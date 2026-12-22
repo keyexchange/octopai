@@ -8,7 +8,7 @@
 use anyhow::{Context, Result};
 use chrono::Utc;
 use octopai_bft::{BftBlock, FaultMode, SlashEvent, ValidatorSigner};
-use octopai_crypto::{Ed25519Identity, HybridIdentity, SecretBox};
+use octopai_crypto::{blake3_domain_hex, Ed25519Identity, HybridIdentity, SecretBox};
 use octopai_fabric::{ArmSummary, CANONICAL_ARMS};
 use octopai_ledger::{
     compute_entry_hash, format_kex, validate_transfer, Account, Escrow, LedgerEntry, LedgerError,
@@ -16,6 +16,8 @@ use octopai_ledger::{
 };
 use octopai_sandbox::builtin_modules;
 use rusqlite::{params, Connection, OptionalExtension};
+use serde::Serialize;
+use serde_json::{json, Value};
 use std::path::Path;
 use uuid::Uuid;
 
@@ -25,6 +27,11 @@ pub const ACCT_OPERATOR: &str = "acct:operator";
 pub const ACCT_ESCROW: &str = "acct:escrow";
 pub const ACCT_SLASH_POOL: &str = "acct:slash-pool";
 
+/// Open (or create) the node database, migrate it, and run startup recovery.
+///
+/// Recovery refunds every escrow still `pending`, so call this only at node start, and never run
+/// two nodes against the same `data_dir`: a second opener would refund the first node's in-flight
+/// tasks.
 pub fn open_and_init(
     db_path: &Path,
     secret_box: &SecretBox,
@@ -61,6 +68,16 @@ fn init_conn(conn: Connection, secret_box: &SecretBox) -> Result<(Connection, Hy
     let identity = load_or_create_node_identity(&conn, secret_box)?;
     bootstrap_genesis(&conn, secret_box, &identity)?;
     bootstrap_wasm(&conn)?;
+    seed_arm_briefs(&conn)?;
+    let report = recover_interrupted_tasks(&conn, &identity.ed25519)?;
+    if report.escrows_refunded + report.tasks_interrupted + report.model_calls_interrupted > 0 {
+        tracing::warn!(
+            escrows_refunded = report.escrows_refunded,
+            tasks_interrupted = report.tasks_interrupted,
+            model_calls_interrupted = report.model_calls_interrupted,
+            "recovered work left unfinished by a previous run"
+        );
+    }
     Ok((conn, identity))
 }
 
@@ -356,6 +373,136 @@ fn migrate(conn: &Connection) -> Result<()> {
             detail TEXT NOT NULL,
             created_at TEXT NOT NULL
         );
+        ",
+    )?;
+    migrate_v1_1(conn)?;
+    Ok(())
+}
+
+fn add_column_if_missing(conn: &Connection, table: &str, column: &str, decl: &str) -> Result<()> {
+    let exists: bool = conn
+        .prepare(&format!("PRAGMA table_info({table})"))?
+        .query_map([], |r| r.get::<_, String>(1))?
+        .filter_map(std::result::Result::ok)
+        .any(|c| c == column);
+    if !exists {
+        conn.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} {decl};"))?;
+    }
+    Ok(())
+}
+
+/// Additive, idempotent v1.1 schema: escrow/mandate linkage, task lifecycle status, real model-call
+/// accounting, dated price list, versioned arm briefs, signed answer reviews, and append-only
+/// triggers on the tamper-evident tables.
+fn migrate_v1_1(conn: &Connection) -> Result<()> {
+    add_column_if_missing(conn, "escrows", "mandate_id", "TEXT")?;
+    add_column_if_missing(conn, "escrows", "workspace_id", "TEXT")?;
+    add_column_if_missing(conn, "tasks", "status", "TEXT")?;
+    add_column_if_missing(conn, "arms", "default_provider_id", "TEXT")?;
+    add_column_if_missing(conn, "arms", "default_model", "TEXT")?;
+    conn.execute_batch(
+        "
+        UPDATE tasks SET status = COALESCE(json_extract(record_json, '$.status'), 'completed')
+         WHERE status IS NULL;
+        CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status);
+        CREATE INDEX IF NOT EXISTS idx_escrows_status ON escrows(status);
+
+        CREATE TABLE IF NOT EXISTS model_calls (
+            id TEXT PRIMARY KEY,
+            task_id TEXT NOT NULL,
+            workspace_id TEXT NOT NULL,
+            purpose TEXT NOT NULL CHECK(purpose IN ('execute','review')),
+            arm_id TEXT NOT NULL,
+            provider_id TEXT,
+            provider_name TEXT NOT NULL,
+            provider_kind TEXT NOT NULL,
+            model TEXT NOT NULL,
+            reported_model TEXT,
+            status TEXT NOT NULL CHECK(status IN ('started','completed','failed','interrupted')),
+            input_tokens INTEGER,
+            output_tokens INTEGER,
+            price_id TEXT,
+            cost_usd_micros INTEGER,
+            error TEXT,
+            latency_ms REAL,
+            started_at TEXT NOT NULL,
+            completed_at TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_model_calls_task ON model_calls(task_id);
+        CREATE INDEX IF NOT EXISTS idx_model_calls_ws ON model_calls(workspace_id, started_at DESC);
+
+        CREATE TABLE IF NOT EXISTS model_prices (
+            id TEXT PRIMARY KEY,
+            model TEXT NOT NULL,
+            provider_kind TEXT,
+            input_usd_micros_per_mtok INTEGER NOT NULL CHECK(input_usd_micros_per_mtok >= 0),
+            output_usd_micros_per_mtok INTEGER NOT NULL CHECK(output_usd_micros_per_mtok >= 0),
+            effective_from TEXT NOT NULL,
+            note TEXT NOT NULL DEFAULT '',
+            created_by TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_model_prices_model ON model_prices(model, effective_from DESC);
+
+        CREATE TABLE IF NOT EXISTS arm_briefs (
+            id TEXT PRIMARY KEY,
+            arm_id TEXT NOT NULL REFERENCES arms(id),
+            version INTEGER NOT NULL,
+            purpose TEXT NOT NULL,
+            refuse TEXT NOT NULL,
+            good_result TEXT NOT NULL,
+            brief_hash TEXT NOT NULL,
+            created_by TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            UNIQUE(arm_id, version)
+        );
+
+        CREATE TABLE IF NOT EXISTS task_reviews (
+            id TEXT PRIMARY KEY,
+            task_id TEXT NOT NULL,
+            workspace_id TEXT NOT NULL,
+            reviewer_arm_id TEXT NOT NULL,
+            job TEXT NOT NULL,
+            verdict TEXT NOT NULL CHECK(verdict IN ('approve','reject','abstain')),
+            reason TEXT NOT NULL,
+            model_call_id TEXT,
+            provider_kind TEXT,
+            model TEXT,
+            same_model_as_executor INTEGER NOT NULL,
+            brief_version INTEGER,
+            review_hash TEXT NOT NULL,
+            signature_hex TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_task_reviews_task ON task_reviews(task_id);
+        CREATE INDEX IF NOT EXISTS idx_task_reviews_arm ON task_reviews(reviewer_arm_id);
+
+        -- Append-only guards. Corrections are new, opposite entries; never edits or deletes.
+        CREATE TRIGGER IF NOT EXISTS ledger_entries_no_update BEFORE UPDATE ON ledger_entries
+        BEGIN SELECT RAISE(ABORT, 'ledger_entries is append-only: post a reversing entry instead'); END;
+        CREATE TRIGGER IF NOT EXISTS ledger_entries_no_delete BEFORE DELETE ON ledger_entries
+        BEGIN SELECT RAISE(ABORT, 'ledger_entries is append-only: post a reversing entry instead'); END;
+        CREATE TRIGGER IF NOT EXISTS bft_blocks_no_update BEFORE UPDATE ON bft_blocks
+        BEGIN SELECT RAISE(ABORT, 'bft_blocks is append-only'); END;
+        CREATE TRIGGER IF NOT EXISTS bft_blocks_no_delete BEFORE DELETE ON bft_blocks
+        BEGIN SELECT RAISE(ABORT, 'bft_blocks is append-only'); END;
+        CREATE TRIGGER IF NOT EXISTS model_prices_no_update BEFORE UPDATE ON model_prices
+        BEGIN SELECT RAISE(ABORT, 'model_prices is append-only: add a new dated price'); END;
+        CREATE TRIGGER IF NOT EXISTS model_prices_no_delete BEFORE DELETE ON model_prices
+        BEGIN SELECT RAISE(ABORT, 'model_prices is append-only: add a new dated price'); END;
+        CREATE TRIGGER IF NOT EXISTS arm_briefs_no_update BEFORE UPDATE ON arm_briefs
+        BEGIN SELECT RAISE(ABORT, 'arm_briefs is append-only: add a new version'); END;
+        CREATE TRIGGER IF NOT EXISTS arm_briefs_no_delete BEFORE DELETE ON arm_briefs
+        BEGIN SELECT RAISE(ABORT, 'arm_briefs is append-only: add a new version'); END;
+        CREATE TRIGGER IF NOT EXISTS task_reviews_no_update BEFORE UPDATE ON task_reviews
+        BEGIN SELECT RAISE(ABORT, 'task_reviews is append-only'); END;
+        CREATE TRIGGER IF NOT EXISTS task_reviews_no_delete BEFORE DELETE ON task_reviews
+        BEGIN SELECT RAISE(ABORT, 'task_reviews is append-only'); END;
+        CREATE TRIGGER IF NOT EXISTS model_calls_final BEFORE UPDATE ON model_calls
+        WHEN OLD.status <> 'started'
+        BEGIN SELECT RAISE(ABORT, 'model_calls rows are final once completed, failed, or interrupted'); END;
+        CREATE TRIGGER IF NOT EXISTS model_calls_no_delete BEFORE DELETE ON model_calls
+        BEGIN SELECT RAISE(ABORT, 'model_calls is append-only'); END;
         ",
     )?;
     Ok(())
@@ -912,4 +1059,649 @@ pub fn record_audit(
             Utc::now().to_rfc3339(),
         ],
     );
+}
+
+// ---------------------------------------------------------------------------
+// Escrow resolution, mandate reservation, and crash recovery
+// ---------------------------------------------------------------------------
+
+/// How a pending escrow hold is resolved.
+pub enum EscrowOutcome<'a> {
+    /// Pay the held amount to `payee`.
+    Release { payee: &'a str, memo: &'a str },
+    /// Return the held amount to the payer and give the reservation back to its mandate.
+    Void { memo: &'a str },
+}
+
+/// Reserve `amount_ukex` against a mandate inside an open transaction. Uses overflow-free
+/// subtraction (`max_total_ukex - spent_ukex >= ?1`) and checks per-transaction bounds so the
+/// limit holds even if a caller skipped `check_mandate`.
+pub fn reserve_mandate_in_tx(
+    tx: &Connection,
+    mandate_id: &str,
+    workspace_id: &str,
+    amount_ukex: i64,
+) -> Result<bool> {
+    if amount_ukex <= 0 {
+        return Ok(false);
+    }
+    let changed = tx.execute(
+        "UPDATE mandates SET spent_ukex = spent_ukex + ?1
+         WHERE id = ?2 AND workspace_id = ?3 AND status = 'active'
+           AND ?1 > 0 AND ?1 <= max_per_tx_ukex
+           AND max_total_ukex - spent_ukex >= ?1",
+        params![amount_ukex, mandate_id, workspace_id],
+    )?;
+    Ok(changed == 1)
+}
+
+/// Close any model calls for `task_id` that are still `started` (used when aborting a task after
+/// an unexpected post-reservation failure).
+pub fn close_started_model_calls_in_tx(
+    tx: &Connection,
+    task_id: &str,
+    error: &str,
+) -> Result<usize> {
+    Ok(tx.execute(
+        "UPDATE model_calls SET status = 'failed', error = ?1, completed_at = ?2
+         WHERE task_id = ?3 AND status = 'started'",
+        params![error, Utc::now().to_rfc3339(), task_id],
+    )?)
+}
+
+/// Resolve a `pending` escrow exactly once, inside an open transaction. Errors if the escrow is
+/// missing or already resolved, so a hold can never be paid out or refunded twice.
+pub fn resolve_escrow_in_tx(
+    tx: &Connection,
+    signer: &Ed25519Identity,
+    escrow_id: &str,
+    outcome: EscrowOutcome<'_>,
+) -> Result<LedgerEntry> {
+    let (task_id, payer, amount, status, mandate_id): (String, String, i64, String, Option<String>) =
+        tx.query_row(
+            "SELECT task_id, payer_account, amount_ukex, status, mandate_id FROM escrows WHERE id = ?1",
+            params![escrow_id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+        )
+        .with_context(|| format!("escrow {escrow_id} not found"))?;
+    if status != "pending" {
+        anyhow::bail!("escrow {escrow_id} is already {status}");
+    }
+    let now = Utc::now().to_rfc3339();
+    let (entry, new_status) = match outcome {
+        EscrowOutcome::Release { payee, memo } => (
+            post_ledger_entry_in_tx(
+                tx,
+                signer,
+                ACCT_ESCROW,
+                payee,
+                amount,
+                "escrow_release",
+                memo,
+                Some(&task_id),
+                mandate_id.as_deref(),
+            )?,
+            "committed",
+        ),
+        EscrowOutcome::Void { memo } => {
+            let e = post_ledger_entry_in_tx(
+                tx,
+                signer,
+                ACCT_ESCROW,
+                &payer,
+                amount,
+                "escrow_void",
+                memo,
+                Some(&task_id),
+                mandate_id.as_deref(),
+            )?;
+            if let Some(mid) = mandate_id.as_deref() {
+                tx.execute(
+                    "UPDATE mandates SET spent_ukex = MAX(0, spent_ukex - ?1) WHERE id = ?2",
+                    params![amount, mid],
+                )?;
+            }
+            (e, "voided")
+        }
+    };
+    let changed = tx.execute(
+        "UPDATE escrows SET status = ?1, resolved_at = ?2 WHERE id = ?3 AND status = 'pending'",
+        params![new_status, now, escrow_id],
+    )?;
+    if changed != 1 {
+        anyhow::bail!("escrow {escrow_id} changed state during resolution");
+    }
+    Ok(entry)
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct RecoveryReport {
+    pub escrows_refunded: usize,
+    pub tasks_interrupted: usize,
+    pub model_calls_interrupted: usize,
+}
+
+/// Run at node start, before any request is served: refund every escrow hold still `pending`,
+/// mark `running` tasks as `interrupted`, and close out model calls that never finished.
+pub fn recover_interrupted_tasks(
+    conn: &Connection,
+    signer: &Ed25519Identity,
+) -> Result<RecoveryReport> {
+    let tx = conn.unchecked_transaction()?;
+    let now = Utc::now().to_rfc3339();
+    let pending: Vec<(String, String)> = tx
+        .prepare(
+            "SELECT id, task_id FROM escrows WHERE status = 'pending' ORDER BY created_at ASC",
+        )?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut report = RecoveryReport::default();
+    for (escrow_id, task_id) in &pending {
+        let memo = format!("Escrow refunded: task {task_id} was interrupted before settlement");
+        resolve_escrow_in_tx(&tx, signer, escrow_id, EscrowOutcome::Void { memo: &memo })?;
+        report.escrows_refunded += 1;
+    }
+    let running: Vec<(String, String)> = tx
+        .prepare("SELECT id, record_json FROM tasks WHERE status = 'running'")?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    for (task_id, rec) in &running {
+        let mut v: Value = serde_json::from_str(rec).unwrap_or_else(|_| json!({ "id": task_id }));
+        v["status"] = json!("interrupted");
+        v["cost_ukex"] = json!(0);
+        v["error"] =
+            json!("The node stopped before this task finished. Any held fee was refunded.");
+        v["interrupted_at"] = json!(now);
+        tx.execute(
+            "UPDATE tasks SET status = 'interrupted', record_json = ?1 WHERE id = ?2",
+            params![v.to_string(), task_id],
+        )?;
+        report.tasks_interrupted += 1;
+    }
+    report.model_calls_interrupted = tx.execute(
+        "UPDATE model_calls SET status = 'interrupted', completed_at = ?1,
+                error = 'node stopped before the call completed; usage and cost unknown'
+         WHERE status = 'started'",
+        params![now],
+    )?;
+    tx.commit()?;
+    Ok(report)
+}
+
+// ---------------------------------------------------------------------------
+// Real model-call accounting and dated price list
+// ---------------------------------------------------------------------------
+
+/// A dated per-model price, in integer micro-USD per million tokens.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ModelPrice {
+    pub id: String,
+    pub model: String,
+    pub provider_kind: Option<String>,
+    pub input_usd_micros_per_mtok: i64,
+    pub output_usd_micros_per_mtok: i64,
+    pub effective_from: String,
+    pub note: String,
+    pub created_by: String,
+    pub created_at: String,
+}
+
+fn map_price(r: &rusqlite::Row<'_>) -> rusqlite::Result<ModelPrice> {
+    Ok(ModelPrice {
+        id: r.get(0)?,
+        model: r.get(1)?,
+        provider_kind: r.get(2)?,
+        input_usd_micros_per_mtok: r.get(3)?,
+        output_usd_micros_per_mtok: r.get(4)?,
+        effective_from: r.get(5)?,
+        note: r.get(6)?,
+        created_by: r.get(7)?,
+        created_at: r.get(8)?,
+    })
+}
+
+const PRICE_COLS: &str = "id, model, provider_kind, input_usd_micros_per_mtok, output_usd_micros_per_mtok, effective_from, note, created_by, created_at";
+
+#[allow(clippy::too_many_arguments)]
+pub fn insert_model_price(
+    conn: &Connection,
+    model: &str,
+    provider_kind: Option<&str>,
+    input_usd_micros_per_mtok: i64,
+    output_usd_micros_per_mtok: i64,
+    effective_from: &str,
+    note: &str,
+    created_by: &str,
+) -> Result<ModelPrice> {
+    let id = format!("prc_{}", Uuid::new_v4().simple());
+    let now = Utc::now().to_rfc3339();
+    conn.execute(
+        &format!(
+            "INSERT INTO model_prices ({PRICE_COLS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)"
+        ),
+        params![
+            id,
+            model,
+            provider_kind,
+            input_usd_micros_per_mtok,
+            output_usd_micros_per_mtok,
+            effective_from,
+            note,
+            created_by,
+            now
+        ],
+    )?;
+    Ok(conn.query_row(
+        &format!("SELECT {PRICE_COLS} FROM model_prices WHERE id = ?1"),
+        params![id],
+        map_price,
+    )?)
+}
+
+pub fn list_model_prices(conn: &Connection) -> Result<Vec<ModelPrice>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {PRICE_COLS} FROM model_prices ORDER BY model ASC, effective_from DESC"
+    ))?;
+    let rows = stmt.query_map([], map_price)?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+/// The price in force for `model` at instant `at` (RFC 3339, UTC). A kind-specific price wins
+/// over a kind-agnostic one; later `effective_from` wins within each group.
+pub fn price_at(
+    conn: &Connection,
+    provider_kind: &str,
+    model: &str,
+    at: &str,
+) -> Result<Option<ModelPrice>> {
+    Ok(conn
+        .query_row(
+            &format!(
+                "SELECT {PRICE_COLS} FROM model_prices
+                 WHERE model = ?1 AND (provider_kind IS NULL OR provider_kind = ?2) AND effective_from <= ?3
+                 ORDER BY (provider_kind IS NULL) ASC, effective_from DESC LIMIT 1"
+            ),
+            params![model, provider_kind, at],
+            map_price,
+        )
+        .optional()?)
+}
+
+/// Exact integer cost in micro-USD, rounded half-up. `None` if either token count is unknown.
+pub fn compute_cost_usd_micros(
+    price: &ModelPrice,
+    input: Option<i64>,
+    output: Option<i64>,
+) -> Option<i64> {
+    let (i, o) = (input?, output?);
+    let num = i as i128 * price.input_usd_micros_per_mtok as i128
+        + o as i128 * price.output_usd_micros_per_mtok as i128;
+    i64::try_from((num + 500_000) / 1_000_000).ok()
+}
+
+/// Identity of a model call target (provider row or arm default).
+#[derive(Debug, Clone)]
+pub struct CallTarget {
+    pub provider_id: Option<String>,
+    pub provider_name: String,
+    pub provider_kind: String,
+    pub base_url: String,
+    pub model: String,
+    pub api_key: Option<String>,
+}
+
+/// Write the `started` record before an external call, so even a call that never returns leaves
+/// a trace (it may still have cost money).
+pub fn insert_model_call_started(
+    conn: &Connection,
+    task_id: &str,
+    workspace_id: &str,
+    purpose: &str,
+    arm_id: &str,
+    target: &CallTarget,
+) -> Result<(String, String)> {
+    let id = format!("mc_{}", Uuid::new_v4().simple());
+    let started_at = Utc::now().to_rfc3339();
+    conn.execute(
+        "INSERT INTO model_calls (id, task_id, workspace_id, purpose, arm_id, provider_id, provider_name,
+                                  provider_kind, model, status, started_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'started', ?10)",
+        params![
+            id,
+            task_id,
+            workspace_id,
+            purpose,
+            arm_id,
+            target.provider_id,
+            target.provider_name,
+            target.provider_kind,
+            target.model,
+            started_at
+        ],
+    )?;
+    Ok((id, started_at))
+}
+
+/// Usage and cost recorded for one completed or failed call.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct CallCost {
+    pub input_tokens: Option<i64>,
+    pub output_tokens: Option<i64>,
+    pub cost_usd_micros: Option<i64>,
+    pub price_id: Option<String>,
+}
+
+/// Close out a `started` call. Cost uses the price in force when the call *started*, and is
+/// stored on the row, so later price changes never rewrite history.
+#[allow(clippy::too_many_arguments)]
+pub fn complete_model_call(
+    conn: &Connection,
+    call_id: &str,
+    ok: bool,
+    input_tokens: Option<i64>,
+    output_tokens: Option<i64>,
+    reported_model: Option<&str>,
+    error: Option<&str>,
+    latency_ms: f64,
+) -> Result<CallCost> {
+    let (kind, model, started_at): (String, String, String) = conn.query_row(
+        "SELECT provider_kind, model, started_at FROM model_calls WHERE id = ?1",
+        params![call_id],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+    )?;
+    let price = price_at(conn, &kind, &model, &started_at)?;
+    let cost = price
+        .as_ref()
+        .and_then(|p| compute_cost_usd_micros(p, input_tokens, output_tokens));
+    let changed = conn.execute(
+        "UPDATE model_calls SET status = ?1, input_tokens = ?2, output_tokens = ?3, reported_model = ?4,
+                price_id = ?5, cost_usd_micros = ?6, error = ?7, latency_ms = ?8, completed_at = ?9
+         WHERE id = ?10 AND status = 'started'",
+        params![
+            if ok { "completed" } else { "failed" },
+            input_tokens,
+            output_tokens,
+            reported_model,
+            price.as_ref().filter(|_| cost.is_some()).map(|p| p.id.clone()),
+            cost,
+            error,
+            latency_ms,
+            Utc::now().to_rfc3339(),
+            call_id
+        ],
+    )?;
+    if changed != 1 {
+        anyhow::bail!("model call {call_id} was already closed");
+    }
+    Ok(CallCost {
+        input_tokens,
+        output_tokens,
+        cost_usd_micros: cost,
+        price_id: price.filter(|_| cost.is_some()).map(|p| p.id),
+    })
+}
+
+pub fn list_model_calls(
+    conn: &Connection,
+    workspace_id: &str,
+    task_id: Option<&str>,
+    limit: i64,
+) -> Result<Vec<Value>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, task_id, purpose, arm_id, provider_id, provider_name, provider_kind, model, reported_model,
+                status, input_tokens, output_tokens, price_id, cost_usd_micros, error, latency_ms, started_at, completed_at
+         FROM model_calls
+         WHERE workspace_id = ?1 AND (?2 IS NULL OR task_id = ?2)
+         ORDER BY started_at DESC LIMIT ?3",
+    )?;
+    let rows = stmt.query_map(params![workspace_id, task_id, limit], |r| {
+        Ok(json!({
+            "id": r.get::<_, String>(0)?,
+            "task_id": r.get::<_, String>(1)?,
+            "purpose": r.get::<_, String>(2)?,
+            "arm_id": r.get::<_, String>(3)?,
+            "provider_id": r.get::<_, Option<String>>(4)?,
+            "provider_name": r.get::<_, String>(5)?,
+            "provider_kind": r.get::<_, String>(6)?,
+            "model": r.get::<_, String>(7)?,
+            "reported_model": r.get::<_, Option<String>>(8)?,
+            "status": r.get::<_, String>(9)?,
+            "input_tokens": r.get::<_, Option<i64>>(10)?,
+            "output_tokens": r.get::<_, Option<i64>>(11)?,
+            "price_id": r.get::<_, Option<String>>(12)?,
+            "cost_usd_micros": r.get::<_, Option<i64>>(13)?,
+            "error": r.get::<_, Option<String>>(14)?,
+            "latency_ms": r.get::<_, Option<f64>>(15)?,
+            "started_at": r.get::<_, String>(16)?,
+            "completed_at": r.get::<_, Option<String>>(17)?,
+        }))
+    })?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+/// Look up a provider row and decrypt its API key.
+pub fn load_call_target(
+    conn: &Connection,
+    sb: &SecretBox,
+    provider_id: &str,
+) -> Result<Option<CallTarget>> {
+    let row: Option<(String, String, String, String, Option<String>)> = conn
+        .query_row(
+            "SELECT name, kind, base_url, model, sealed_api_key FROM providers WHERE id = ?1",
+            params![provider_id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+        )
+        .optional()?;
+    Ok(row.map(|(name, kind, base_url, model, sealed)| CallTarget {
+        provider_id: Some(provider_id.to_string()),
+        provider_name: name,
+        provider_kind: kind,
+        base_url,
+        model,
+        api_key: sealed.and_then(|s| {
+            sb.open(&s, format!("provider:{provider_id}").as_bytes())
+                .ok()
+                .and_then(|b| String::from_utf8(b.to_vec()).ok())
+        }),
+    }))
+}
+
+// ---------------------------------------------------------------------------
+// Versioned arm briefs and per-arm default model
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ArmBrief {
+    pub id: String,
+    pub arm_id: String,
+    pub version: i64,
+    pub purpose: String,
+    pub refuse: String,
+    pub good_result: String,
+    pub brief_hash: String,
+    pub created_by: String,
+    pub created_at: String,
+}
+
+fn map_brief(r: &rusqlite::Row<'_>) -> rusqlite::Result<ArmBrief> {
+    Ok(ArmBrief {
+        id: r.get(0)?,
+        arm_id: r.get(1)?,
+        version: r.get(2)?,
+        purpose: r.get(3)?,
+        refuse: r.get(4)?,
+        good_result: r.get(5)?,
+        brief_hash: r.get(6)?,
+        created_by: r.get(7)?,
+        created_at: r.get(8)?,
+    })
+}
+
+const BRIEF_COLS: &str =
+    "id, arm_id, version, purpose, refuse, good_result, brief_hash, created_by, created_at";
+
+pub fn current_arm_brief(conn: &Connection, arm_id: &str) -> Result<Option<ArmBrief>> {
+    Ok(conn
+        .query_row(
+            &format!("SELECT {BRIEF_COLS} FROM arm_briefs WHERE arm_id = ?1 ORDER BY version DESC LIMIT 1"),
+            params![arm_id],
+            map_brief,
+        )
+        .optional()?)
+}
+
+pub fn list_arm_briefs(conn: &Connection, arm_id: &str) -> Result<Vec<ArmBrief>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {BRIEF_COLS} FROM arm_briefs WHERE arm_id = ?1 ORDER BY version DESC"
+    ))?;
+    let rows = stmt.query_map(params![arm_id], map_brief)?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+/// Append a new brief version (versions are never edited).
+pub fn insert_arm_brief(
+    conn: &Connection,
+    arm_id: &str,
+    purpose: &str,
+    refuse: &str,
+    good_result: &str,
+    created_by: &str,
+) -> Result<ArmBrief> {
+    let next: i64 = conn.query_row(
+        "SELECT COALESCE(MAX(version), 0) + 1 FROM arm_briefs WHERE arm_id = ?1",
+        params![arm_id],
+        |r| r.get(0),
+    )?;
+    let hash = blake3_domain_hex(
+        "octopai.arm.brief.v1",
+        &[
+            arm_id.as_bytes(),
+            next.to_string().as_bytes(),
+            purpose.as_bytes(),
+            refuse.as_bytes(),
+            good_result.as_bytes(),
+        ],
+    );
+    let id = format!("brf_{}", Uuid::new_v4().simple());
+    conn.execute(
+        &format!(
+            "INSERT INTO arm_briefs ({BRIEF_COLS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)"
+        ),
+        params![
+            id,
+            arm_id,
+            next,
+            purpose,
+            refuse,
+            good_result,
+            hash,
+            created_by,
+            Utc::now().to_rfc3339()
+        ],
+    )?;
+    Ok(conn.query_row(
+        &format!("SELECT {BRIEF_COLS} FROM arm_briefs WHERE id = ?1"),
+        params![id],
+        map_brief,
+    )?)
+}
+
+/// Default v1 brief text for an arm: hand-written for the eight canonical arms, generated from the
+/// specialty for operator-created arms.
+pub fn default_brief_text(arm_id: &str, specialty: &str) -> (String, String, String) {
+    let (p, r, g) = match arm_id {
+        "arm-coral" => (
+            "Reason through problems step by step, plan multi-step work, summarize, and analyze trade-offs.",
+            "Refuse to invent facts, citations, or numbers. Flag questions that need data you do not have instead of guessing.",
+            "A direct answer first, then the key reasoning in a few short points, with assumptions and uncertainty stated plainly.",
+        ),
+        "arm-nori" => (
+            "Answer from the reference material supplied with the task: recall, retrieve, and connect stored notes.",
+            "Refuse to present guesses as recalled facts. If the reference material does not contain the answer, say so.",
+            "An answer that names which reference items it relied on and clearly separates recalled facts from inference.",
+        ),
+        "arm-vega" => (
+            "Classify requests, describe signal paths and network topology, and interpret telemetry.",
+            "Refuse to fabricate measurements, latencies, or topology details that were not provided.",
+            "A clear classification or topology description with the evidence it rests on and any gaps called out.",
+        ),
+        "arm-kuro" => (
+            "Verify claims, audit outputs against policy, and check consistency and trustworthiness.",
+            "Refuse to approve anything you could not actually check. Do not soften findings to be agreeable.",
+            "A verdict with specific reasons: what was checked, what failed, and what could not be verified.",
+        ),
+        "arm-saffron" => (
+            "Explain pricing, settlement, ledger entries, and spending mandates with exact arithmetic.",
+            "Refuse to give investment, tax, or legal advice, and refuse to round or estimate where exact figures are required.",
+            "Exact integer amounts with units, the calculation shown, and any assumptions listed.",
+        ),
+        "arm-pearl" => (
+            "Compress, restructure, and convert data and text (TOON, Graphlink, deltas) without losing meaning.",
+            "Refuse to drop information silently. Flag anything that cannot be represented losslessly.",
+            "A compact result that preserves every fact in the input, with a note on what was transformed.",
+        ),
+        "arm-tide" => (
+            "Bridge to tools and other agents (MCP, A2A): describe which tool or agent fits a job and how to call it.",
+            "Refuse to claim a tool was called or returned a result when it was not. Never fabricate tool output.",
+            "A concrete, correct description of the tool or agent call and its expected inputs and outputs.",
+        ),
+        "arm-ember" => (
+            "Describe and reason about sandboxed compute and data transformations.",
+            "Refuse to claim code was executed or to report results you did not compute.",
+            "A precise description of the transformation and its expected output, with edge cases noted.",
+        ),
+        _ => ("", "", ""),
+    };
+    if !p.is_empty() {
+        return (p.into(), r.into(), g.into());
+    }
+    let spec = if specialty.trim().is_empty() {
+        "general tasks"
+    } else {
+        specialty.trim()
+    };
+    (
+        format!("Handle tasks in this arm's specialty: {spec}."),
+        "Refuse to invent facts, numbers, or tool results. Say when a request is outside this specialty.".into(),
+        "A concise, accurate answer with assumptions and uncertainty stated plainly.".into(),
+    )
+}
+
+/// Give every arm without a brief a v1 brief (runs at start; idempotent).
+pub fn seed_arm_briefs(conn: &Connection) -> Result<()> {
+    let missing: Vec<(String, String)> = conn
+        .prepare(
+            "SELECT a.id, a.specialty FROM arms a
+             WHERE NOT EXISTS (SELECT 1 FROM arm_briefs b WHERE b.arm_id = a.id)",
+        )?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    for (arm_id, specialty) in missing {
+        let (p, r, g) = default_brief_text(&arm_id, &specialty);
+        insert_arm_brief(conn, &arm_id, &p, &r, &g, "system")?;
+    }
+    Ok(())
+}
+
+/// Per-arm default provider and model override.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct ArmModelConfig {
+    pub default_provider_id: Option<String>,
+    pub default_model: Option<String>,
+}
+
+pub fn arm_model_config(conn: &Connection, arm_id: &str) -> Result<ArmModelConfig> {
+    Ok(conn
+        .query_row(
+            "SELECT default_provider_id, default_model FROM arms WHERE id = ?1",
+            params![arm_id],
+            |r| {
+                Ok(ArmModelConfig {
+                    default_provider_id: r.get(0)?,
+                    default_model: r.get(1)?,
+                })
+            },
+        )
+        .optional()?
+        .unwrap_or_default())
 }

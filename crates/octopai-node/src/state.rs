@@ -398,7 +398,14 @@ impl AppState {
         let inv = verify_ledger(&accounts, &entries, &self.identity.ed25519.public_key_hex());
 
         let mut stmt = conn
-            .prepare("SELECT latency_ms FROM tasks ORDER BY created_at ASC LIMIT 500")
+            .prepare(
+                "SELECT latency_ms FROM (
+                     SELECT latency_ms, created_at, rowid FROM tasks
+                     WHERE COALESCE(status, 'completed') IN ('completed', 'rejected', 'quorum_failed')
+                       AND latency_ms > 0
+                     ORDER BY created_at DESC, rowid DESC LIMIT 500
+                 ) ORDER BY created_at ASC, rowid ASC",
+            )
             .map_err(|e| ApiError::internal("status_lat", e))?;
         let samples: Vec<f64> = stmt
             .query_map([], |r| r.get(0))

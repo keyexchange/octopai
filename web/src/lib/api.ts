@@ -4,6 +4,9 @@
 import type {
   ApiErrorEnvelope,
   ApiKeyRecord,
+  ArmBrief,
+  ArmBriefResponse,
+  ArmModelConfig,
   ArmsResponse,
   ArmSummary,
   AuditEntry,
@@ -31,6 +34,8 @@ import type {
   MemoryTier,
   MeshEvent,
   MeshEventsResponse,
+  ModelCallRecord,
+  ModelPrice,
   NodeStatus,
   PeerNode,
   PreviewRouteResponse,
@@ -39,6 +44,7 @@ import type {
   ProductPurchaseResponse,
   ProviderKind,
   ProviderRecord,
+  ReviewerStat,
   RouteTaskRequest,
   RouteTaskResponse,
   RoutingStrategy,
@@ -303,6 +309,15 @@ export const api = {
     base_cost_ukex: number;
     endpoint_url?: string;
   }) => requestPost<{ arm?: ArmSummary }>('/api/v1/arms', input),
+  getArmBrief: (id: string) =>
+    requestGet<ArmBriefResponse>(`/api/v1/arms/${encodeURIComponent(id)}/brief`),
+  setArmBrief: (id: string, input: { purpose: string; refuse: string; good_result: string }) =>
+    requestPost<{ brief: ArmBrief }>(`/api/v1/arms/${encodeURIComponent(id)}/brief`, input),
+  setArmModel: (id: string, input: { provider_id: string | null; model?: string | null }) =>
+    requestPost<{ arm_id: string; model: ArmModelConfig }>(
+      `/api/v1/arms/${encodeURIComponent(id)}/model`,
+      input,
+    ),
 
   // Router & tasks
   routeTask: (input: RouteTaskRequest) => requestPost<RouteTaskResponse>('/api/v1/tasks/route', input),
@@ -311,6 +326,27 @@ export const api = {
   listTasks: (limit = 50) =>
     requestGet<TasksListResponse>(`/api/v1/tasks?limit=${encodeURIComponent(String(limit))}`),
   getTask: (id: string) => requestGet<TaskDetailResponse>(`/api/v1/tasks/${encodeURIComponent(id)}`),
+  listModelPrices: () =>
+    requestGet<{ prices: ModelPrice[]; unit: string; note: string }>('/api/v1/model-prices'),
+  addModelPrice: (input: {
+    model: string;
+    provider_kind?: ProviderKind | null;
+    input_usd_per_mtok: number;
+    output_usd_per_mtok: number;
+    effective_from?: string | null;
+    note?: string;
+  }) => requestPost<{ price: ModelPrice }>('/api/v1/model-prices', input),
+  listModelCalls: (params?: { task_id?: string; limit?: number }) => {
+    const q = new URLSearchParams();
+    if (params?.task_id) q.set('task_id', params.task_id);
+    if (params?.limit) q.set('limit', String(params.limit));
+    const qs = q.toString();
+    return requestGet<{ model_calls: ModelCallRecord[] }>(`/api/v1/model-calls${qs ? `?${qs}` : ''}`);
+  },
+  getReviewStats: () =>
+    requestGet<{ reviewers: ReviewerStat[]; never_rejects_threshold: number; note: string }>(
+      '/api/v1/reviews/stats',
+    ),
 
   // BFT consensus
   getBftStatus: () => requestGet<BftStatusResponse>('/api/v1/bft/status'),

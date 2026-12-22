@@ -5,10 +5,12 @@
 pub mod config;
 pub mod db;
 pub mod error;
+pub mod pipeline;
 pub mod routes_auth;
 pub mod routes_exchange;
 pub mod routes_fabric;
 pub mod routes_protocols;
+pub mod routes_quality;
 pub mod state;
 
 use axum::http::StatusCode;
@@ -64,6 +66,20 @@ pub fn build_router(state: SharedState) -> Router {
             "/api/v1/arms/{id}/fault",
             post(routes_fabric::set_arm_fault),
         )
+        .route(
+            "/api/v1/arms/{id}/brief",
+            get(routes_quality::get_arm_brief).post(routes_quality::set_arm_brief),
+        )
+        .route(
+            "/api/v1/arms/{id}/model",
+            post(routes_quality::set_arm_model),
+        )
+        .route(
+            "/api/v1/model-prices",
+            get(routes_quality::list_model_prices).post(routes_quality::add_model_price),
+        )
+        .route("/api/v1/model-calls", get(routes_quality::list_model_calls))
+        .route("/api/v1/reviews/stats", get(routes_quality::review_stats))
         .route("/api/v1/tasks", get(routes_fabric::list_tasks))
         .route("/api/v1/tasks/{id}", get(routes_fabric::get_task))
         .route("/api/v1/tasks/route", post(routes_fabric::route_task))

@@ -11,6 +11,49 @@ All notable changes to **OctopAI** are recorded in this file. The format follows
 
 ---
 
+## [Unreleased]
+
+Improvements adopted from a review comparing OctopAI with the *virtual-company* experiment (real-cost tracking and independent checking of work).
+
+### Bug Fixes
+
+- **Spending mandates hold under concurrency:** Task fees are now reserved against the mandate when they go into escrow, in the same SQLite transaction as the check, using a guarded `UPDATE`. Previously the spend was recorded only after the model call returned, so parallel tasks all saw the old total; five parallel tasks against a one-task mandate all passed (6,000 of 1,200 ukex). Failed, rejected, and quorum-failed tasks give the reservation back. Transfers and purchases use the same guarded update, and the transfer path is now one transaction.
+- **No more money stuck in escrow:** The task pipeline runs on its own Tokio task, so a caller disconnect or the 60 s HTTP timeout no longer abandons a held fee. At startup, `recover_interrupted_tasks` refunds every `pending` escrow, marks `running` tasks `interrupted`, and closes `started` model calls. Escrows resolve exactly once, so a stale task finishing after recovery cannot pay out or refund twice.
+- **Atomic, loud settlement:** BFT block, escrow release/void, arm stats, and the final task record are written in one transaction. Ledger, escrow, and mandate errors on money paths are no longer silently ignored; if settlement fails, the hold is refunded immediately.
+- **Failed tasks leave a record:** A `running` task row is written with the hold, and failed provider calls end as `failed` tasks with the error, instead of leaving no trace.
+- **Unknown provider fails loudly:** An unknown `preferred_provider_id` returns `404` instead of silently running the local kernel.
+
+### Answer Quality
+
+- **Memories and context reach the model:** Recalled memories and `context_json` are sent to external models inside a fenced `<reference_material>` block, labeled as data rather than instructions and size-capped. New `[providers] memory_sharing` setting (`none`, `local_only` (default), `all`) controls whether private memories may go to cloud providers.
+- **Distinct arms:** Each arm has a versioned, append-only brief (purpose, what to refuse, what a good result looks like) used as its system prompt, plus an optional default provider and model. Task records show the brief version and model used.
+- **Optional review step (`"review": true`):** One to three other arms review the answer with specific jobs (answers the question, fact check, policy check), preferring reviewers on a different model. Any rejection marks the task `rejected` with visible reasons (refunded by default). Reviews are signed by the reviewer arm key, stored append-only, and included in the BFT payload. Without a model the result is `not_reviewed`, never `approved`. `GET /api/v1/reviews/stats` tracks reject rates and flags reviewers that never reject.
+
+### Real Cost Tracking
+
+- Every external call is recorded in `model_calls` (written as `started` before the call) with provider, model, provider-reported tokens (`null` when unreported), latency, status, and cost. Real cost uses an operator-entered, append-only, dated price list (`/api/v1/model-prices`) and is shown next to, and separate from, the KEX fee. Gemini calls now send `maxOutputTokens`.
+
+### Ledger Safety
+
+- SQLite triggers make `ledger_entries`, `bft_blocks`, `model_prices`, `arm_briefs`, and `task_reviews` append-only, and freeze `model_calls` rows once completed.
+
+### Hardening from independent verification
+
+- **Any failure after the hold refunds it:** errors during usage recording, review setup, review persistence, or settlement now close open model calls, refund the escrow and mandate reservation, and finalize the task as `failed` in one transaction. Previously only provider errors and settlement errors did. Provider failures now also count toward the arm's `tasks_failed` statistic (routing scores are unaffected).
+- **Prompt fences:** memories, attached context, the prompt, and the answer under review have `<reference_material>`, `<task>`, and `<answer>` tags neutralized case-insensitively, including closing and attribute forms.
+- **Provider checks:** only `openai_compat`, `anthropic`, and `gemini` providers can execute tasks or be set as an arm's default; a registry-only provider (`qdrant`, `zenoh_rest`) is rejected before any fee is held. Gemini model overrides are validated. Deleting a provider clears it from any arm that used it.
+- **Mandate guard:** the reservation `UPDATE` also enforces `max_per_tx_ukex` and uses overflow-free arithmetic.
+- **Privacy:** the AWS IPv6 metadata address `fd00:ec2::254` is never treated as a local provider for memory sharing.
+- **Status latency:** `GET /api/v1/status` latency percentiles use the 500 most recent finished tasks and ignore running, failed, and interrupted rows.
+- **Environment overrides:** `OCTOPAI_MEMORY_SHARING`, `OCTOPAI_MAX_REFERENCE_CHARS`, `OCTOPAI_MAX_OUTPUT_TOKENS`, `OCTOPAI_EXECUTE_TIMEOUT_SECS`, `OCTOPAI_REVIEW_REFUND_ON_REJECT`, `OCTOPAI_REVIEW_DEFAULT_REVIEWERS`, `OCTOPAI_REVIEW_TIMEOUT_SECS`. Invalid values stop startup with the variable named.
+- **Protocols and Studio:** the MCP `octopai_route_task` schema lists all task fields (including `review`), A2A artifacts include `review_status`, and the Studio shows running and interrupted tasks with the right colors, the brief and model used, real usage, and integrity versus review.
+
+### Documentation
+
+- README, Architecture, Economics, and API Reference now say that consensus protects the integrity of the record, not the quality of the answer, and that all eight arms run in one process. They also document the review step, the real-cost model, mandate reservation, and recovery.
+
+---
+
 ## [1.0.1] — 2026-12-17
 
 ### Security Fixes

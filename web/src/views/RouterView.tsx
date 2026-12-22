@@ -60,9 +60,17 @@ const WATERFALL_STAGES = [
   { key: 'route_ms', label: 'Route', color: '#06B6D4' },
   { key: 'memory_ms', label: 'Memory', color: '#10B981' },
   { key: 'execute_ms', label: 'Execute', color: '#F06449' },
+  { key: 'review_ms', label: 'Review', color: '#A855F7' },
   { key: 'bft_ms', label: 'BFT', color: '#6366F1' },
   { key: 'settle_ms', label: 'Settle', color: '#F59E0B' },
 ] as const;
+
+function taskStatusTone(status: string): 'good' | 'info' | 'warn' | 'bad' {
+  if (status === 'completed') return 'good';
+  if (status === 'running') return 'info';
+  if (status === 'interrupted') return 'warn';
+  return 'bad';
+}
 
 export function RouterView({
   userRole,
@@ -76,6 +84,7 @@ export function RouterView({
   const [capability, setCapability] = useState(initialCapability);
   const [strategy, setStrategy] = useState<RoutingStrategy>('balanced');
   const [requireBft, setRequireBft] = useState(true);
+  const [reviewAnswer, setReviewAnswer] = useState(false);
   const [compressPayload, setCompressPayload] = useState(true);
   const [maxBudgetKex, setMaxBudgetKex] = useState('0.05');
   const [mandateId, setMandateId] = useState('');
@@ -190,6 +199,7 @@ export function RouterView({
         mandate_id: mandateId || null,
         preferred_provider_id: providerId || null,
         context_json: parsedContext,
+        ...(reviewAnswer ? { review: true } : {}),
       });
       setActiveTask(res.task);
       setActiveSettlement(res.settlement);
@@ -411,6 +421,18 @@ export function RouterView({
               />
               Compress with TOON + Graphlink
             </label>
+            <label
+              className="inline-flex items-center gap-2 cursor-pointer text-secondary"
+              title="Other arms read the answer and approve or reject it (extra model calls; needs a model provider)."
+            >
+              <input
+                type="checkbox"
+                checked={reviewAnswer}
+                onChange={(e) => setReviewAnswer(e.target.checked)}
+                className="accent-[var(--teal)] h-4 w-4"
+              />
+              Review answer before the vote
+            </label>
           </div>
 
           <div>
@@ -544,7 +566,7 @@ export function RouterView({
               <div>
                 <div className="flex flex-wrap items-center gap-2">
                   <h2 className="text-base font-bold text-ink">{activeTask.selected_arm_name}</h2>
-                  <StatusPill tone={activeTask.status === 'completed' ? 'good' : 'bad'}>
+                  <StatusPill tone={taskStatusTone(activeTask.status)}>
                     {activeTask.status.replace('_', ' ')}
                   </StatusPill>
                   <StatusPill tone={isLocalKernel ? 'info' : 'coral'}>
@@ -554,6 +576,29 @@ export function RouterView({
                     <StatusPill tone="indigo">
                       <ShieldCheck className="h-3 w-3" />
                       BFT #{activeTask.bft_height}
+                    </StatusPill>
+                  ) : null}
+                  {activeTask.review && activeTask.review.status !== 'not_requested' ? (
+                    <StatusPill
+                      tone={
+                        activeTask.review.status === 'approved'
+                          ? 'good'
+                          : activeTask.review.status === 'rejected'
+                            ? 'bad'
+                            : activeTask.review.status === 'inconclusive'
+                              ? 'warn'
+                              : 'neutral'
+                      }
+                    >
+                      Review: {activeTask.review.status.replace('_', ' ')}
+                    </StatusPill>
+                  ) : null}
+                  {activeTask.usage && activeTask.usage.cost_status !== 'no_external_calls' ? (
+                    <StatusPill tone="neutral">
+                      Real cost:{' '}
+                      {activeTask.usage.real_cost_usd_micros !== null
+                        ? `$${(activeTask.usage.real_cost_usd_micros / 1_000_000).toFixed(6)}`
+                        : 'unknown'}
                     </StatusPill>
                   ) : null}
                   {activeTask.compression_saved_pct !== null ? (
@@ -611,15 +656,33 @@ export function RouterView({
               {WATERFALL_STAGES.map((st) => (
                 <span key={st.key} className="inline-flex items-center gap-1">
                   <span className="h-2 w-2 rounded-xs" style={{ backgroundColor: st.color }} />
-                  {st.label} {formatMs(activeTask.stage_timings_ms[st.key])}
+                  {st.label} {formatMs(activeTask.stage_timings_ms[st.key] ?? 0)}
                 </span>
               ))}
             </div>
           </div>
 
           {resultTab === 'output' ? (
-            <div className="octo-inset p-4 text-sm text-ink whitespace-pre-wrap leading-relaxed">
-              {activeTask.output_text || 'No text output returned.'}
+            <div className="space-y-2">
+              <div className="octo-inset p-4 text-sm text-ink whitespace-pre-wrap leading-relaxed">
+                {activeTask.output_text || activeTask.error || 'No text output returned.'}
+              </div>
+              {activeTask.review && activeTask.review.status !== 'not_requested' ? (
+                <div className="octo-inset p-3 space-y-1.5 text-xs">
+                  <div className="font-semibold text-secondary">
+                    Review: {activeTask.review.status.replace('_', ' ')}
+                  </div>
+                  {activeTask.review.reason ? <p className="text-muted">{activeTask.review.reason}</p> : null}
+                  {(activeTask.review.reviews ?? []).map((r) => (
+                    <p key={r.id} className="text-secondary">
+                      <span className="font-semibold">{r.reviewer_arm_name}</span> ({r.job.replace('_', ' ')}):{' '}
+                      <span className={r.verdict === 'reject' ? 'text-[var(--coral)]' : ''}>{r.verdict}</span> —{' '}
+                      {r.reason}
+                    </p>
+                  ))}
+                  {activeTask.review.warning ? <p className="text-muted">{activeTask.review.warning}</p> : null}
+                </div>
+              ) : null}
             </div>
           ) : resultTab === 'toon' ? (
             <div className="space-y-2">
@@ -649,6 +712,43 @@ export function RouterView({
                 <div className="octo-inset p-3 space-y-1 md:col-span-2">
                   <div className="text-muted">BFT commit hash (height #{activeTask.bft_height})</div>
                   <div className="font-mono text-ink break-all">{activeTask.bft_commit_hash}</div>
+                </div>
+              ) : null}
+              {activeTask.integrity ? (
+                <div className="octo-inset p-3 space-y-1 md:col-span-2">
+                  <div className="text-muted">Integrity vs. answer quality</div>
+                  <div className="font-mono text-ink">
+                    signed={String(activeTask.integrity.signed)} · reviewed=
+                    {String(activeTask.integrity.reviewed)} · bft_includes_reviews=
+                    {String(activeTask.integrity.bft_payload_includes_reviews)}
+                  </div>
+                  {activeTask.integrity.meaning ? (
+                    <div className="text-muted">{activeTask.integrity.meaning}</div>
+                  ) : null}
+                </div>
+              ) : null}
+              {activeTask.arm_brief || activeTask.model ? (
+                <div className="octo-inset p-3 space-y-1">
+                  <div className="text-muted">Arm brief &amp; execution model</div>
+                  <div className="font-mono text-ink break-all">
+                    {activeTask.arm_brief ? `brief v${activeTask.arm_brief.version}` : 'brief —'} ·{' '}
+                    {activeTask.model
+                      ? `${activeTask.model.source}${activeTask.model.model ? ` (${activeTask.model.model})` : ''}`
+                      : 'local'}
+                  </div>
+                </div>
+              ) : null}
+              {activeTask.usage ? (
+                <div className="octo-inset p-3 space-y-1">
+                  <div className="text-muted">Real provider usage &amp; cost</div>
+                  <div className="font-mono text-ink">
+                    calls={activeTask.usage.model_calls} · in=
+                    {activeTask.usage.input_tokens ?? 'unknown'} · out=
+                    {activeTask.usage.output_tokens ?? 'unknown'} · cost=
+                    {activeTask.usage.real_cost_usd_micros !== null
+                      ? `$${(activeTask.usage.real_cost_usd_micros / 1_000_000).toFixed(6)}`
+                      : activeTask.usage.cost_status}
+                  </div>
                 </div>
               ) : null}
               {activeSettlement ? (
@@ -730,7 +830,7 @@ export function RouterView({
                       {shortHash(t.execution_engine, 20, 4)}
                     </td>
                     <td>
-                      <StatusPill tone={t.status === 'completed' ? 'good' : 'bad'}>
+                      <StatusPill tone={taskStatusTone(t.status)}>
                         {t.status.replace('_', ' ')}
                       </StatusPill>
                     </td>

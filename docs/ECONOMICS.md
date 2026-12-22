@@ -63,9 +63,19 @@ flowchart LR
 
 ### 2-Phase Escrow (Tasks)
 
-1. **Hold (`escrow_hold`):** Before executing `POST /api/v1/tasks/route`, the node validates the caller's balance and optional AP2 mandate, then moves funds into `acct:escrow`.
+1. **Hold (`escrow_hold`):** Before executing `POST /api/v1/tasks/route`, the node validates the caller's balance and optional AP2 mandate, then, **in one SQLite transaction**, moves funds into `acct:escrow`, reserves the amount against the mandate (`spent_ukex` grows at hold time, guarded by `spent_ukex + amount <= max_total_ukex`), and records the escrow with its `mandate_id`. Tasks running at the same time therefore cannot overspend a mandate.
 2. **Release (`escrow_release`):** Once the arm completes (and BFT finalizes, if `require_bft: true`), the earned fee transfers from `acct:escrow` to `acct:arm-<winner>`.
-3. **Void (`escrow_void`):** If execution errors or BFT returns `quorum_failed`, the held amount returns cleanly to the caller.
+3. **Void (`escrow_void`):** If execution errors, BFT returns `quorum_failed`, or reviewers reject the answer (with `review.refund_on_reject = true`), the held amount returns to the caller and the reservation is given back to the mandate.
+4. **Recovery:** A started task always runs to settlement even if the caller disconnects. Holds left `pending` by a crash or restart are refunded at the next start and their tasks are marked `interrupted`. Each escrow can be resolved only once.
+
+### Real Cost vs. KEX Fee
+
+The KEX fee is what the arm **charged** (a fixed `base_cost_ukex`). The real cost is what the model call **cost the operator**. OctopAI keeps them separate:
+
+- Every external call writes a `started` row in `model_calls` before it is sent and completes it afterwards with provider, model, provider-reported input/output tokens, latency, and status (`completed`, `failed`, or `interrupted`). Calls that fail or time out still leave a row, since they may still have cost money.
+- Tokens the provider did not report are stored as `null`, never estimated.
+- Prices live in an append-only, dated list (`POST /api/v1/model-prices`, in USD per million tokens, stored as integer micro-USD). A call is priced with the price in force when it **started**, and the cost is stored on the row, so later price changes never alter old calls. With no matching price, the cost is `null` and the task shows `cost_status: "unknown"`.
+- Each task record shows `usage` (`model_calls`, `input_tokens`, `output_tokens`, `real_cost_usd_micros`, `cost_status`) next to `cost_ukex`. Review calls are included in `usage`; reviewers do not charge a KEX fee.
 
 ---
 
@@ -75,7 +85,7 @@ Inspired by the **Agent Payments Protocol (AP2)**, an `operator+` creates a sign
 
 - `account_id` — wallet the mandate authorizes.
 - `max_per_tx_ukex` — hard ceiling on any single debit.
-- `max_total_ukex` — cumulative lifetime ceiling (`spent_ukex + amount_ukex <= max_total_ukex`, checked in `i128`).
+- `max_total_ukex` — cumulative lifetime ceiling (`spent_ukex + amount_ukex <= max_total_ukex`, checked in `i128` and enforced again by a guarded `UPDATE` in the same transaction as the debit or escrow hold). For tasks, `spent_ukex` includes amounts reserved by tasks still running.
 - `allowed_categories` — case-insensitive allow-list (or `"*"` for all categories).
 - `ttl_seconds` — expiration window.
 

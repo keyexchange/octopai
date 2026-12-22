@@ -34,15 +34,17 @@
 
 ---
 
-> **OctopAI is a decentralized routing network that replaces single, monolithic AI models with specialized agents working together. It coordinates tasks across cloud and edge devices to avoid single points of failure, filters out faulty or hallucinated outputs through consensus, and lets agents trade capabilities and verify the provenance of their work.**
+> **OctopAI is a decentralized routing network that replaces single, monolithic AI models with specialized agents working together. It routes each task to the best-suited arm, can have other arms review the answer before it is accepted, signs every result so the record cannot be altered unnoticed, and settles payment on an exact ledger.**
 
-An octopus keeps most of its neurons in its eight arms so each arm can sense, decide, and act locally while staying coordinated with the whole body. **OctopAI** applies that design to multi-agent software. Written in safe Rust with a single-binary server (`octopai-node`), a CLI (`octopai-cli`), and a React 19 Studio UI, it routes tasks across eight specialized local arm actors and optional remote peers, checks agreement with signed Byzantine Fault Tolerant (BFT) consensus, shrinks payloads with TOON and Graphlink v2, pages memory across three tiers, runs untrusted compute in a fuel-metered WebAssembly sandbox, and settles every transaction on an exact integer double-entry ledger.
+An octopus keeps most of its neurons in its eight arms so each arm can sense, decide, and act locally while staying coordinated with the whole body. **OctopAI** applies that design to multi-agent software. Written in safe Rust with a single-binary server (`octopai-node`), a CLI (`octopai-cli`), and a React 19 Studio UI, it routes tasks across eight specialized arm actors (all running inside one `octopai-node` process) and optional remote peers, protects the integrity of each task record with signed Byzantine Fault Tolerant (BFT) consensus, optionally has other arms review answers for quality, shrinks payloads with TOON and Graphlink v2, pages memory across three tiers, runs untrusted compute in a fuel-metered WebAssembly sandbox, and settles every transaction on an exact integer double-entry ledger.
 
 > **TL;DR**
 > - **What it is:** A standalone, self-hosted Rust runtime and web Studio for routing, verifying, and settling multi-agent AI work (`v1.0.1`, Apache-2.0).
 > - **Runs on its own:** Zero required external brokers, blockchains, or cloud API keys. Boot one binary with SQLite WAL, connect optional local or cloud LLMs, probe peer nodes, or register Qdrant/Zenoh REST endpoints (live sync and forwarding planned).
 > - **Local-first execution:** Without an external LLM configured, tasks run on deterministic local arm kernels tagged `local-kernel:<arm>`. OctopAI never fabricates model responses, ships LLM weights, or invents idle metrics.
 > - **Trust and settlement:** Hybrid Ed25519 + FIPS 204 ML-DSA-65 signatures, BFT consensus (`n = 8, f = 2, quorum = 6`) with equivocation slashing, AP2 spending mandates, and HTTP `402` (`x402`) settlement in micro-KEX.
+> - **What consensus does and does not mean:** The BFT vote proves a task record has not been altered; it does not judge whether the answer is right. Answer quality comes from the optional review step (`"review": true`), where other arms, ideally on different models, approve or reject the answer with signed reasons. Reviews reduce bad answers; they do not eliminate them.
+> - **Real cost, not just fees:** Every external model call is recorded with provider-reported token usage and, when the operator has entered a dated price, its real USD cost, shown next to (and separate from) the KEX fee the arm charged.
 > - **Author:** Prof Ash (ash@keyexchange.org) · **Repository:** https://github.com/keyexchange/octopai
 
 ---

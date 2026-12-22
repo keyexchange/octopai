@@ -71,7 +71,7 @@ Send a prompt or structured JSON context through the multi-objective router:
    - `highest_trust` — favors arms with the strongest trust score and clean BFT record.
    - `privacy_first` — favors local `edge` and `enclave` arms over `cloud` tiers.
 3. Click **Preview Route** to inspect every arm's `CandidateScore` (and any `exclusion_reason`) with **zero ledger charge**.
-4. Toggle **Require BFT** (runs a signed consensus round before finalizing), **Compress Payload** (encodes `context_json` or the task envelope with TOON), set `max_budget_ukex`, and optionally attach an **AP2 mandate** or **preferred provider**.
+4. Toggle **Require BFT** (runs a signed consensus round over the task provenance record before finalizing), **Compress Payload** (encodes `context_json` or the task envelope with TOON), and optional **Review answer before the vote** (asks other arms to approve or reject the answer with signed reasons; requires an LLM provider), set `max_budget_ukex`, and optionally attach an **AP2 mandate** or **preferred provider**.
 5. Submit to watch the 5-stage timing breakdown (`route_ms`, `memory_ms`, `execute_ms`, `bft_ms`, `settle_ms`), `execution_engine` tag, TOON output, escrow settlement, and hybrid Ed25519 + ML-DSA-65 provenance signature.
 
 ### 2.3 Consensus & Byzantine Fault Drills

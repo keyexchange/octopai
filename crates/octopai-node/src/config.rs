@@ -13,6 +13,85 @@ pub struct AppConfig {
     pub tls: TlsConfig,
     pub memory: MemoryConfig,
     pub voice: VoiceConfig,
+    pub providers: ProvidersConfig,
+    pub review: ReviewConfig,
+}
+
+/// Who may receive workspace memories as reference material.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MemorySharing {
+    /// Never send memories to any external provider.
+    None,
+    /// Send memories only to providers on this machine or a private network (default).
+    #[default]
+    LocalOnly,
+    /// Send memories to any provider, including cloud APIs.
+    All,
+}
+
+impl MemorySharing {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::LocalOnly => "local_only",
+            Self::All => "all",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "none" => Some(Self::None),
+            "local_only" => Some(Self::LocalOnly),
+            "all" => Some(Self::All),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ProvidersConfig {
+    /// Whether recalled memories may be sent to external model providers.
+    pub memory_sharing: MemorySharing,
+    /// Upper bound on reference material (memories + attached context) per call, in characters.
+    pub max_reference_chars: usize,
+    /// Output-token cap for task execution calls.
+    pub max_output_tokens: u32,
+    /// Timeout for the task execution call, in seconds.
+    pub execute_timeout_secs: u64,
+}
+
+impl Default for ProvidersConfig {
+    fn default() -> Self {
+        Self {
+            memory_sharing: MemorySharing::LocalOnly,
+            max_reference_chars: 8_000,
+            max_output_tokens: 1024,
+            execute_timeout_secs: 30,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ReviewConfig {
+    /// Refund the held fee when reviewers reject the answer.
+    pub refund_on_reject: bool,
+    /// Reviewers used when a request asks for review without a count (1..=3).
+    pub default_reviewers: u8,
+    /// Timeout for each reviewer call, in seconds. Reviews run in parallel.
+    pub timeout_secs: u64,
+}
+
+impl Default for ReviewConfig {
+    fn default() -> Self {
+        Self {
+            refund_on_reject: true,
+            default_reviewers: 2,
+            timeout_secs: 20,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -127,11 +206,11 @@ impl AppConfig {
         } else {
             Self::default()
         };
-        cfg.apply_env();
+        cfg.apply_env()?;
         Ok(cfg)
     }
 
-    pub fn apply_env(&mut self) {
+    pub fn apply_env(&mut self) -> Result<()> {
         if let Ok(v) = std::env::var("OCTOPAI_ENV") {
             if !v.trim().is_empty() {
                 self.node.environment = v.trim().to_string();
@@ -217,6 +296,65 @@ impl AppConfig {
         if let Ok(v) = std::env::var("OCTOPAI_FORCE_SECURE_COOKIES") {
             self.security.force_secure_cookies = matches!(v.trim(), "1" | "true" | "yes");
         }
+        if let Ok(v) = std::env::var("OCTOPAI_MEMORY_SHARING") {
+            if !v.trim().is_empty() {
+                self.providers.memory_sharing = MemorySharing::parse(&v).ok_or_else(|| {
+                    anyhow::anyhow!(
+                        "invalid OCTOPAI_MEMORY_SHARING '{}'; set to none, local_only, or all",
+                        v.trim()
+                    )
+                })?;
+            }
+        }
+        if let Ok(v) = std::env::var("OCTOPAI_MAX_REFERENCE_CHARS") {
+            if !v.trim().is_empty() {
+                self.providers.max_reference_chars =
+                    v.trim().parse::<usize>().with_context(|| {
+                        "invalid OCTOPAI_MAX_REFERENCE_CHARS; set an integer 0..=100000"
+                    })?;
+            }
+        }
+        if let Ok(v) = std::env::var("OCTOPAI_MAX_OUTPUT_TOKENS") {
+            if !v.trim().is_empty() {
+                self.providers.max_output_tokens = v.trim().parse::<u32>().with_context(|| {
+                    "invalid OCTOPAI_MAX_OUTPUT_TOKENS; set an integer 1..=32768"
+                })?;
+            }
+        }
+        if let Ok(v) = std::env::var("OCTOPAI_EXECUTE_TIMEOUT_SECS") {
+            if !v.trim().is_empty() {
+                self.providers.execute_timeout_secs =
+                    v.trim().parse::<u64>().with_context(|| {
+                        "invalid OCTOPAI_EXECUTE_TIMEOUT_SECS; set a positive integer in seconds"
+                    })?;
+            }
+        }
+        if let Ok(v) = std::env::var("OCTOPAI_REVIEW_REFUND_ON_REJECT") {
+            match v.trim().to_ascii_lowercase().as_str() {
+                "" => {}
+                "1" | "true" | "yes" => self.review.refund_on_reject = true,
+                "0" | "false" | "no" => self.review.refund_on_reject = false,
+                other => anyhow::bail!(
+                    "invalid OCTOPAI_REVIEW_REFUND_ON_REJECT '{other}'; set true or false"
+                ),
+            }
+        }
+        if let Ok(v) = std::env::var("OCTOPAI_REVIEW_DEFAULT_REVIEWERS") {
+            if !v.trim().is_empty() {
+                self.review.default_reviewers = v
+                    .trim()
+                    .parse::<u8>()
+                    .with_context(|| "invalid OCTOPAI_REVIEW_DEFAULT_REVIEWERS; set 1, 2, or 3")?;
+            }
+        }
+        if let Ok(v) = std::env::var("OCTOPAI_REVIEW_TIMEOUT_SECS") {
+            if !v.trim().is_empty() {
+                self.review.timeout_secs = v.trim().parse::<u64>().with_context(|| {
+                    "invalid OCTOPAI_REVIEW_TIMEOUT_SECS; set a positive integer in seconds"
+                })?;
+            }
+        }
+        Ok(())
     }
 
     /// Fail-closed validation of configuration invariants (e.g. partial TLS configuration).
@@ -229,6 +367,25 @@ impl AppConfig {
         }
         if self.memory.working_budget_tokens < 64 {
             bail!("memory.working_budget_tokens must be at least 64");
+        }
+        if !(1..=3).contains(&self.review.default_reviewers) {
+            bail!("review.default_reviewers must be 1, 2, or 3");
+        }
+        if !(1..=32_768).contains(&self.providers.max_output_tokens) {
+            bail!("providers.max_output_tokens must be between 1 and 32768");
+        }
+        if self.providers.max_reference_chars > 100_000 {
+            bail!("providers.max_reference_chars must be at most 100000");
+        }
+        let (exec, rev) = (
+            self.providers.execute_timeout_secs,
+            self.review.timeout_secs,
+        );
+        if exec == 0 || rev == 0 || exec + rev > 58 {
+            bail!(
+                "providers.execute_timeout_secs ({exec}) + review.timeout_secs ({rev}) must be 2..=58 so a reviewed task \
+                 answers within the 60 s request timeout; lower one of them"
+            );
         }
         Ok(())
     }
@@ -346,6 +503,20 @@ working_budget_tokens = 2048
         let mut bad_mem = cfg.clone();
         bad_mem.memory.working_budget_tokens = 16;
         assert!(bad_mem.validate().is_err());
+
+        // Invalid reviewer count and timeout sum (> 58 s) fail validation
+        let mut bad_rev = cfg.clone();
+        bad_rev.review.default_reviewers = 4;
+        assert!(bad_rev.validate().is_err());
+        let mut bad_timeout = cfg.clone();
+        bad_timeout.providers.execute_timeout_secs = 40;
+        bad_timeout.review.timeout_secs = 25;
+        assert!(bad_timeout.validate().is_err());
+        assert_eq!(
+            MemorySharing::parse("local_only"),
+            Some(MemorySharing::LocalOnly)
+        );
+        assert_eq!(MemorySharing::parse("off"), None);
 
         // Non-production dev master key generation & reload roundtrip
         let mut dev_cfg = AppConfig::default();

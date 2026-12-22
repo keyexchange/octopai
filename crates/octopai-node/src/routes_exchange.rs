@@ -131,8 +131,11 @@ pub async fn ledger_transfer(
         )
         .map_err(|e| ApiError::mandate_exceeded(e.to_string()))?;
     }
-    let entry = db::post_ledger_entry(
-        &conn,
+    let tx = conn
+        .unchecked_transaction()
+        .map_err(|e| ApiError::internal("tx_begin", e))?;
+    let entry = db::post_ledger_entry_in_tx(
+        &tx,
         &state.identity.ed25519,
         req.from_account.trim(),
         req.to_account.trim(),
@@ -150,11 +153,16 @@ pub async fn ledger_transfer(
         }
     })?;
     if let Some(mid) = req.mandate_id.as_deref().filter(|s| !s.is_empty()) {
-        let _ = conn.execute(
-            "UPDATE mandates SET spent_ukex = spent_ukex + ?1 WHERE id = ?2 AND workspace_id = ?3",
-            params![req.amount_ukex, mid, user.workspace_id],
-        );
+        let ok = db::reserve_mandate_in_tx(&tx, mid, &user.workspace_id, req.amount_ukex)
+            .map_err(|e| ApiError::internal("tx_mandate", e))?;
+        if !ok {
+            return Err(ApiError::mandate_exceeded(
+                "Spending mandate limit reached for this transfer.",
+            ));
+        }
     }
+    tx.commit()
+        .map_err(|e| ApiError::internal("tx_commit", e))?;
     state.emit_event(
         &conn,
         &format!("octopai/{}/ledger/transfer", state.config.node.fabric_name),
@@ -720,11 +728,13 @@ pub async fn purchase_product(
     }
 
     if let Some(mid) = req.mandate_id.as_deref().filter(|s| !s.is_empty()) {
-        tx.execute(
-            "UPDATE mandates SET spent_ukex = spent_ukex + ?1 WHERE id = ?2 AND workspace_id = ?3",
-            params![price, mid, user.workspace_id],
-        )
-        .map_err(|e| ApiError::internal("buy_mandate_upd", e))?;
+        let ok = db::reserve_mandate_in_tx(&tx, mid, &user.workspace_id, price)
+            .map_err(|e| ApiError::internal("buy_mandate_upd", e))?;
+        if !ok {
+            return Err(ApiError::mandate_exceeded(
+                "Spending mandate limit reached for this purchase.",
+            ));
+        }
     }
     tx.execute(
         "UPDATE products SET sales_count = sales_count + 1 WHERE id = ?1",

@@ -155,7 +155,10 @@ export OCTOPAI_API_KEY=$(curl -sf -b /tmp/octo.cookies -X POST http://127.0.0.1:
 |---|---|---|---|
 | `GET` | `/api/v1/arms` | `viewer+` | Returns `{ arms: [ArmSummary], quorum: { n, f, required, healthy, quarantined, can_finalize } }` |
 | `POST` | `/api/v1/arms/{id}/fault` | `operator+` (`admin` for `rehabilitate`) | `{ fault_mode: "none"\|"equivocate"\|"silent"\|"corrupt", rehabilitate?: bool }` |
-| `POST` | `/api/v1/arms` | `admin` | Register custom arm `{ name, emoji, role, specialty, accent, tier, capabilities, base_cost_ukex, endpoint_url? }` |
+| `POST` | `/api/v1/arms` | `admin` | Register custom arm `{ name, emoji, role, specialty, accent, tier, capabilities, base_cost_ukex, endpoint_url? }` (gets a generated v1 brief) |
+| `GET` | `/api/v1/arms/{id}/brief` | `viewer+` | `{ arm_id, current, history: [ArmBrief], model: { default_provider_id, default_model } }` |
+| `POST` | `/api/v1/arms/{id}/brief` | `admin` | Append a new brief version `{ purpose, refuse, good_result }` (each 1-2,000 chars) → `201 { brief }` |
+| `POST` | `/api/v1/arms/{id}/model` | `admin` | Set or clear the arm's default model `{ provider_id: string\|null, model?: string\|null }` (`model` overrides the provider's model name) |
 
 ```bash
 curl -sf -H "Authorization: Bearer $OCTOPAI_API_KEY" http://127.0.0.1:8080/api/v1/arms
@@ -176,6 +179,10 @@ curl -sf -X POST http://127.0.0.1:8080/api/v1/arms/arm-vega/fault \
 | `POST` | `/api/v1/tasks/route` | `agent+` | Route, optionally compress & run BFT, settle 2-phase escrow (`201 Created`) |
 | `GET` | `/api/v1/tasks?limit=50` | `viewer+` | List recent tasks in caller's workspace: `{ tasks, total }` |
 | `GET` | `/api/v1/tasks/{id}` | `viewer+` | Fetch `{ task, candidates, bft_round }` |
+| `GET` | `/api/v1/model-calls?task_id=&limit=100` | `viewer+` | External model calls in the caller's workspace with tokens, cost, status, and errors |
+| `GET` | `/api/v1/model-prices` | `viewer+` | Dated price list (integer micro-USD per million tokens) |
+| `POST` | `/api/v1/model-prices` | `admin` | Add a dated price `{ model, provider_kind?, input_usd_per_mtok, output_usd_per_mtok, effective_from?, note? }` (append-only) |
+| `GET` | `/api/v1/reviews/stats` | `viewer+` | Per-reviewer approve/reject/abstain counts, `reject_rate`, and `never_rejects` flag |
 
 Valid `strategy` values: `balanced`, `lowest_latency`, `lowest_cost`, `highest_trust`, `privacy_first`.
 
@@ -191,9 +198,28 @@ curl -sf -X POST http://127.0.0.1:8080/api/v1/tasks/route \
     "max_budget_ukex": 50000,
     "mandate_id": null,
     "preferred_provider_id": null,
-    "context_json": null
+    "context_json": null,
+    "review": false,
+    "reviewers": 2
   }'
 ```
+
+**Execution target.** `preferred_provider_id` wins; otherwise the selected arm's default model is used; otherwise the honest local kernel runs. An unknown `preferred_provider_id` returns `404` (it no longer falls back silently to the local kernel).
+
+**Review.** `"review": true` asks 1-3 other arms (`reviewers`, default `review.default_reviewers`) to approve or reject the answer before the vote. Reviews cost extra model calls and run in parallel within `review.timeout_secs`.
+
+**Task record fields added in this release.**
+
+| Field | Meaning |
+|---|---|
+| `status` | `running`, `completed`, `failed`, `rejected`, `quorum_failed`, or `interrupted` |
+| `model` | `{ source: "request"\|"arm_default"\|"local_kernel", provider_id, provider_name, provider_kind, model }` |
+| `arm_brief` | `{ version, hash }` of the brief used |
+| `grounding` | `{ memory_sharing, memories_sent, memories_withheld, withheld_reason, context_sent, reference_chars, truncated }` |
+| `usage` | `{ model_calls, input_tokens, output_tokens, real_cost_usd_micros, known_cost_usd_micros, cost_status }`. Totals are `null` unless every call reported them; `cost_status` is `known`, `partial`, `unknown`, or `no_external_calls` |
+| `review` | `{ requested, status: "not_requested"\|"not_reviewed"\|"approved"\|"rejected"\|"inconclusive", reviews: [{ reviewer_arm_id, job, verdict, reason, model, same_model_as_executor, review_hash, signature_hex, reviewer_public_key_hex }], digest, warning? }` |
+| `integrity` | `{ signed, reviewed, bft_committed, bft_payload_includes_reviews }`: record integrity, kept separate from answer quality |
+| `cost_ukex` / `held_ukex` | KEX fee actually charged / amount held in escrow while running |
 
 ---
 
@@ -343,7 +369,7 @@ curl -sf -X POST http://127.0.0.1:8080/mcp \
 <details>
 <summary><strong>Deep Dive: Static Routes &amp; Security Response Headers</strong></summary>
 
-- `GET /docs` returns a permanent redirect (`308`) to `/docs/` (this convenience redirect is the 68th registered route and is not counted in the 67 API routes above).
+- `GET /docs` returns a permanent redirect (`308`) to `/docs/` (this convenience redirect is the 75th registered route and is not counted in the 74 API routes above).
 - `/docs/*` serves `docs/site/` (standalone interactive HTML SPA).
 - `/brand/*` serves `assets/brand/`.
 - `/*` serves `web/dist/` with SPA fallback to `index.html`. Canonical path-boundary checks block `..` traversal and dotfiles.

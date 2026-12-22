@@ -552,4 +552,133 @@ describe('IV&V regression suite', () => {
       expect(m.className).not.toContain('bg-[var(--teal)]');
     }
   });
+
+  it('renders review verdict, real USD cost, running/interrupted polarity, and legacy stage timings in RouterView', async () => {
+    let postedBody: Record<string, unknown> | null = null;
+    const legacyTask = {
+      id: 'tsk_legacy',
+      workspace_id: 'ws_default',
+      prompt: 'Legacy v1.0.1 task',
+      capability: 'reason',
+      strategy: 'balanced',
+      selected_arm_id: 'arm-coral',
+      selected_arm_name: 'Coral',
+      status: 'interrupted',
+      execution_engine: 'local-kernel:arm-coral',
+      output_text: '',
+      error: 'The node stopped before this task finished.',
+      output_toon: '',
+      latency_ms: 0,
+      stage_timings_ms: { route_ms: 0.4, memory_ms: 0.1, execute_ms: 1.2, bft_ms: 0.2, settle_ms: 0.1 },
+      cost_ukex: 0,
+      bft_height: null,
+      bft_commit_hash: null,
+      provenance_hash: 'ph_leg',
+      ed25519_sig: 'sig_leg',
+      pq_sig_fingerprint: 'pq_leg',
+      compression_saved_pct: null,
+      created_at: '2026-12-21T00:00:00Z',
+    };
+    const runningTask = { ...legacyTask, id: 'tsk_run', prompt: 'In-flight task', status: 'running' };
+
+    installFetchStub((url, init) => {
+      if (url === '/api/v1/auth/csrf') return jsonResponse({ csrf_token: 'csrf-tok' });
+      if (url.startsWith('/api/v1/tasks?')) return jsonResponse({ tasks: [legacyTask, runningTask], total: 2 });
+      if (url === '/api/v1/tasks/tsk_legacy') return jsonResponse({ task: legacyTask, candidates: [], bft_round: null });
+      if (url === '/api/v1/ledger/overview') return jsonResponse({ accounts: [], entries: [], mandates: [], escrows: [] });
+      if (url === '/api/v1/providers') return jsonResponse({ providers: [] });
+      if (url === '/api/v1/tasks/preview-route') return jsonResponse({ inferred_capability: 'reason', candidates: [] });
+      if (url === '/api/v1/tasks/route') {
+        postedBody = JSON.parse(String(init?.body ?? '{}'));
+        return jsonResponse({
+          task: {
+            ...legacyTask,
+            id: 'tsk_rev_1',
+            prompt: 'What is the moon made of?',
+            status: 'rejected',
+            execution_engine: 'provider:fake (m1)',
+            output_text: 'The moon is made of cheese.',
+            latency_ms: 42.5,
+            stage_timings_ms: { route_ms: 0.4, memory_ms: 0.1, execute_ms: 20, review_ms: 19, bft_ms: 2, settle_ms: 1 },
+            cost_ukex: 0,
+            bft_height: 3,
+            bft_commit_hash: 'bh_3',
+            arm_brief: { version: 2, hash: 'brf_h' },
+            model: { source: 'arm_default', model: 'm1' },
+            usage: { model_calls: 3, input_tokens: 200, output_tokens: 50, real_cost_usd_micros: 10500, cost_status: 'known' },
+            review: {
+              requested: true,
+              status: 'rejected',
+              reviews: [
+                {
+                  id: 'rev_1',
+                  reviewer_arm_id: 'arm-kuro',
+                  reviewer_arm_name: 'Kuro',
+                  job: 'fact_check',
+                  verdict: 'reject',
+                  reason: 'The Moon is silicate rock.',
+                  model: 'm2',
+                  provider_kind: 'openai_compat',
+                  same_model_as_executor: false,
+                  brief_version: 1,
+                  model_call_id: 'mc_2',
+                  review_hash: 'rh',
+                  signature_hex: 'sh',
+                  reviewer_public_key_hex: 'pk',
+                },
+              ],
+            },
+            integrity: {
+              signed: true,
+              reviewed: true,
+              bft_committed: true,
+              bft_payload_includes_reviews: true,
+              meaning: 'Signatures prove record integrity.',
+            },
+          },
+          candidates: [],
+          bft_round: null,
+          compression: null,
+          settlement: null,
+        });
+      }
+      return jsonResponse({});
+    });
+
+    render(
+      <RouterView
+        userRole="agent"
+        onPulseArm={vi.fn()}
+        onMoodFlash={vi.fn()}
+        onRefreshStatus={vi.fn()}
+        notify={vi.fn()}
+      />,
+    );
+
+    // Polarity check on interrupted (warn) and running (info) task rows
+    const interruptedPill = await screen.findByText('interrupted');
+    expect(interruptedPill.className).toContain('tone-warn');
+    const runningPill = screen.getByText('running');
+    expect(runningPill.className).toContain('tone-info');
+
+    // Legacy task without review_ms must render 0.00 ms, never "Review No runs yet"
+    await userEvent.click(screen.getByText('Legacy v1.0.1 task'));
+    expect(await screen.findByText('The node stopped before this task finished.')).toBeTruthy();
+    expect(screen.queryByText(/Review No runs yet/i)).toBeNull();
+
+    // Dispatch with "Review answer before the vote" checked
+    await userEvent.type(screen.getByLabelText('Prompt'), 'What is the moon made of?');
+    await userEvent.click(screen.getByLabelText(/Review answer before the vote/i));
+    await userEvent.click(screen.getByRole('button', { name: /Route & Execute/i }));
+
+    await waitFor(() => expect(postedBody).toMatchObject({ review: true }));
+    expect(await screen.findByText(/The Moon is silicate rock\./)).toBeTruthy();
+    expect(screen.getByText(/Real cost: \$0\.010500/)).toBeTruthy();
+
+    // Provenance tab surfaces integrity vs quality, brief v2, and real token usage
+    await userEvent.click(screen.getByRole('tab', { name: /provenance/i }));
+    expect(await screen.findByText(/signed=true · reviewed=true/)).toBeTruthy();
+    expect(screen.getByText(/brief v2/)).toBeTruthy();
+    expect(screen.getByText(/calls=3 · in=200 · out=50/)).toBeTruthy();
+  });
 });

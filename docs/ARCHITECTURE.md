@@ -42,31 +42,46 @@ In a legacy point-to-point setup, connecting `N` agents/models to `M` tools/data
 
 ### Lifecycle of a Routed Task (`POST /api/v1/tasks/route`)
 
+The pipeline (`crates/octopai-node/src/pipeline.rs`) follows a **record first, settle after** pattern and runs on its own Tokio task, so a caller disconnect or the 60 s HTTP timeout cannot leave money stranded.
+
 ```mermaid
 sequenceDiagram
   participant C as Caller
-  participant R as Router (octopai-fabric)
-  participant L as Ledger (octopai-ledger)
-  participant M as Memory & Codec
+  participant P as Pipeline (octopai-node)
+  participant DB as SQLite (one transaction per step)
   participant A as Selected Arm / Provider
+  participant RV as Reviewer Arms (optional)
   participant B as BFT (octopai-bft)
 
-  C->>R: POST /api/v1/tasks/route
-  R->>L: 1. Check AP2 mandate & reserve 2-phase escrow
-  R->>R: 2. Score eligible arms (5 components)
-  R->>M: 3. Optional TOON/Graphlink compress + memory recall
-  R->>A: 4. Execute (local-kernel:<arm> or provider:<name>)
-  alt require_bft == true
-    R->>B: 5. Propose → Prevote → Precommit
-    B-->>R: QC + ML-DSA-65 checkpoint (or quorum_failed)
+  C->>P: POST /api/v1/tasks/route
+  P->>P: 1. Score eligible arms (5 components)
+  P->>DB: 2. Reserve: escrow hold + mandate reservation + running task + started model call
+  P->>A: 3. Execute with the arm's brief, memories and context as fenced reference data
+  P->>DB: 4. Record usage and real cost (or failure + refund)
+  opt review == true and a model is connected
+    P->>RV: 5. 1-3 reviewers in parallel, each with a job
+    RV-->>P: approve / reject + reason (signed by the reviewer arm key)
   end
-  alt succeeded
-    R->>L: 6a. Commit escrow to winning arm
-  else failed or quorum_failed
-    R->>L: 6b. Void escrow back to caller
-  end
-  R-->>C: 7. 201 TaskRecord + hybrid sig + SSE broadcast
+  P->>DB: 6. One transaction: BFT block over provenance (+ review digest), escrow release or void, arm stats, final task record
+  P-->>C: 7. 201 TaskRecord + SSE broadcast
 ```
+
+At node start, `recover_interrupted_tasks` refunds every escrow still `pending`, marks `running` tasks `interrupted`, and closes out `started` model calls as `interrupted` (usage unknown). Escrows resolve exactly once: a stale task that finishes after recovery cannot settle or refund again.
+
+**What the vote means.** The eight validators sign a hash of `task_id:provenance_hash[:review_digest]`. That proves the record (prompt, arm, output, and reviews) has not been changed. It does not read or judge the answer, and because all eight arms run inside one process under one operator, it is not independent fault tolerance in the distributed-systems sense. Answer quality comes only from the optional review step:
+
+- Reviewers are other healthy arms. Arms whose default model differs from the executor's are preferred, because a model tends to agree with itself; if every reviewer shares the executor's model, the task record carries a warning.
+- Jobs are assigned in order: `answers_question`, `fact_check`, `policy_check`.
+- Policy is `any_reject`: one rejection rejects the answer; all-approve approves; anything else (unparseable or failed reviewer calls) is `inconclusive`. Output that cannot be parsed is never treated as approval.
+- Without a connected model the review status is `not_reviewed`, never `approved`.
+- A rejected answer has `status: "rejected"`. With `review.refund_on_reject = true` (default) the fee is refunded; the provider cost of the extra calls is still recorded in `model_calls`.
+- Reviews are signed by the reviewer arm key, stored append-only in `task_reviews`, and their digest is included in the BFT payload. `GET /api/v1/reviews/stats` shows each reviewer's reject rate and flags reviewers that never reject.
+
+The task record keeps these separate: `integrity.signed` / `integrity.bft_committed` (record integrity) versus `review.status` / `integrity.reviewed` (answer quality).
+
+**Arm briefs and models.** Each arm has a versioned, append-only brief (`purpose`, `refuse`, `good_result`) that becomes its system prompt, and an optional default provider and model, so simple work can go to a cheap model. Each task records the brief version and hash and the model used (`model.source`: `request`, `arm_default`, or `local_kernel`).
+
+**Grounding.** Recalled memories (relevance at least 0.15, top 3) and any `context_json` are sent inside a `<reference_material>` block, labeled as data rather than instructions and capped at `providers.max_reference_chars`. Memories go to external models only when `providers.memory_sharing` allows (`none`, `local_only` (default: loopback and private networks), or `all`). `context_json` is always sent because the caller attached it.
 
 Each candidate arm receives a `CandidateScore` combining five normalized components weighted by the chosen `strategy` (`balanced`, `lowest_latency`, `lowest_cost`, `highest_trust`, `privacy_first`):
 
@@ -192,7 +207,9 @@ erDiagram
   PRODUCTS }o--o{ PRODUCTS : parent_lineage
 ```
 
-Key tables in `crates/octopai-node/src/db.rs` (24 total) cover node metadata (`node_meta`), identity (`users`, `sessions`, `api_keys`), fabric (`arms`, `tasks`, `a2a_tasks`, `peers`, `providers`, `mcp_servers`, `mesh_events`), consensus (`bft_blocks`, `bft_slashes`), codecs & memory (`codec_history`, `memories`), compute (`wasm_modules`, `wasm_runs`), economics (`accounts`, `ledger_entries`, `escrows`, `mandates`, `products`, `purchases`), and governance (`audit_log`).
+Key tables in `crates/octopai-node/src/db.rs` (28 total) cover node metadata (`node_meta`), identity (`users`, `sessions`, `api_keys`), fabric (`arms`, `arm_briefs`, `tasks`, `task_reviews`, `a2a_tasks`, `peers`, `providers`, `mcp_servers`, `mesh_events`), real cost (`model_calls`, `model_prices`), consensus (`bft_blocks`, `bft_slashes`), codecs & memory (`codec_history`, `memories`), compute (`wasm_modules`, `wasm_runs`), economics (`accounts`, `ledger_entries`, `escrows`, `mandates`, `products`, `purchases`), and governance (`audit_log`).
+
+**Append-only tables.** SQLite triggers reject `UPDATE` and `DELETE` on `ledger_entries`, `bft_blocks`, `model_prices`, `arm_briefs`, and `task_reviews`, and on `model_calls` rows once they leave `started`. Corrections are new, opposite entries. The triggers stop accidental damage from a future bug; they do not stop someone with direct database access, which is what the hash chains and `GET /api/v1/ledger/verify` (signature, chain, and balance-replay checks) are for.
 
 ---
 

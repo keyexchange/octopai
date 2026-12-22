@@ -518,6 +518,8 @@ pub async fn a2a_endpoint(
                     mandate_id: None,
                     preferred_provider_id: None,
                     context_json: None,
+                    review: None,
+                    reviewers: None,
                 },
             )
             .await?;
@@ -544,6 +546,7 @@ pub async fn a2a_endpoint(
                             "pq_sig_fingerprint": t["pq_sig_fingerprint"],
                             "bft_height": t["bft_height"],
                             "latency_ms": t["latency_ms"],
+                            "review_status": t["review"]["status"],
                         }}
                     ]
                 }]
@@ -876,12 +879,22 @@ pub async fn delete_provider(
 ) -> ApiResult<Json<Value>> {
     let admin = authenticate(&state, &headers, Role::Admin, true)?;
     let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
-    let changed = conn
+    let tx = conn
+        .unchecked_transaction()
+        .map_err(|e| ApiError::internal("prov_del_tx", e))?;
+    tx.execute(
+        "UPDATE arms SET default_provider_id = NULL, default_model = NULL WHERE default_provider_id = ?1",
+        params![id],
+    )
+    .map_err(|e| ApiError::internal("prov_del_arms", e))?;
+    let changed = tx
         .execute("DELETE FROM providers WHERE id = ?1", params![id])
         .map_err(|e| ApiError::internal("prov_del", e))?;
     if changed == 0 {
         return Err(ApiError::not_found("Provider not found."));
     }
+    tx.commit()
+        .map_err(|e| ApiError::internal("prov_del_commit", e))?;
     db::record_audit(
         &conn,
         &admin.username,

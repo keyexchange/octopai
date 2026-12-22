@@ -38,3 +38,19 @@ budget_ms = 300
 stt_budget_ms = 150
 reason_budget_ms = 50
 tts_budget_ms = 100
+
+[providers]
+# Who may receive recalled workspace memories as reference material:
+#   "none"       never send memories to any external model
+#   "local_only" only to models on this machine or a private network (default)
+#   "all"        also to cloud APIs
+memory_sharing = "local_only"
+max_reference_chars = 8000
+max_output_tokens = 1024
+execute_timeout_secs = 30
+
+[review]
+# Optional answer review (request field "review": true). Reviews run in parallel.
+refund_on_reject = true
+default_reviewers = 2
+timeout_secs = 20

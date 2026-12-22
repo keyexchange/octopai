@@ -783,7 +783,165 @@ pub fn check_ip_allowed(ip: IpAddr, allow_private: bool) -> Result<(), FabricErr
     Ok(())
 }
 
-/// Call a configured external LLM provider (`openai_compat`, `anthropic`, `gemini`).
+/// Token usage reported by an upstream provider. Fields are `None` when the provider did not
+/// report them; OctopAI never estimates or invents usage numbers.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TokenUsage {
+    pub input_tokens: Option<i64>,
+    pub output_tokens: Option<i64>,
+}
+
+/// Parameters for a single upstream model call.
+#[derive(Debug, Clone)]
+pub struct LlmRequest<'a> {
+    pub kind: &'a str,
+    pub base_url: &'a str,
+    pub model: &'a str,
+    pub api_key: Option<&'a str>,
+    pub system_prompt: &'a str,
+    pub user_prompt: &'a str,
+    pub max_output_tokens: u32,
+    pub timeout: Duration,
+    pub allow_private: bool,
+}
+
+/// Text plus whatever usage metadata the provider returned.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LlmResponse {
+    pub text: String,
+    pub usage: TokenUsage,
+    /// Model name echoed back by the provider, if any (may differ from the requested alias).
+    pub reported_model: Option<String>,
+}
+
+fn usage_field(v: &Value) -> Option<i64> {
+    v.as_i64().filter(|n| *n >= 0)
+}
+
+/// Extract token usage from a provider response body. Missing fields stay `None`.
+pub fn parse_provider_usage(kind: &str, body: &Value) -> TokenUsage {
+    match kind {
+        "openai_compat" => TokenUsage {
+            input_tokens: usage_field(&body["usage"]["prompt_tokens"]),
+            output_tokens: usage_field(&body["usage"]["completion_tokens"]),
+        },
+        "anthropic" => TokenUsage {
+            input_tokens: usage_field(&body["usage"]["input_tokens"]),
+            output_tokens: usage_field(&body["usage"]["output_tokens"]),
+        },
+        "gemini" => TokenUsage {
+            input_tokens: usage_field(&body["usageMetadata"]["promptTokenCount"]),
+            output_tokens: usage_field(&body["usageMetadata"]["candidatesTokenCount"]),
+        },
+        _ => TokenUsage::default(),
+    }
+}
+
+/// Call a configured external LLM provider (`openai_compat`, `anthropic`, `gemini`) and return the
+/// text together with provider-reported token usage.
+pub async fn call_llm(req: &LlmRequest<'_>) -> Result<LlmResponse, FabricError> {
+    let max_tokens = req.max_output_tokens.clamp(1, 32_768);
+    let (base, client) =
+        resolve_and_pin_client(req.base_url, req.allow_private, req.timeout).await?;
+    let base_str = base.as_str().trim_end_matches('/');
+    let (builder, kind) = match req.kind {
+        "openai_compat" => {
+            let endpoint = format!("{base_str}/chat/completions");
+            let mut b = client.post(&endpoint).json(&json!({
+                "model": req.model,
+                "messages": [
+                    {"role": "system", "content": req.system_prompt},
+                    {"role": "user", "content": req.user_prompt}
+                ],
+                "max_tokens": max_tokens
+            }));
+            if let Some(k) = req.api_key.filter(|s| !s.is_empty()) {
+                b = b.bearer_auth(k);
+            }
+            (b, "openai_compat")
+        }
+        "anthropic" => {
+            let endpoint = format!("{base_str}/v1/messages");
+            let key = req.api_key.filter(|s| !s.is_empty()).ok_or_else(|| {
+                FabricError::Upstream("Anthropic provider requires an API key".into())
+            })?;
+            let b = client
+                .post(&endpoint)
+                .header("x-api-key", key)
+                .header("anthropic-version", "2023-06-01")
+                .json(&json!({
+                    "model": req.model,
+                    "max_tokens": max_tokens,
+                    "system": req.system_prompt,
+                    "messages": [{"role": "user", "content": req.user_prompt}]
+                }));
+            (b, "anthropic")
+        }
+        "gemini" => {
+            let key = req.api_key.filter(|s| !s.is_empty()).ok_or_else(|| {
+                FabricError::Upstream("Gemini provider requires an API key".into())
+            })?;
+            let safe_model = validate_model_id(req.model)?;
+            // Send API key in header (never in URL query parameters).
+            let endpoint = format!("{base_str}/v1beta/models/{safe_model}:generateContent");
+            let b = client
+                .post(&endpoint)
+                .header("x-goog-api-key", key)
+                .json(&json!({
+                    "systemInstruction": {"parts": [{"text": req.system_prompt}]},
+                    "contents": [{"parts": [{"text": req.user_prompt}]}],
+                    "generationConfig": {"maxOutputTokens": max_tokens}
+                }));
+            (b, "gemini")
+        }
+        other => {
+            return Err(FabricError::Upstream(format!(
+                "provider kind '{other}' is not an inference provider"
+            )))
+        }
+    };
+    let resp = builder
+        .timeout(req.timeout)
+        .send()
+        .await
+        .map_err(|e| FabricError::Upstream(format!("request failed: {e}")))?;
+    if !resp.status().is_success() {
+        return Err(FabricError::Upstream(format!(
+            "HTTP {}",
+            resp.status().as_u16()
+        )));
+    }
+    let body: Value = resp
+        .json()
+        .await
+        .map_err(|e| FabricError::Upstream(format!("invalid JSON: {e}")))?;
+    let text = match kind {
+        "openai_compat" => body["choices"][0]["message"]["content"]
+            .as_str()
+            .map(str::to_string)
+            .ok_or_else(|| FabricError::Upstream("missing message content".into()))?,
+        "anthropic" => body["content"][0]["text"]
+            .as_str()
+            .map(str::to_string)
+            .ok_or_else(|| FabricError::Upstream("missing content text".into()))?,
+        _ => body["candidates"][0]["content"]["parts"][0]["text"]
+            .as_str()
+            .map(str::to_string)
+            .ok_or_else(|| FabricError::Upstream("missing candidate text".into()))?,
+    };
+    let reported_model = body["model"]
+        .as_str()
+        .or_else(|| body["modelVersion"].as_str())
+        .map(str::to_string);
+    Ok(LlmResponse {
+        text,
+        usage: parse_provider_usage(kind, &body),
+        reported_model,
+    })
+}
+
+/// Call a configured external LLM provider and return only the text (compatibility wrapper
+/// around [`call_llm`] with a 1,024-token output cap and a 30 s timeout).
 #[allow(clippy::too_many_arguments)]
 pub async fn call_llm_provider(
     _client: &reqwest::Client,
@@ -795,115 +953,58 @@ pub async fn call_llm_provider(
     user_prompt: &str,
     allow_private: bool,
 ) -> Result<String, FabricError> {
-    let (base, client) =
-        resolve_and_pin_client(base_url, allow_private, Duration::from_secs(30)).await?;
-    let base_str = base.as_str().trim_end_matches('/');
-    match kind {
-        "openai_compat" => {
-            let endpoint = format!("{base_str}/chat/completions");
-            let mut req = client
-                .post(&endpoint)
-                .timeout(Duration::from_secs(30))
-                .json(&json!({
-                    "model": model,
-                    "messages": [
-                        {"role": "system", "content": system_prompt},
-                        {"role": "user", "content": user_prompt}
-                    ],
-                    "max_tokens": 1024
-                }));
-            if let Some(k) = api_key.filter(|s| !s.is_empty()) {
-                req = req.bearer_auth(k);
+    call_llm(&LlmRequest {
+        kind,
+        base_url,
+        model,
+        api_key,
+        system_prompt,
+        user_prompt,
+        max_output_tokens: 1024,
+        timeout: Duration::from_secs(30),
+        allow_private,
+    })
+    .await
+    .map(|r| r.text)
+}
+
+/// True when `kind` is an LLM inference adapter (`openai_compat`, `anthropic`, or `gemini`),
+/// as opposed to registry-only entries (`qdrant`, `zenoh_rest`).
+pub fn is_inference_provider_kind(kind: &str) -> bool {
+    matches!(kind, "openai_compat" | "anthropic" | "gemini")
+}
+
+/// True when the upstream host is this machine or a private network (loopback, RFC 1918,
+/// unique-local IPv6 excluding cloud metadata `fd00:ec2::254`, `localhost`, `*.local`).
+/// Hostnames are NOT resolved: any other DNS name is treated as a cloud endpoint, which is the
+/// conservative choice for privacy decisions.
+pub fn is_local_upstream(base_url: &str) -> bool {
+    let Ok(url) = Url::parse(base_url.trim()) else {
+        return false;
+    };
+    let Some(host) = url.host_str() else {
+        return false;
+    };
+    let host = host
+        .trim_matches(['[', ']'])
+        .trim_end_matches('.')
+        .to_lowercase();
+    if host == "localhost" || host.ends_with(".localhost") || host.ends_with(".local") {
+        return true;
+    }
+    match host.parse::<IpAddr>() {
+        Ok(IpAddr::V4(v4)) => v4.is_loopback() || v4.is_private(),
+        Ok(IpAddr::V6(v6)) => {
+            if v6.segments() == [0xfd00, 0x0ec2, 0, 0, 0, 0, 0, 0x0254] {
+                return false;
             }
-            let resp = req
-                .send()
-                .await
-                .map_err(|e| FabricError::Upstream(format!("request failed: {e}")))?;
-            if !resp.status().is_success() {
-                return Err(FabricError::Upstream(format!(
-                    "HTTP {}",
-                    resp.status().as_u16()
-                )));
-            }
-            let body: Value = resp
-                .json()
-                .await
-                .map_err(|e| FabricError::Upstream(format!("invalid JSON: {e}")))?;
-            body["choices"][0]["message"]["content"]
-                .as_str()
-                .map(str::to_string)
-                .ok_or_else(|| FabricError::Upstream("missing message content".into()))
+            v6.is_loopback()
+                || (v6.segments()[0] & 0xfe00) == 0xfc00
+                || v6
+                    .to_ipv4_mapped()
+                    .is_some_and(|m| m.is_loopback() || m.is_private())
         }
-        "anthropic" => {
-            let endpoint = format!("{base_str}/v1/messages");
-            let key = api_key.filter(|s| !s.is_empty()).ok_or_else(|| {
-                FabricError::Upstream("Anthropic provider requires an API key".into())
-            })?;
-            let resp = client
-                .post(&endpoint)
-                .timeout(Duration::from_secs(30))
-                .header("x-api-key", key)
-                .header("anthropic-version", "2023-06-01")
-                .json(&json!({
-                    "model": model,
-                    "max_tokens": 1024,
-                    "system": system_prompt,
-                    "messages": [{"role": "user", "content": user_prompt}]
-                }))
-                .send()
-                .await
-                .map_err(|e| FabricError::Upstream(format!("request failed: {e}")))?;
-            if !resp.status().is_success() {
-                return Err(FabricError::Upstream(format!(
-                    "HTTP {}",
-                    resp.status().as_u16()
-                )));
-            }
-            let body: Value = resp
-                .json()
-                .await
-                .map_err(|e| FabricError::Upstream(format!("invalid JSON: {e}")))?;
-            body["content"][0]["text"]
-                .as_str()
-                .map(str::to_string)
-                .ok_or_else(|| FabricError::Upstream("missing content text".into()))
-        }
-        "gemini" => {
-            let key = api_key.filter(|s| !s.is_empty()).ok_or_else(|| {
-                FabricError::Upstream("Gemini provider requires an API key".into())
-            })?;
-            let safe_model = validate_model_id(model)?;
-            // Send API key in header (never in URL query parameters).
-            let endpoint = format!("{base_str}/v1beta/models/{safe_model}:generateContent");
-            let resp = client
-                .post(&endpoint)
-                .timeout(Duration::from_secs(30))
-                .header("x-goog-api-key", key)
-                .json(&json!({
-                    "systemInstruction": {"parts": [{"text": system_prompt}]},
-                    "contents": [{"parts": [{"text": user_prompt}]}]
-                }))
-                .send()
-                .await
-                .map_err(|e| FabricError::Upstream(format!("request failed: {e}")))?;
-            if !resp.status().is_success() {
-                return Err(FabricError::Upstream(format!(
-                    "HTTP {}",
-                    resp.status().as_u16()
-                )));
-            }
-            let body: Value = resp
-                .json()
-                .await
-                .map_err(|e| FabricError::Upstream(format!("invalid JSON: {e}")))?;
-            body["candidates"][0]["content"]["parts"][0]["text"]
-                .as_str()
-                .map(str::to_string)
-                .ok_or_else(|| FabricError::Upstream("missing candidate text".into()))
-        }
-        other => Err(FabricError::Upstream(format!(
-            "provider kind '{other}' is not an inference provider"
-        ))),
+        Err(_) => false,
     }
 }
 
@@ -1125,7 +1226,7 @@ pub fn mcp_builtin_catalog() -> Value {
         "tools": [
             {
                 "name": "octopai_route_task",
-                "description": "Route and execute a cognitive task across the 8-arm fabric with optional BFT finality and escrow settlement.",
+                "description": "Route and execute a cognitive task across the 8-arm fabric with optional answer review, BFT record-integrity finality, and escrow settlement.",
                 "inputSchema": {
                     "type": "object",
                     "required": ["prompt"],
@@ -1133,7 +1234,14 @@ pub fn mcp_builtin_catalog() -> Value {
                         "prompt": {"type": "string"},
                         "capability": {"type": "string"},
                         "strategy": {"type": "string", "enum": ["balanced","lowest_latency","lowest_cost","highest_trust","privacy_first"]},
-                        "require_bft": {"type": "boolean"}
+                        "require_bft": {"type": "boolean"},
+                        "compress_payload": {"type": "boolean"},
+                        "max_budget_ukex": {"type": "integer", "minimum": 1},
+                        "mandate_id": {"type": "string"},
+                        "preferred_provider_id": {"type": "string"},
+                        "context_json": {},
+                        "review": {"type": "boolean"},
+                        "reviewers": {"type": "integer", "minimum": 1, "maximum": 3}
                     }
                 }
             },
@@ -1394,5 +1502,63 @@ mod tests {
         assert_eq!(a.duration_ms, 10.0);
         assert!(a.speech_active);
         assert!(!analyze_pcm16_frame(&[0u8; 320]).speech_active);
+    }
+}
+
+#[cfg(test)]
+mod usage_and_locality_tests {
+    use super::*;
+
+    #[test]
+    fn parses_usage_per_provider_and_keeps_missing_as_none() {
+        let oa = json!({"usage": {"prompt_tokens": 12, "completion_tokens": 34}});
+        assert_eq!(
+            parse_provider_usage("openai_compat", &oa),
+            TokenUsage {
+                input_tokens: Some(12),
+                output_tokens: Some(34)
+            }
+        );
+        let an = json!({"usage": {"input_tokens": 5, "output_tokens": 6}});
+        assert_eq!(
+            parse_provider_usage("anthropic", &an).output_tokens,
+            Some(6)
+        );
+        let ge = json!({"usageMetadata": {"promptTokenCount": 7, "candidatesTokenCount": 8}});
+        assert_eq!(parse_provider_usage("gemini", &ge).input_tokens, Some(7));
+        // Missing or malformed usage is unknown, never zero.
+        assert_eq!(
+            parse_provider_usage("openai_compat", &json!({})),
+            TokenUsage::default()
+        );
+        let neg = json!({"usage": {"prompt_tokens": -1, "completion_tokens": "9"}});
+        assert_eq!(
+            parse_provider_usage("openai_compat", &neg),
+            TokenUsage::default()
+        );
+    }
+
+    #[test]
+    fn local_upstream_detection_is_conservative() {
+        for u in [
+            "http://localhost:1234/v1",
+            "http://127.0.0.1:1234/v1",
+            "http://192.168.1.20:8000",
+            "http://10.0.0.5",
+            "http://[::1]:9000",
+            "http://studio.local:1234",
+        ] {
+            assert!(is_local_upstream(u), "{u} should be local");
+        }
+        for u in [
+            "https://api.openai.com/v1",
+            "https://api.anthropic.com",
+            "https://generativelanguage.googleapis.com",
+            "https://8.8.8.8",
+            "http://[fd00:ec2::254]/latest",
+            "not a url",
+        ] {
+            assert!(!is_local_upstream(u), "{u} should be treated as cloud");
+        }
     }
 }
