@@ -1,4 +1,5 @@
 import { vi } from 'vitest';
+import pkgRaw from '../../package.json?raw';
 import type {
   ArmSummary,
   NodeStatus,
@@ -6,6 +7,9 @@ import type {
   TaskRecord,
   UserProfile,
 } from '../lib/types';
+
+/** Current app version, read from package.json so tests never carry a stale literal. */
+export const APP_VERSION = (JSON.parse(pkgRaw) as { version: string }).version;
 
 export const TEST_USER: UserProfile = {
   id: 'usr-1',
@@ -20,7 +24,7 @@ export const TEST_USER: UserProfile = {
 
 export const TEST_STATUS: NodeStatus = {
   name: 'OctopAI',
-  version: '1.1.0',
+  version: APP_VERSION,
   author: 'Prof Ash (ash@keyexchange.org)',
   node_id: 'node-alpha',
   node_did: 'did:key:z6MkoctopaiNodeAlpha1234567890',

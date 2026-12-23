@@ -9,21 +9,24 @@ use axum::http::{header, HeaderMap, HeaderValue, Method, Request, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use chrono::Utc;
-use octopai_bft::{compute_quorum, run_consensus_round, BftOutcome, FaultMode, GENESIS_HASH};
+use octopai_bft::{
+    compute_quorum, run_consensus_round, verify_chain, BftBlock, BftOutcome, ChainVerifyReport,
+    FaultMode, GENESIS_HASH,
+};
 use octopai_crypto::{blake3_hex, ct_eq, HybridIdentity, SecretBox, PQ_ALGORITHM_LABEL};
 use octopai_fabric::{
     compute_latency_stats, A2A_PROTOCOL_VERSION, MCP_PROTOCOL_VERSION, OCTOPAI_AUTHOR,
     OCTOPAI_VERSION,
 };
-use octopai_ledger::{verify_ledger, LEDGER_GENESIS_HASH};
+use octopai_ledger::{verify_ledger, Account, LedgerEntry, LEDGER_GENESIS_HASH};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, VecDeque};
-use std::net::{IpAddr, SocketAddr};
+use std::net::{IpAddr, Ipv6Addr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use tokio::sync::{broadcast, Semaphore};
+use tokio::sync::{broadcast, watch, Semaphore};
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -94,15 +97,45 @@ pub fn can_see_mesh_event(
             && (user_workspace_id == db::DEFAULT_WORKSPACE || event_type == "bft"))
 }
 
+/// Longest BFT block topic accepted for persistence, in bytes.
+pub const MAX_BFT_TOPIC_BYTES: usize = 128;
+
 const MAX_RATE_LIMIT_BUCKETS: usize = 10_000;
 const RATE_LIMIT_PRUNE_INTERVAL: Duration = Duration::from_secs(5);
 
+struct Bucket {
+    /// Times of the requests counted against the limit, oldest first.
+    hits: VecDeque<Instant>,
+    /// Time of the last request from this key, allowed or refused.
+    last_seen: Instant,
+    /// The per-minute limit this key was last checked against.
+    limit: u32,
+}
+
+impl Bucket {
+    /// Whether this key has used up its allowance (counting hits not yet aged out).
+    fn is_limited(&self) -> bool {
+        self.hits.len() >= self.limit as usize
+    }
+}
+
 struct RateLimiterInner {
-    buckets: HashMap<String, VecDeque<Instant>>,
+    buckets: HashMap<String, Bucket>,
     last_prune: Option<Instant>,
 }
 
 /// Bounded in-memory sliding-window rate limiter (per key, 60-second window).
+///
+/// The table holds at most [`MAX_RATE_LIMIT_BUCKETS`] keys. When it is full and a new key arrives,
+/// keys with no request in the last minute are dropped first; if every key is still live, the
+/// tenth that has been quiet the longest is dropped, taking keys that still have allowance left
+/// before any key that has used its allowance up. A client at its limit therefore keeps its
+/// record while any record of a client below its limit can be dropped instead, whether it keeps
+/// sending or goes quiet. A new client is never refused just because the table is full.
+///
+/// The limit is not exact under that pressure: when the table is full, records of clients below
+/// their limit can be dropped, so a client that spreads its requests while thousands of other
+/// keys arrive can end up sending more than its limit in a minute.
 pub struct RateLimiter {
     inner: Mutex<RateLimiterInner>,
 }
@@ -117,26 +150,65 @@ impl RateLimiter {
         }
     }
 
+    /// Number of client keys currently tracked.
+    pub fn tracked_keys(&self) -> usize {
+        self.inner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .buckets
+            .len()
+    }
+
+    fn make_room(inner: &mut RateLimiterInner, now: Instant, window: Duration) {
+        let should_prune = match inner.last_prune {
+            None => true,
+            Some(t) => now.duration_since(t) >= RATE_LIMIT_PRUNE_INTERVAL,
+        };
+        if should_prune {
+            inner.buckets.retain(|_, b| {
+                b.hits
+                    .back()
+                    .is_some_and(|&t| now.duration_since(t) < window)
+            });
+            inner.last_prune = Some(now);
+        }
+        if inner.buckets.len() < MAX_RATE_LIMIT_BUCKETS {
+            return;
+        }
+        // Every key is live. Drop a tenth of them, quietest first, so the cost of this scan is
+        // spread over the next thousand new keys.
+        let evict = (MAX_RATE_LIMIT_BUCKETS / 10).max(1);
+        // Keys that have used up their allowance sort last, so dropping an entry never hands a
+        // limited client a fresh allowance while any other entry can go instead.
+        let mut by_last_seen: Vec<((bool, Instant), String)> = inner
+            .buckets
+            .iter()
+            .map(|(k, b)| ((b.is_limited(), b.last_seen), k.clone()))
+            .collect();
+        by_last_seen.select_nth_unstable_by_key(evict - 1, |(t, _)| *t);
+        for (_, k) in by_last_seen.into_iter().take(evict) {
+            inner.buckets.remove(&k);
+        }
+    }
+
     pub fn allow(&self, key: &str, max_per_minute: u32) -> bool {
         let now = Instant::now();
         let window = Duration::from_secs(60);
         let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         if guard.buckets.len() >= MAX_RATE_LIMIT_BUCKETS && !guard.buckets.contains_key(key) {
-            let should_prune = match guard.last_prune {
-                None => true,
-                Some(t) => now.duration_since(t) >= RATE_LIMIT_PRUNE_INTERVAL,
-            };
-            if should_prune {
-                guard
-                    .buckets
-                    .retain(|_, q| q.back().is_some_and(|&t| now.duration_since(t) < window));
-                guard.last_prune = Some(now);
-            }
-            if guard.buckets.len() >= MAX_RATE_LIMIT_BUCKETS {
-                return false;
-            }
+            Self::make_room(&mut guard, now, window);
         }
-        let q = guard.buckets.entry(key.to_string()).or_default();
+        let b = guard
+            .buckets
+            .entry(key.to_string())
+            .or_insert_with(|| Bucket {
+                hits: VecDeque::new(),
+                last_seen: now,
+                limit: max_per_minute,
+            });
+        b.last_seen = now;
+        b.limit = max_per_minute;
+        let q = &mut b.hits;
         while let Some(&front) = q.front() {
             if now.duration_since(front) >= window {
                 q.pop_front();
@@ -158,12 +230,125 @@ impl Default for RateLimiter {
     }
 }
 
+/// Longest time `/readyz` and `/api/v1/status` may serve a cached ledger verification result
+/// before the full hash-chain and signature replay runs again.
+pub const LEDGER_HEALTH_MAX_AGE: Duration = Duration::from_secs(60);
+
+/// Number of routed tasks that may run at once.
+pub const TASK_SLOTS: u32 = 32;
+
 #[derive(Debug, Clone)]
 struct CachedLedgerCheck {
     entries_count: i64,
     max_seq: i64,
     head_hash: String,
+    accounts_digest: String,
     chain_valid: bool,
+    verified_at: Instant,
+}
+
+/// The cheap-to-read state of the ledger that a cached verification result is tied to.
+struct LedgerFingerprint {
+    sum_bal: i64,
+    entries_count: i64,
+    max_seq: i64,
+    head_hash: String,
+    accounts_digest: String,
+}
+
+impl LedgerFingerprint {
+    fn read(conn: &Connection) -> ApiResult<Self> {
+        let sum_bal: i64 = conn
+            .query_row(
+                "SELECT COALESCE(SUM(balance_ukex), 0) FROM accounts",
+                [],
+                |r| r.get(0),
+            )
+            .map_err(|e| ApiError::internal("ledger_sum", e))?;
+        let entries_count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM ledger_entries", [], |r| r.get(0))
+            .map_err(|e| ApiError::internal("ledger_cnt", e))?;
+        let (max_seq, head_hash): (i64, String) = conn
+            .query_row(
+                "SELECT seq, entry_hash FROM ledger_entries ORDER BY seq DESC LIMIT 1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+            .map_err(|e| ApiError::internal("ledger_head", e))?
+            .unwrap_or((0, LEDGER_GENESIS_HASH.to_string()));
+        let mut stmt = conn
+            .prepare("SELECT id, balance_ukex FROM accounts ORDER BY id")
+            .map_err(|e| ApiError::internal("ledger_acct_digest", e))?;
+        let mut rows = stmt
+            .query([])
+            .map_err(|e| ApiError::internal("ledger_acct_digest", e))?;
+        let mut buf = String::new();
+        while let Some(r) = rows
+            .next()
+            .map_err(|e| ApiError::internal("ledger_acct_digest", e))?
+        {
+            let id: String = r
+                .get(0)
+                .map_err(|e| ApiError::internal("ledger_acct_digest", e))?;
+            let bal: i64 = r
+                .get(1)
+                .map_err(|e| ApiError::internal("ledger_acct_digest", e))?;
+            buf.push_str(&id);
+            buf.push('=');
+            buf.push_str(&bal.to_string());
+            buf.push('\n');
+        }
+        Ok(Self {
+            sum_bal,
+            entries_count,
+            max_seq,
+            head_hash,
+            accounts_digest: blake3_hex(buf.as_bytes()),
+        })
+    }
+
+    fn health(&self, chain_valid: bool) -> (usize, bool, String) {
+        (
+            self.entries_count as usize,
+            self.sum_bal == 0 && chain_valid,
+            self.head_hash.clone(),
+        )
+    }
+}
+
+#[derive(Default)]
+struct StreamRegistry {
+    total: usize,
+    per_user: HashMap<String, usize>,
+}
+
+/// One slot for a live event stream or voice socket. The slot is returned when this is dropped.
+pub struct StreamPermit {
+    state: SharedState,
+    user_id: String,
+}
+
+impl Drop for StreamPermit {
+    fn drop(&mut self) {
+        let mut reg = self.state.streams.lock().unwrap_or_else(|e| e.into_inner());
+        reg.total = reg.total.saturating_sub(1);
+        if let Some(n) = reg.per_user.get_mut(&self.user_id) {
+            *n = n.saturating_sub(1);
+            if *n == 0 {
+                reg.per_user.remove(&self.user_id);
+            }
+        }
+    }
+}
+
+/// The credential a long-lived stream was opened with, kept so it can be re-checked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StreamCredential {
+    /// BLAKE3 hash of the session cookie value.
+    Session(String),
+    /// BLAKE3 hash of the API key.
+    ApiKey(String),
 }
 
 pub struct AppState {
@@ -174,11 +359,14 @@ pub struct AppState {
     pub started_at: String,
     pub started_instant: Instant,
     pub events_tx: broadcast::Sender<MeshEvent>,
-    pub http_client: reqwest::Client,
     pub limiter: RateLimiter,
     pub auth_limiter: RateLimiter,
     pub task_semaphore: Arc<Semaphore>,
     ledger_cache: Mutex<Option<CachedLedgerCheck>>,
+    verify_gate: Mutex<()>,
+    ledger_verifications: std::sync::atomic::AtomicU64,
+    streams: Mutex<StreamRegistry>,
+    shutdown_tx: watch::Sender<bool>,
 }
 
 pub type SharedState = Arc<AppState>;
@@ -191,11 +379,7 @@ impl AppState {
         identity: HybridIdentity,
     ) -> anyhow::Result<SharedState> {
         let (events_tx, _) = broadcast::channel(512);
-        let http_client = reqwest::Client::builder()
-            .timeout(Duration::from_secs(20))
-            .redirect(reqwest::redirect::Policy::none()) // prevent SSRF redirect bypass
-            .user_agent(format!("OctopAI/{OCTOPAI_VERSION}"))
-            .build()?;
+        let (shutdown_tx, _) = watch::channel(false);
         Ok(Arc::new(Self {
             config,
             db: Mutex::new(conn),
@@ -204,12 +388,174 @@ impl AppState {
             started_at: Utc::now().to_rfc3339(),
             started_instant: Instant::now(),
             events_tx,
-            http_client,
             limiter: RateLimiter::new(),
             auth_limiter: RateLimiter::new(),
-            task_semaphore: Arc::new(Semaphore::new(32)),
+            task_semaphore: Arc::new(Semaphore::new(TASK_SLOTS as usize)),
             ledger_cache: Mutex::new(None),
+            verify_gate: Mutex::new(()),
+            ledger_verifications: std::sync::atomic::AtomicU64::new(0),
+            streams: Mutex::new(StreamRegistry::default()),
+            shutdown_tx,
         }))
+    }
+
+    /// Reserve a slot for a live event stream or voice socket, or return `429` when the user or
+    /// the node already has as many open as the configuration allows.
+    pub fn open_stream(self: &Arc<Self>, user_id: &str) -> ApiResult<StreamPermit> {
+        let sec = &self.config.security;
+        let mut reg = self.streams.lock().unwrap_or_else(|e| e.into_inner());
+        let mine = reg.per_user.get(user_id).copied().unwrap_or(0);
+        if mine >= sec.max_streams_per_user as usize {
+            return Err(ApiError::too_many_streams(
+                "You have too many live connections open. Close one and try again.",
+            ));
+        }
+        if reg.total >= sec.max_streams_total as usize {
+            return Err(ApiError::too_many_streams(
+                "This node has too many live connections open. Try again shortly.",
+            ));
+        }
+        reg.total += 1;
+        *reg.per_user.entry(user_id.to_string()).or_insert(0) += 1;
+        Ok(StreamPermit {
+            state: self.clone(),
+            user_id: user_id.to_string(),
+        })
+    }
+
+    /// Number of live event streams and voice sockets.
+    pub fn open_stream_count(&self) -> usize {
+        self.streams.lock().unwrap_or_else(|e| e.into_inner()).total
+    }
+
+    /// Tell every live stream and socket to close. Called once when the node starts to shut down.
+    pub fn begin_shutdown(&self) {
+        self.shutdown_tx.send_replace(true);
+    }
+
+    /// Resolves once [`Self::begin_shutdown`] has been called.
+    pub async fn shutdown_requested(&self) {
+        let mut rx = self.shutdown_tx.subscribe();
+        loop {
+            if *rx.borrow_and_update() {
+                return;
+            }
+            if rx.changed().await.is_err() {
+                std::future::pending::<()>().await;
+            }
+        }
+    }
+
+    /// Resolves when the stream opened with `cred` should end: the node is shutting down, or the
+    /// session or API key is no longer valid (checked every `security.stream_recheck_seconds`).
+    pub async fn stream_should_end(&self, cred: &StreamCredential) {
+        let every = Duration::from_secs(self.config.security.stream_recheck_seconds);
+        loop {
+            tokio::select! {
+                () = self.shutdown_requested() => return,
+                () = tokio::time::sleep(every) => {
+                    if !credential_is_live(self, cred) {
+                        return;
+                    }
+                }
+            }
+        }
+    }
+
+    /// Wait up to `max_wait` for routed tasks that are still running to settle. New tasks are
+    /// refused while waiting. Returns how many were still running when the wait ended (`0` when
+    /// everything settled).
+    pub async fn drain_tasks(&self, max_wait: Duration) -> usize {
+        match tokio::time::timeout(max_wait, self.task_semaphore.acquire_many(TASK_SLOTS)).await {
+            Ok(_) => 0,
+            Err(_) => (TASK_SLOTS as usize).saturating_sub(self.task_semaphore.available_permits()),
+        }
+    }
+
+    /// Copy the accounts and the whole ledger journal under a short database lock, release the
+    /// lock, then run `f` on the copy. Everything runs on the blocking thread pool, so signature
+    /// replay never stalls async workers or holds the database lock.
+    pub async fn with_ledger_snapshot<R, F>(self: &Arc<Self>, f: F) -> ApiResult<R>
+    where
+        F: FnOnce(&AppState, &[Account], &[LedgerEntry]) -> R + Send + 'static,
+        R: Send + 'static,
+    {
+        let state = self.clone();
+        tokio::task::spawn_blocking(move || {
+            let (accounts, entries) = {
+                let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+                let accounts = db::list_accounts(&conn)
+                    .map_err(|e| ApiError::internal("ledger_snapshot_accounts", e))?;
+                let entries = db::list_ledger_entries(&conn, None)
+                    .map_err(|e| ApiError::internal("ledger_snapshot_entries", e))?;
+                (accounts, entries)
+            };
+            Ok(f(&state, &accounts, &entries))
+        })
+        .await
+        .map_err(|e| ApiError::internal("ledger_snapshot_join", e))?
+    }
+
+    /// Copy the BFT chain and the validator keys under a short database lock, release the lock,
+    /// then run `f` on the copy on the blocking thread pool. A stored block that cannot be read is
+    /// reported through `Err(description)` so callers can show the chain as invalid.
+    pub async fn with_bft_snapshot<R, F>(self: &Arc<Self>, f: F) -> ApiResult<R>
+    where
+        F: FnOnce(&AppState, Result<&[BftBlock], &str>, &BTreeMap<String, String>) -> R
+            + Send
+            + 'static,
+        R: Send + 'static,
+    {
+        let state = self.clone();
+        tokio::task::spawn_blocking(move || {
+            let (blocks, known) = {
+                let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+                let blocks = match db::list_bft_blocks(&conn, None) {
+                    Ok(b) => Ok(b),
+                    Err(e) if e.downcast_ref::<db::UnreadableRow>().is_some() => Err(e.to_string()),
+                    Err(e) => return Err(ApiError::internal("bft_snapshot_blocks", e)),
+                };
+                let arms =
+                    db::list_arms(&conn).map_err(|e| ApiError::internal("bft_snapshot_arms", e))?;
+                let known: BTreeMap<String, String> =
+                    arms.into_iter().map(|a| (a.id, a.public_key_hex)).collect();
+                (blocks, known)
+            };
+            Ok(f(&state, blocks.as_deref().map_err(String::as_str), &known))
+        })
+        .await
+        .map_err(|e| ApiError::internal("bft_snapshot_join", e))?
+    }
+
+    /// Verify the ledger hash chain, signatures, and balances off the async workers.
+    pub async fn verify_ledger_offloaded(
+        self: &Arc<Self>,
+    ) -> ApiResult<octopai_ledger::LedgerInvariant> {
+        self.with_ledger_snapshot(|st, accounts, entries| {
+            verify_ledger(accounts, entries, &st.identity.ed25519.public_key_hex())
+        })
+        .await
+    }
+
+    /// Verify the whole BFT chain off the async workers. A stored block that cannot be read makes
+    /// the report invalid instead of being skipped.
+    pub async fn verify_bft_offloaded(self: &Arc<Self>) -> ApiResult<ChainVerifyReport> {
+        self.with_bft_snapshot(|st, blocks, known| match blocks {
+            Ok(blocks) => verify_chain(
+                blocks,
+                known,
+                &st.identity.ed25519.public_key_hex(),
+                &st.identity.pq_public_key_b64(),
+            ),
+            Err(problem) => ChainVerifyReport {
+                valid: false,
+                blocks_checked: 0,
+                signatures_verified: 0,
+                head_hash: String::new(),
+                issues: vec![problem.to_string()],
+            },
+        })
+        .await
     }
 
     pub fn session_cookie_name(&self) -> &'static str {
@@ -315,6 +661,10 @@ impl AppState {
         payload: &str,
         overrides: Option<&BTreeMap<String, FaultMode>>,
     ) -> ApiResult<(BftOutcome, Vec<MeshEvent>)> {
+        // Block topics are stored for good and shown to every workspace, so keep them short.
+        if topic.is_empty() || topic.len() > MAX_BFT_TOPIC_BYTES {
+            return Err(ApiError::bad_request("BFT topic must be 1 to 128 bytes."));
+        }
         let mut validators = db::load_validators(tx, &self.secret_box)
             .map_err(|e| ApiError::internal("load_validators", e))?;
         if let Some(map) = overrides {
@@ -362,6 +712,24 @@ impl AppState {
                 ],
             )
             .map_err(|e| ApiError::internal("insert_slash", e))?;
+
+            // Move what the arm's wallet can actually cover, and reduce the recorded stake by
+            // exactly that amount, so stake and ledger never drift apart.
+            let wallet = format!("acct:{}", slash.validator_id);
+            let moved = if slash.slashed_ukex > 0 {
+                let bal: i64 = tx
+                    .query_row(
+                        "SELECT balance_ukex FROM accounts WHERE id = ?1",
+                        params![wallet],
+                        |r| r.get(0),
+                    )
+                    .optional()
+                    .map_err(|e| ApiError::internal("slash_balance", e))?
+                    .unwrap_or(0);
+                slash.slashed_ukex.min(bal).max(0)
+            } else {
+                0
+            };
             tx.execute(
                 "UPDATE arms SET status = 'quarantined',
                                  circuit_state = 'open',
@@ -369,37 +737,26 @@ impl AppState {
                                  stake_ukex = MAX(0, stake_ukex - ?1),
                                  fault_mode = 'none'
                  WHERE id = ?2",
-                params![slash.slashed_ukex, slash.validator_id],
+                params![moved, slash.validator_id],
             )
             .map_err(|e| ApiError::internal("quarantine_arm", e))?;
 
-            if slash.slashed_ukex > 0 {
-                let wallet = format!("acct:{}", slash.validator_id);
-                let bal: i64 = tx
-                    .query_row(
-                        "SELECT balance_ukex FROM accounts WHERE id = ?1",
-                        params![wallet],
-                        |r| r.get(0),
-                    )
-                    .unwrap_or(0);
-                let actual = slash.slashed_ukex.min(bal);
-                if actual > 0 {
-                    db::post_ledger_entry_in_tx(
-                        tx,
-                        &self.identity.ed25519,
-                        &wallet,
-                        db::ACCT_SLASH_POOL,
-                        actual,
-                        "slash",
-                        &format!(
-                            "BFT equivocation slash at height {} ({})",
-                            slash.height, slash.validator_name
-                        ),
-                        Some(&slash.id),
-                        None,
-                    )
-                    .map_err(|e| ApiError::internal("slash_ledger", e))?;
-                }
+            if moved > 0 {
+                db::post_ledger_entry_in_tx(
+                    tx,
+                    &self.identity.ed25519,
+                    &wallet,
+                    db::ACCT_SLASH_POOL,
+                    moved,
+                    "slash",
+                    &format!(
+                        "BFT equivocation slash at height {} ({})",
+                        slash.height, slash.validator_name
+                    ),
+                    Some(&slash.id),
+                    None,
+                )
+                .map_err(|e| ApiError::internal("slash_ledger", e))?;
             }
             if let Some(ev) = self.record_event_in_tx(
                 tx,
@@ -415,6 +772,7 @@ impl AppState {
                     "validator_name": slash.validator_name,
                     "height": slash.height,
                     "slashed_ukex": slash.slashed_ukex,
+                    "moved_ukex": moved,
                     "reason": slash.reason,
                 }),
             ) {
@@ -460,81 +818,92 @@ impl AppState {
     }
 
     /// Lightweight ledger health check for `/readyz` and `/api/v1/status`.
-    /// Checks `SUM(balance_ukex) == 0` in SQL and caches full Ed25519 chain verification keyed by
-    /// `(entries_count, max_seq, head_hash)`. On cache miss, releases `self.db` before running
-    /// cryptographic verification so the SQLite lock is never held during signature replay.
+    ///
+    /// Every call checks in SQL that balances sum to zero. The full replay (hash chain, Ed25519
+    /// signatures, and every balance against the journal) is cached, keyed by the entry count,
+    /// the head entry, and a digest of all account balances. The cached result is used for at
+    /// most [`LEDGER_HEALTH_MAX_AGE`]; after that the next call replays everything again, so a
+    /// change to any older row is noticed within that time even if no new entry is posted. A
+    /// changed balance is noticed on the next call. The database lock is released before the
+    /// replay runs.
     pub fn fast_ledger_health(&self) -> ApiResult<(usize, bool, String)> {
-        let (sum_bal, entries_count, max_seq, head_hash, refresh_data) = {
-            let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
-            let sum_bal: i64 = conn
-                .query_row(
-                    "SELECT COALESCE(SUM(balance_ukex), 0) FROM accounts",
-                    [],
-                    |r| r.get(0),
-                )
-                .map_err(|e| ApiError::internal("ledger_sum", e))?;
-            let entries_count: i64 = conn
-                .query_row("SELECT COUNT(*) FROM ledger_entries", [], |r| r.get(0))
-                .map_err(|e| ApiError::internal("ledger_cnt", e))?;
-            let (max_seq, head_hash): (i64, String) = conn
-                .query_row(
-                    "SELECT seq, entry_hash FROM ledger_entries ORDER BY seq DESC LIMIT 1",
-                    [],
-                    |r| Ok((r.get(0)?, r.get(1)?)),
-                )
-                .optional()
-                .map_err(|e| ApiError::internal("ledger_head", e))?
-                .unwrap_or((0, LEDGER_GENESIS_HASH.to_string()));
+        self.ledger_health_with_max_age(LEDGER_HEALTH_MAX_AGE)
+    }
 
-            let cache_hit = {
-                let guard = self.ledger_cache.lock().unwrap_or_else(|e| e.into_inner());
-                guard.as_ref().and_then(|c| {
-                    if c.entries_count == entries_count
-                        && c.max_seq == max_seq
-                        && c.head_hash == head_hash
-                    {
-                        Some(c.chain_valid)
-                    } else {
-                        None
-                    }
-                })
-            };
-            if let Some(chain_valid) = cache_hit {
-                return Ok((
-                    entries_count as usize,
-                    sum_bal == 0 && chain_valid,
-                    head_hash,
-                ));
+    /// [`Self::fast_ledger_health`] with an explicit limit on how old a cached result may be.
+    ///
+    /// Only one full verification runs at a time. Callers that arrive while one is running wait
+    /// for it and reuse its result if it still matches the ledger. Lock order is `verify_gate`,
+    /// then `db`, then `ledger_cache`; the database lock is never held while waiting for the
+    /// gate or while signatures are replayed. This function blocks, so async handlers call it
+    /// from the blocking thread pool.
+    pub fn ledger_health_with_max_age(
+        &self,
+        max_age: Duration,
+    ) -> ApiResult<(usize, bool, String)> {
+        if let Some(hit) = self.cached_ledger_health(max_age)? {
+            return Ok(hit);
+        }
+        let _one_at_a_time = self.verify_gate.lock().unwrap_or_else(|e| e.into_inner());
+        // Another caller may have finished the same verification while this one waited.
+        let (fp, accounts, entries) = {
+            let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
+            let fp = LedgerFingerprint::read(&conn)?;
+            if let Some(chain_valid) = self.cache_lookup(&fp, max_age) {
+                return Ok(fp.health(chain_valid));
             }
             let accounts =
                 db::list_accounts(&conn).map_err(|e| ApiError::internal("status_acct", e))?;
             let entries = db::list_ledger_entries(&conn, None)
                 .map_err(|e| ApiError::internal("status_entries", e))?;
-            (
-                sum_bal,
-                entries_count,
-                max_seq,
-                head_hash,
-                (accounts, entries),
-            )
+            (fp, accounts, entries)
         };
 
-        let (accounts, entries) = refresh_data;
         let inv = verify_ledger(&accounts, &entries, &self.identity.ed25519.public_key_hex());
+        self.ledger_verifications
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         {
             let mut guard = self.ledger_cache.lock().unwrap_or_else(|e| e.into_inner());
             *guard = Some(CachedLedgerCheck {
-                entries_count,
-                max_seq,
-                head_hash: head_hash.clone(),
+                entries_count: fp.entries_count,
+                max_seq: fp.max_seq,
+                head_hash: fp.head_hash.clone(),
+                accounts_digest: fp.accounts_digest.clone(),
                 chain_valid: inv.chain_valid,
+                verified_at: Instant::now(),
             });
         }
         Ok((
             inv.entries_count,
-            sum_bal == 0 && inv.balanced && inv.chain_valid,
+            fp.sum_bal == 0 && inv.balanced && inv.chain_valid,
             inv.head_hash,
         ))
+    }
+
+    /// Number of full ledger verifications run for the health check since the node started.
+    pub fn ledger_verification_count(&self) -> u64 {
+        self.ledger_verifications
+            .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    fn cache_lookup(&self, fp: &LedgerFingerprint, max_age: Duration) -> Option<bool> {
+        let guard = self.ledger_cache.lock().unwrap_or_else(|e| e.into_inner());
+        guard.as_ref().and_then(|c| {
+            (c.entries_count == fp.entries_count
+                && c.max_seq == fp.max_seq
+                && c.head_hash == fp.head_hash
+                && c.accounts_digest == fp.accounts_digest
+                && c.verified_at.elapsed() < max_age)
+                .then_some(c.chain_valid)
+        })
+    }
+
+    fn cached_ledger_health(&self, max_age: Duration) -> ApiResult<Option<(usize, bool, String)>> {
+        let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
+        let fp = LedgerFingerprint::read(&conn)?;
+        Ok(self
+            .cache_lookup(&fp, max_age)
+            .map(|chain_valid| fp.health(chain_valid)))
     }
 
     pub fn build_status_json(&self) -> ApiResult<Value> {
@@ -842,36 +1211,40 @@ pub fn authenticate(
     })
 }
 
+fn canonical_ip(ip: IpAddr) -> IpAddr {
+    match ip {
+        IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(ip, IpAddr::V4),
+        IpAddr::V4(_) => ip,
+    }
+}
+
 fn ip_matches_cidr(ip: IpAddr, entry: &str) -> bool {
-    let entry = entry.trim();
-    if let Some((net_str, prefix_str)) = entry.split_once('/') {
-        let Ok(net) = net_str.trim().parse::<IpAddr>() else {
-            return false;
+    let Some((net, prefix)) = crate::config::parse_trusted_proxy(entry) else {
+        return false;
+    };
+    let prefix = u32::from(prefix);
+    let v6_match = |a: std::net::Ipv6Addr, b: std::net::Ipv6Addr| {
+        let mask = if prefix == 0 {
+            0u128
+        } else {
+            u128::MAX << (128 - prefix)
         };
-        let Ok(prefix) = prefix_str.trim().parse::<u32>() else {
-            return false;
-        };
-        match (ip, net) {
-            (IpAddr::V4(a), IpAddr::V4(b)) if prefix <= 32 => {
-                let mask = if prefix == 0 {
-                    0u32
-                } else {
-                    u32::MAX << (32 - prefix)
-                };
-                (u32::from(a) & mask) == (u32::from(b) & mask)
-            }
-            (IpAddr::V6(a), IpAddr::V6(b)) if prefix <= 128 => {
-                let mask = if prefix == 0 {
-                    0u128
-                } else {
-                    u128::MAX << (128 - prefix)
-                };
-                (u128::from(a) & mask) == (u128::from(b) & mask)
-            }
-            _ => false,
+        (u128::from(a) & mask) == (u128::from(b) & mask)
+    };
+    // `net` is already normalised by `parse_trusted_proxy`; the peer is normalised here.
+    match (canonical_ip(ip), net) {
+        (IpAddr::V4(a), IpAddr::V4(b)) if prefix <= 32 => {
+            let mask = if prefix == 0 {
+                0u32
+            } else {
+                u32::MAX << (32 - prefix)
+            };
+            (u32::from(a) & mask) == (u32::from(b) & mask)
         }
-    } else {
-        entry.parse::<IpAddr>().is_ok_and(|t| t == ip)
+        (IpAddr::V6(a), IpAddr::V6(b)) => v6_match(a, b),
+        // A range wider than the IPv4-mapped block (for example `::/0`) also covers IPv4 peers.
+        (IpAddr::V4(a), IpAddr::V6(b)) => v6_match(a.to_ipv6_mapped(), b),
+        _ => false,
     }
 }
 
@@ -879,9 +1252,23 @@ fn ip_matches_trusted(ip: IpAddr, trusted_proxies: &[String]) -> bool {
     trusted_proxies.iter().any(|e| ip_matches_cidr(ip, e))
 }
 
+/// The rate-limit bucket for a client address. IPv4 clients are bucketed per address. IPv6
+/// clients are bucketed per `/64`, the smallest block normally given to one customer, so a host
+/// cannot get a fresh bucket by picking another address inside its own prefix.
+pub fn rate_limit_key_for_ip(ip: IpAddr) -> String {
+    match canonical_ip(ip) {
+        IpAddr::V4(v4) => v4.to_string(),
+        IpAddr::V6(v6) => {
+            let prefix = Ipv6Addr::from(u128::from(v6) & (u128::MAX << 64));
+            format!("{prefix}/64")
+        }
+    }
+}
+
 /// Derive the rate-limit client key. Only inspects `X-Forwarded-For` when `peer_ip` matches a
 /// configured trusted reverse proxy (taking the rightmost untrusted hop); otherwise ignores
-/// spoofable forwarding headers and buckets by peer IP (or `"local"` in in-process tests).
+/// spoofable forwarding headers and buckets by peer address (or `"local"` in in-process tests).
+/// See [`rate_limit_key_for_ip`] for how addresses map to buckets.
 pub fn client_key(
     peer_ip: Option<IpAddr>,
     headers: &HeaderMap,
@@ -893,15 +1280,75 @@ pub fn client_key(
                 for hop in xff.split(',').rev() {
                     if let Ok(ip) = hop.trim().parse::<IpAddr>() {
                         if !ip_matches_trusted(ip, trusted_proxies) {
-                            return ip.to_string();
+                            return rate_limit_key_for_ip(ip);
                         }
                     }
                 }
             }
         }
-        return peer.to_string();
+        return rate_limit_key_for_ip(peer);
     }
     "local".to_string()
+}
+
+/// Hash of the credential on this request, using the same precedence as [`authenticate`]
+/// (API key first, then session cookie). Used to re-check long-lived streams.
+pub fn stream_credential(state: &AppState, headers: &HeaderMap) -> Option<StreamCredential> {
+    if let Some(raw_key) = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .map(str::trim)
+    {
+        return Some(StreamCredential::ApiKey(blake3_hex(raw_key.as_bytes())));
+    }
+    get_cookie(headers, state.session_cookie_name())
+        .map(|token| StreamCredential::Session(blake3_hex(token.as_bytes())))
+}
+
+/// Whether a credential captured by [`stream_credential`] would still be accepted now: the user
+/// is active and the session has not been ended or expired, or the API key has not been revoked.
+/// A database error counts as "no", so a stream never outlives a check it could not make.
+pub fn credential_is_live(state: &AppState, cred: &StreamCredential) -> bool {
+    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+    match cred {
+        StreamCredential::Session(token_hash) => {
+            let now = Utc::now().timestamp();
+            conn.query_row(
+                "SELECT u.active, s.last_seen_unix, s.expires_at_unix
+                 FROM sessions s JOIN users u ON u.id = s.user_id
+                 WHERE s.token_hash = ?1",
+                params![token_hash],
+                |r| {
+                    Ok((
+                        r.get::<_, i64>(0)?,
+                        r.get::<_, i64>(1)?,
+                        r.get::<_, i64>(2)?,
+                    ))
+                },
+            )
+            .optional()
+            .ok()
+            .flatten()
+            .is_some_and(|(active, last_seen, expires_at)| {
+                active != 0
+                    && now < expires_at
+                    && now - last_seen <= state.config.security.session_idle_seconds
+            })
+        }
+        StreamCredential::ApiKey(key_hash) => conn
+            .query_row(
+                "SELECT u.active, k.revoked
+                 FROM api_keys k JOIN users u ON u.id = k.user_id
+                 WHERE k.key_hash = ?1",
+                params![key_hash],
+                |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)),
+            )
+            .optional()
+            .ok()
+            .flatten()
+            .is_some_and(|(active, revoked)| active != 0 && revoked == 0),
+    }
 }
 
 /// Global security middleware:

@@ -62,6 +62,13 @@ impl ApiError {
             message: "Too many requests. Please pause briefly and retry.".into(),
         }
     }
+    pub fn too_many_streams(msg: impl Into<String>) -> Self {
+        Self {
+            status: StatusCode::TOO_MANY_REQUESTS,
+            code: "too_many_streams",
+            message: msg.into(),
+        }
+    }
     pub fn mandate_exceeded(msg: impl Into<String>) -> Self {
         Self {
             status: StatusCode::FORBIDDEN,

@@ -379,6 +379,9 @@ pub fn builtin_modules() -> Vec<(WasmModuleInfo, Vec<u8>)> {
                     (local.set $a (local.get $b))
                     (local.set $b (local.get $t))
                     (br $lp)))
+                ;; A result of 2^31 (both inputs 0 or i32::MIN, at least one i32::MIN) does not
+                ;; fit in i32: trap instead of returning a negative number.
+                (if (i32.lt_s (local.get $a) (i32.const 0)) (then (unreachable)))
                 (local.get $a))
               (func (export "dot_i32") (param $a i32) (param $b i32) (param $c i32) (param $d i32) (result i32)
                 (i32.add (i32.mul (local.get $a) (local.get $c))
@@ -629,5 +632,36 @@ mod tests {
         .unwrap();
         let r_start = execute_wasm("spin-start", &spin_start, "ok", &[], 200, 1);
         assert_eq!(r_start.status, "out_of_fuel");
+    }
+
+    #[test]
+    fn gcd_traps_when_the_result_does_not_fit_in_i32() {
+        let mods = builtin_modules();
+        let math = &mods[0].1;
+        let min = i32::MIN as i64;
+
+        // gcd(i32::MIN, 0) is 2^31, one more than i32::MAX. It must not come back negative.
+        for (a, b) in [(min, 0), (0, min), (min, min)] {
+            let r = execute_wasm("octo-math", math, "gcd", &[a, b], 10_000, 2);
+            assert_eq!(r.status, "trapped", "gcd({a}, {b}) returned {:?}", r.result);
+            assert!(r.result.is_none());
+        }
+
+        // Every representable result is unchanged and never negative.
+        for (a, b, want) in [
+            (min, 12, 4),
+            (12, min, 4),
+            (min, -1, 1),
+            (min, 1 << 30, 1 << 30),
+            (-48, 18, 6),
+            (48, -18, 6),
+            (0, 0, 0),
+            (0, 7, 7),
+            (i32::MAX as i64, i32::MAX as i64, i32::MAX as i64),
+        ] {
+            let r = execute_wasm("octo-math", math, "gcd", &[a, b], 10_000, 2);
+            assert_eq!(r.status, "ok", "gcd({a}, {b})");
+            assert_eq!(r.result, Some(vec![want]), "gcd({a}, {b})");
+        }
     }
 }

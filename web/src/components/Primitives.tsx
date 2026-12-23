@@ -1,7 +1,13 @@
-// OctopAI v1.1.0 — Reusable UI primitives with strict runtime polarity & honest empty states
+// OctopAI v1.1.1 — Reusable UI primitives with strict runtime polarity & honest empty states
 // Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
 
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+} from 'react';
 import {
   AlertTriangle,
   Box,
@@ -168,9 +174,93 @@ export function ErrorBanner({ message, onRetry, title = 'Request failed' }: Erro
 
 export function LoadingBlock({ label = 'Loading live data…' }: { label?: string }) {
   return (
-    <div className="octo-card flex items-center justify-center gap-3 p-8 text-sm text-muted">
+    <div
+      role="status"
+      className="octo-card flex items-center justify-center gap-3 p-8 text-sm text-muted"
+    >
       <img src="/brand/svg/otti-thinking.svg" alt="" width={36} height={36} className="h-9 w-9" />
       <span>{label}</span>
+    </div>
+  );
+}
+
+export interface TabDef<T extends string> {
+  id: T;
+  label: string;
+}
+
+/** Attributes for the element that shows the content of the selected tab. */
+export function tabPanelProps(idBase: string, tabId: string) {
+  return {
+    role: 'tabpanel',
+    id: `${idBase}-panel-${tabId}`,
+    'aria-labelledby': `${idBase}-tab-${tabId}`,
+  } as const;
+}
+
+interface TabListProps<T extends string> {
+  idBase: string;
+  label: string;
+  tabs: ReadonlyArray<TabDef<T>>;
+  active: T;
+  onChange: (id: T) => void;
+  className?: string;
+  tabClassName?: string;
+}
+
+/**
+ * Tab list following the WAI-ARIA tabs pattern: one tab stop, Left/Right/Home/End move
+ * between tabs, and each tab names the panel it controls.
+ */
+export function TabList<T extends string>({
+  idBase,
+  label,
+  tabs,
+  active,
+  onChange,
+  className = 'octo-tabs',
+  tabClassName = 'octo-tab',
+}: TabListProps<T>) {
+  const tabRefs = useRef(new Map<string, HTMLButtonElement>());
+
+  const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    const idx = tabs.findIndex((t) => t.id === active);
+    let next = -1;
+    if (e.key === 'ArrowRight') next = (idx + 1) % tabs.length;
+    else if (e.key === 'ArrowLeft') next = (idx - 1 + tabs.length) % tabs.length;
+    else if (e.key === 'Home') next = 0;
+    else if (e.key === 'End') next = tabs.length - 1;
+    if (next < 0) return;
+    e.preventDefault();
+    const target = tabs[next];
+    onChange(target.id);
+    tabRefs.current.get(target.id)?.focus();
+  };
+
+  return (
+    <div className={className} role="tablist" aria-label={label} onKeyDown={onKeyDown}>
+      {tabs.map((t) => {
+        const selected = t.id === active;
+        return (
+          <button
+            key={t.id}
+            ref={(el) => {
+              if (el) tabRefs.current.set(t.id, el);
+              else tabRefs.current.delete(t.id);
+            }}
+            type="button"
+            role="tab"
+            id={`${idBase}-tab-${t.id}`}
+            aria-selected={selected}
+            aria-controls={`${idBase}-panel-${t.id}`}
+            tabIndex={selected ? 0 : -1}
+            className={tabClassName}
+            onClick={() => onChange(t.id)}
+          >
+            {t.label}
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -208,7 +298,7 @@ export function CopyButton({
       type="button"
       onClick={handleCopy}
       className={`octo-btn octo-btn-sm ${className}`}
-      aria-label={label}
+      aria-label={state === 'copied' ? 'Copied' : state === 'failed' ? 'Copy unavailable' : label}
     >
       {state === 'copied' ? (
         <>

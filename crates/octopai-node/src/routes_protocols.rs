@@ -7,7 +7,10 @@ use crate::routes_fabric::{
     exec_wasm_inner, execute_routed_task, insert_memory_inner, load_workspace_memories,
     CreateMemoryReq, RouteTaskReq, WasmExecReq,
 };
-use crate::state::{authenticate, can_see_mesh_event, Role, SharedState};
+use crate::state::{
+    authenticate, can_see_mesh_event, stream_credential, Role, SharedState, StreamCredential,
+    StreamPermit,
+};
 use axum::body::Body;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path, Query, State};
@@ -17,7 +20,6 @@ use axum::response::{IntoResponse, Redirect, Response};
 use axum::Json;
 use chrono::Utc;
 use futures_util::stream::Stream;
-use octopai_bft::verify_chain;
 use octopai_codec::{context_delta, encode_toon_report, QuantMode};
 use octopai_fabric::{
     analyze_pcm16_frame, build_agent_card, infer_capability, key_expr_matches, mcp_builtin_catalog,
@@ -148,9 +150,12 @@ pub async fn sse_events(
     headers: HeaderMap,
 ) -> ApiResult<Sse<impl Stream<Item = Result<Event, Infallible>>>> {
     let user = authenticate(&state, &headers, Role::Viewer, false)?;
+    let cred = stream_credential(&state, &headers)
+        .ok_or_else(|| ApiError::unauthorized("Please sign in to continue."))?;
+    let permit = state.open_stream(&user.id)?;
     let user_ws = user.workspace_id;
     let rx = state.events_tx.subscribe();
-    let stream = BroadcastStream::new(rx).filter_map(move |item| match item {
+    let events = BroadcastStream::new(rx).filter_map(move |item| match item {
         Ok(ev) => {
             if !can_see_mesh_event(&user_ws, &ev.workspace_id, &ev.event_type) {
                 return None;
@@ -162,6 +167,22 @@ pub async fn sse_events(
                 .data(data)))
         }
         Err(_) => None,
+    });
+    // A watchdog task owns the stream's slot. It gives the slot back as soon as the node shuts
+    // down, the session or API key stops being valid, or the client goes away, whether or not the
+    // client is still reading. Dropping `end_tx` then ends the stream the next time it is polled.
+    let (mut end_tx, end_rx) = tokio::sync::oneshot::channel::<()>();
+    let st = state.clone();
+    tokio::spawn(async move {
+        tokio::select! {
+            () = st.stream_should_end(&cred) => {}
+            () = end_tx.closed() => {}
+        }
+        drop(permit);
+        drop(end_tx);
+    });
+    let stream = futures_util::StreamExt::take_until(events, async move {
+        let _ = end_rx.await;
     });
     Ok(Sse::new(stream).keep_alive(
         KeepAlive::new()
@@ -178,25 +199,31 @@ pub async fn mcp_catalog(
     State(state): State<SharedState>,
     headers: HeaderMap,
 ) -> ApiResult<Json<Value>> {
-    let _user = authenticate(&state, &headers, Role::Viewer, false)?;
+    let user = authenticate(&state, &headers, Role::Viewer, false)?;
     let mut cat = mcp_builtin_catalog();
-    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
-    let mut stmt = conn
-        .prepare("SELECT id, name, url, description, created_at FROM mcp_servers ORDER BY created_at DESC")
-        .map_err(|e| ApiError::internal("mcp_q", e))?;
-    let servers: Vec<Value> = stmt
-        .query_map([], |r| {
-            Ok(json!({
-                "id": r.get::<_, String>(0)?,
-                "name": r.get::<_, String>(1)?,
-                "url": r.get::<_, String>(2)?,
-                "description": r.get::<_, String>(3)?,
-                "created_at": r.get::<_, String>(4)?,
-            }))
-        })
-        .map_err(|e| ApiError::internal("mcp_m", e))?
-        .filter_map(Result::ok)
-        .collect();
+    // Externally registered MCP servers are operator configuration; other workspaces see none.
+    let servers: Vec<Value> = if user.workspace_id == db::DEFAULT_WORKSPACE {
+        let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+        let mut stmt = conn
+            .prepare("SELECT id, name, url, description, created_at FROM mcp_servers ORDER BY created_at DESC")
+            .map_err(|e| ApiError::internal("mcp_q", e))?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok(json!({
+                    "id": r.get::<_, String>(0)?,
+                    "name": r.get::<_, String>(1)?,
+                    "url": r.get::<_, String>(2)?,
+                    "description": r.get::<_, String>(3)?,
+                    "created_at": r.get::<_, String>(4)?,
+                }))
+            })
+            .map_err(|e| ApiError::internal("mcp_m", e))?
+            .filter_map(Result::ok)
+            .collect();
+        rows
+    } else {
+        Vec::new()
+    };
     cat["external_servers"] = json!(servers);
     Ok(Json(cat))
 }
@@ -264,6 +291,26 @@ fn rpc_err(id: Value, code: i64, message: impl Into<String>) -> Value {
     json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message.into() } })
 }
 
+/// A JSON-RPC error for a failed API call. Bad input maps to `-32602` (invalid params); anything
+/// else to `-32000` (server error). The HTTP status and error code the REST API would have
+/// returned are kept in `error.data`.
+fn rpc_err_from_api(id: Value, e: &ApiError) -> Value {
+    let code = if e.status == StatusCode::BAD_REQUEST {
+        -32602
+    } else {
+        -32000
+    };
+    json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "error": {
+            "code": code,
+            "message": e.message,
+            "data": { "http_status": e.status.as_u16(), "code": e.code },
+        }
+    })
+}
+
 pub async fn mcp_endpoint(
     State(state): State<SharedState>,
     headers: HeaderMap,
@@ -327,21 +374,19 @@ pub async fn mcp_endpoint(
         "resources/read" => {
             let uri = params["uri"].as_str().unwrap_or("");
             let content = match uri {
-                "octopai://fabric/status" => Some(state.build_status_json()?),
+                "octopai://fabric/status" => {
+                    let st = state.clone();
+                    Some(
+                        tokio::task::spawn_blocking(move || st.build_status_json())
+                            .await
+                            .map_err(|e| ApiError::internal("mcp_status_join", e))??,
+                    )
+                }
                 "octopai://fabric/arms" => {
                     let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
                     Some(json!(db::list_arms(&conn).unwrap_or_default()))
                 }
-                "octopai://ledger/invariant" => {
-                    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
-                    let a = db::list_accounts(&conn).unwrap_or_default();
-                    let e = db::list_ledger_entries(&conn, None).unwrap_or_default();
-                    Some(json!(verify_ledger(
-                        &a,
-                        &e,
-                        &state.identity.ed25519.public_key_hex()
-                    )))
-                }
+                "octopai://ledger/invariant" => Some(json!(state.verify_ledger_offloaded().await?)),
                 _ => None,
             };
             match content {
@@ -405,35 +450,38 @@ pub async fn mcp_endpoint(
                 "octopai_graphlink_delta" => {
                     let prev = args["previous_text"].as_str().unwrap_or("");
                     let curr = args["current_text"].as_str().unwrap_or("");
-                    let mode = match args["mode"].as_str() {
-                        Some("f32") => QuantMode::F32,
-                        Some("bit1") => QuantMode::Bit1,
-                        _ => QuantMode::I8,
-                    };
-                    context_delta(prev, curr, 0.02, mode)
-                        .map(|r| json!(r))
-                        .map_err(|e| e.to_string())
+                    if prev.len() > MAX_DELTA_TEXT_BYTES || curr.len() > MAX_DELTA_TEXT_BYTES {
+                        Err("Text exceeds 100 KB limit.".to_string())
+                    } else {
+                        let mode = match args["mode"].as_str() {
+                            Some("f32") => QuantMode::F32,
+                            Some("bit1") => QuantMode::Bit1,
+                            _ => QuantMode::I8,
+                        };
+                        context_delta(prev, curr, 0.02, mode)
+                            .map(|r| json!(r))
+                            .map_err(|e| e.to_string())
+                    }
                 }
-                "octopai_bft_verify" => {
-                    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
-                    let blocks = db::list_bft_blocks(&conn, None).unwrap_or_default();
-                    let arms = db::list_arms(&conn).unwrap_or_default();
-                    let known: BTreeMap<String, String> =
-                        arms.into_iter().map(|a| (a.id, a.public_key_hex)).collect();
-                    Ok(json!(verify_chain(
-                        &blocks,
-                        &known,
-                        &state.identity.ed25519.public_key_hex(),
-                        &state.identity.pq_public_key_b64()
-                    )))
-                }
+                "octopai_bft_verify" => state
+                    .verify_bft_offloaded()
+                    .await
+                    .map(|rep| json!(rep))
+                    .map_err(|e| e.message),
                 "octopai_ledger_balance" => {
-                    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
-                    let a = db::list_accounts(&conn).unwrap_or_default();
-                    let e = db::list_ledger_entries(&conn, None).unwrap_or_default();
-                    let inv = verify_ledger(&a, &e, &state.identity.ed25519.public_key_hex());
-                    let mine = a.iter().find(|x| x.id == user.wallet_id).cloned();
-                    Ok(json!({ "wallet": mine, "invariant": inv }))
+                    let wallet = user.wallet_id.clone();
+                    state
+                        .with_ledger_snapshot(move |st, accounts, entries| {
+                            let inv = verify_ledger(
+                                accounts,
+                                entries,
+                                &st.identity.ed25519.public_key_hex(),
+                            );
+                            let mine = accounts.iter().find(|x| x.id == wallet).cloned();
+                            json!({ "wallet": mine, "invariant": inv })
+                        })
+                        .await
+                        .map_err(|e| e.message)
                 }
                 "octopai_wasm_exec" => {
                     if user.role < Role::Operator {
@@ -522,7 +570,7 @@ pub async fn a2a_endpoint(
                     "message.parts[].text is required",
                 )));
             }
-            let routed = execute_routed_task(
+            let routed = match execute_routed_task(
                 &state,
                 &user,
                 RouteTaskReq {
@@ -539,7 +587,12 @@ pub async fn a2a_endpoint(
                     reviewers: None,
                 },
             )
-            .await?;
+            .await
+            {
+                Ok(v) => v,
+                // A failed task is reported in the protocol's own error shape, not as an HTTP error.
+                Err(e) => return Ok(Json(rpc_err_from_api(id, &e))),
+            };
             let t = &routed["task"];
             let a2a_id = format!("a2a_{}", Uuid::new_v4().simple());
             let now = Utc::now().to_rfc3339();
@@ -804,7 +857,11 @@ pub async fn list_providers(
 ) -> ApiResult<Json<Value>> {
     let user = authenticate(&state, &headers, Role::Viewer, false)?;
     if user.workspace_id != db::DEFAULT_WORKSPACE {
-        return Ok(Json(json!({ "providers": [] })));
+        return Ok(Json(json!({
+            "providers": [],
+            "scope": "default_workspace_only",
+            "note": "Model providers are managed by the node operator and are available only in the operator's workspace. Tasks in this workspace run on the built-in local kernel.",
+        })));
     }
     let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
     let mut stmt = conn
@@ -1062,38 +1119,108 @@ pub async fn voice_ws(
             ));
         }
     }
+    let cred = stream_credential(&state, &headers)
+        .ok_or_else(|| ApiError::unauthorized("Please sign in to continue."))?;
     let ws = match ws {
         Ok(up) => up,
         Err(rej) => return Ok(rej.into_response()),
     };
+    let permit = state.open_stream(&user.id)?;
     let role = user.role;
     Ok(ws
-        .max_message_size(256 * 1024)
-        .on_upgrade(move |socket| handle_voice_socket(state, role, socket)))
+        .max_message_size(WS_MAX_MESSAGE_BYTES)
+        .max_frame_size(WS_MAX_MESSAGE_BYTES)
+        .on_upgrade(move |socket| handle_voice_socket(state, role, cred, permit, socket)))
 }
 
-async fn handle_voice_socket(state: SharedState, user_role: Role, mut socket: WebSocket) {
+/// Largest WebSocket frame and message the voice socket accepts.
+pub const WS_MAX_MESSAGE_BYTES: usize = 256 * 1024;
+/// Most frames the voice socket accepts per second before it closes the connection.
+pub const WS_MAX_FRAMES_PER_SECOND: u32 = 50;
+/// The voice socket closes after this long without a frame from the client.
+pub const WS_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
+/// Longest the voice socket waits for the client to accept one outgoing message. A client that
+/// stops reading is disconnected after this long, which also frees its stream slot.
+pub const WS_SEND_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Send one message, giving up after `limit`. Returns `false` if the message could not be handed
+/// over in time or the peer is gone; the caller then closes the connection.
+pub async fn send_within<S>(sink: &mut S, msg: Message, limit: Duration) -> bool
+where
+    S: futures_util::Sink<Message> + Unpin,
+{
+    matches!(
+        tokio::time::timeout(limit, futures_util::SinkExt::send(sink, msg)).await,
+        Ok(Ok(()))
+    )
+}
+const MAX_DELTA_TEXT_BYTES: usize = 100_000;
+
+async fn handle_voice_socket(
+    state: SharedState,
+    user_role: Role,
+    cred: StreamCredential,
+    permit: StreamPermit,
+    mut socket: WebSocket,
+) {
+    let _slot = permit;
     let hello = json!({
         "type": "ready",
         "format": "pcm_s16le_16000_mono",
         "budget_ms": state.config.voice.budget_ms,
     });
-    if socket
-        .send(Message::Text(hello.to_string().into()))
-        .await
-        .is_err()
+    if !send_within(
+        &mut socket,
+        Message::Text(hello.to_string().into()),
+        WS_SEND_TIMEOUT,
+    )
+    .await
     {
         return;
     }
-    while let Some(Ok(msg)) = socket.recv().await {
+    // The socket closes when the node shuts down, when the session or key it was opened with
+    // stops being valid, after a minute of silence, or when the client sends frames too fast.
+    let end = state.stream_should_end(&cred);
+    tokio::pin!(end);
+    let mut window_start = Instant::now();
+    let mut frames_in_window = 0u32;
+    loop {
+        let msg = tokio::select! {
+            () = &mut end => break,
+            m = tokio::time::timeout(WS_IDLE_TIMEOUT, socket.recv()) => match m {
+                Ok(Some(Ok(msg))) => msg,
+                _ => break,
+            },
+        };
+        if window_start.elapsed() >= Duration::from_secs(1) {
+            window_start = Instant::now();
+            frames_in_window = 0;
+        }
+        frames_in_window += 1;
+        if frames_in_window > WS_MAX_FRAMES_PER_SECOND {
+            let err = json!({
+                "type": "error",
+                "code": "rate_limited",
+                "message": "Too many frames per second. The connection is being closed.",
+            });
+            let _ = send_within(
+                &mut socket,
+                Message::Text(err.to_string().into()),
+                WS_SEND_TIMEOUT,
+            )
+            .await;
+            break;
+        }
         match msg {
             Message::Binary(bytes) => {
                 let analysis = analyze_pcm16_frame(&bytes);
                 let out = json!({ "type": "pcm_frame", "analysis": analysis });
-                if socket
-                    .send(Message::Text(out.to_string().into()))
-                    .await
-                    .is_err()
+                if !send_within(
+                    &mut socket,
+                    Message::Text(out.to_string().into()),
+                    WS_SEND_TIMEOUT,
+                )
+                .await
                 {
                     break;
                 }
@@ -1107,10 +1234,12 @@ async fn handle_voice_socket(state: SharedState, user_role: Role, mut socket: We
                                 "code": "forbidden",
                                 "message": "Operator role is required to submit voice turns.",
                             });
-                            if socket
-                                .send(Message::Text(err.to_string().into()))
-                                .await
-                                .is_err()
+                            if !send_within(
+                                &mut socket,
+                                Message::Text(err.to_string().into()),
+                                WS_SEND_TIMEOUT,
+                            )
+                            .await
                             {
                                 break;
                             }
@@ -1123,10 +1252,12 @@ async fn handle_voice_socket(state: SharedState, user_role: Role, mut socket: We
                                 "code": "invalid_input",
                                 "message": "Transcript must be 1 to 4,000 characters.",
                             });
-                            if socket
-                                .send(Message::Text(err.to_string().into()))
-                                .await
-                                .is_err()
+                            if !send_within(
+                                &mut socket,
+                                Message::Text(err.to_string().into()),
+                                WS_SEND_TIMEOUT,
+                            )
+                            .await
                             {
                                 break;
                             }
@@ -1138,10 +1269,12 @@ async fn handle_voice_socket(state: SharedState, user_role: Role, mut socket: We
                             v["stt_ms"].as_f64(),
                             v["tts_ms"].as_f64(),
                         );
-                        if socket
-                            .send(Message::Text(res.to_string().into()))
-                            .await
-                            .is_err()
+                        if !send_within(
+                            &mut socket,
+                            Message::Text(res.to_string().into()),
+                            WS_SEND_TIMEOUT,
+                        )
+                        .await
                         {
                             break;
                         }
@@ -1152,6 +1285,7 @@ async fn handle_voice_socket(state: SharedState, user_role: Role, mut socket: We
             _ => {}
         }
     }
+    let _ = send_within(&mut socket, Message::Close(None), WS_SEND_TIMEOUT).await;
 }
 
 // ---------------------------------------------------------------------------
@@ -1288,4 +1422,57 @@ pub async fn static_fallback(State(state): State<SharedState>, uri: Uri) -> Resp
         ),
     )
         .into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::pin::Pin;
+    use std::task::{Context, Poll};
+
+    /// A peer that never accepts another message, like a client that stopped reading.
+    struct Stalled;
+    impl futures_util::Sink<Message> for Stalled {
+        type Error = std::io::Error;
+        fn poll_ready(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+            Poll::Pending
+        }
+        fn start_send(self: Pin<&mut Self>, _: Message) -> Result<(), Self::Error> {
+            Ok(())
+        }
+        fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+            Poll::Pending
+        }
+        fn poll_close(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+            Poll::Pending
+        }
+    }
+
+    #[tokio::test]
+    async fn a_send_to_a_client_that_stopped_reading_gives_up_within_the_limit() {
+        let started = Instant::now();
+        let sent = send_within(
+            &mut Stalled,
+            Message::Text("x".to_string().into()),
+            Duration::from_millis(100),
+        )
+        .await;
+        assert!(
+            !sent,
+            "a stalled peer must be reported so the socket is closed"
+        );
+        assert!(started.elapsed() < Duration::from_secs(2));
+
+        // A healthy peer takes the message.
+        let mut ok = futures_util::sink::drain::<Message>();
+        let mut ok = futures_util::SinkExt::sink_map_err(&mut ok, |_| ());
+        assert!(
+            send_within(
+                &mut ok,
+                Message::Text("x".to_string().into()),
+                Duration::from_secs(1)
+            )
+            .await
+        );
+    }
 }

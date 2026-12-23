@@ -1,4 +1,4 @@
-// OctopAI v1.1.0 — BFT Consensus & Byzantine Fault-Tolerance Lab
+// OctopAI v1.1.1 — BFT Consensus & Byzantine Fault-Tolerance Lab
 // Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
 
 import { useCallback, useEffect, useState, type FormEvent } from 'react';

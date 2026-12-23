@@ -707,6 +707,31 @@ pub struct ChainVerifyReport {
 /// Verify the entire finalized BFT chain from height 1 to head, including every
 /// block hash, parent link, distinct validator Ed25519 precommit signature,
 /// node Ed25519 checkpoint, and FIPS 204 ML-DSA-65 checkpoint signature.
+///
+/// `known_validators` is the validator set as it is today. Validators may have
+/// been added since older blocks were committed, so the rules are:
+/// - every block needs the quorum of the validator set bound into its own hash;
+/// - the bound set may grow from one block to the next but never lose a member;
+/// - the validator set of block 1 is the starting set of the chain;
+/// - only the newest bound block is compared with today's set: its quorum must be
+///   larger than the number of validators today's set tolerates as faulty
+///   (`f = (n - 1) / 3`), so it cannot have been signed by faulty validators alone.
+///   Older blocks are covered by the block hashes that link them to the newest one.
+///
+/// # Limits
+///
+/// - The check on the newest block shows only that it was not signed by faulty
+///   validators alone. It is weaker than requiring a two-thirds quorum of today's
+///   set, because validators can be added without committing a block.
+/// - The fewest signatures on a newest block that verifies is therefore `f + 1` of
+///   today's set (about a third of it plus one), not two thirds.
+/// - If today's set has at least `3 * q + 1` members, where `q` is the quorum of the
+///   newest block's own set, the chain is reported invalid until the larger set
+///   commits a block. That is 10 validators for a newest block bound to 4, 19 for
+///   8, 34 for 16: a little more than twice the newest block's set.
+/// - Legacy blocks that carry no bound validator set are compared with today's
+///   validator count instead. A chain that contains one is reported invalid as
+///   soon as any validator is added, and committing new blocks does not change that.
 pub fn verify_chain(
     blocks: &[BftBlock],
     known_validators: &BTreeMap<String, String>,
@@ -727,6 +752,8 @@ pub fn verify_chain(
     let known_n = known_validators.len();
     let known_q = compute_quorum(known_n.max(4), known_n.max(4), 0);
     let mut prev_bound_members: Option<BTreeSet<String>> = None;
+    // (height, validator_count, quorum) of the newest block with a bound validator set.
+    let mut newest_bound: Option<(u64, usize, usize)> = None;
 
     for (idx, blk) in blocks.iter().enumerate() {
         let expected_h = (idx as u64) + 1;
@@ -829,16 +856,7 @@ pub fn verify_chain(
                     compute_quorum(blk.validator_count.max(4), blk.validator_count.max(4), 0)
                         .required
                         .max(min_bft_quorum);
-                // Prevent a Byzantine subset (e.g., 3-of-12 forging a 4-member subset block)
-                // from downgrading quorum below the BFT quorum-intersection safety floor
-                // against the active known_validators set (2*q > N + f), while preserving
-                // historical blocks when a new validator is added after commit.
-                if known_n >= 4 && (exp_q as u128) * 2 <= (known_n as u128) + (known_q.f as u128) {
-                    issues.push(format!(
-                        "block {} bound validator subset ({}/{known_n}) fails BFT quorum-intersection safety (2*{} <= {} + {})",
-                        blk.height, blk.validator_count, exp_q, known_n, known_q.f
-                    ));
-                }
+                newest_bound = Some((blk.height, blk.validator_count, exp_q));
                 (h, exp_q, Some(members))
             } else {
                 // Legacy v1 block without bound validator_set_hash: verify v1 hash and
@@ -976,6 +994,20 @@ pub fn verify_chain(
             issues.push(format!("block {} invalid ML-DSA-65 checkpoint", blk.height));
         }
         expected_prev = blk.block_hash.clone();
+    }
+
+    // A subset of today's validators that is small enough to consist only of faulty members
+    // (for example 3 of 12 signing a block bound to 4 validators) must not be able to present
+    // its own block as the chain head. Blocks below the head are not compared with today's set:
+    // they were signed before later validators joined, and each is fixed by the hash links up
+    // to the head.
+    if let Some((height, count, quorum)) = newest_bound {
+        if known_n >= 4 && quorum <= known_q.f {
+            issues.push(format!(
+                "block {height} could have been signed by faulty validators alone: its validator set of {count} needs {quorum} signatures, and today's set of {known_n} tolerates {} faulty validators",
+                known_q.f
+            ));
+        }
     }
 
     ChainVerifyReport {
@@ -1308,8 +1340,8 @@ mod tests {
             rep_sub
                 .issues
                 .iter()
-                .any(|i| i.contains("quorum-intersection")),
-            "expected quorum-intersection issue, got: {:?}",
+                .any(|i| i.contains("signed by faulty validators alone")),
+            "expected a faulty-signers issue, got: {:?}",
             rep_sub.issues
         );
 
@@ -1506,5 +1538,324 @@ mod tests {
             .issues
             .iter()
             .any(|i| i.contains("pubkey_hex mismatch")));
+    }
+
+    /// A block in the old format: no validator set bound into the hash, signed by all of `vals`.
+    fn legacy_block(vals: &[ValidatorSigner], node: &HybridIdentity) -> BftBlock {
+        let timestamp = "2026-12-15T00:00:00Z";
+        let payload_hash = blake3_hex(b"legacy");
+        let block_hash = compute_block_hash(
+            1,
+            GENESIS_HASH,
+            &vals[0].id,
+            "legacy.topic",
+            &payload_hash,
+            0,
+            timestamp,
+        );
+        let msg = vote_sign_bytes(1, 0, VotePhase::Precommit, &block_hash);
+        let precommits = vals
+            .iter()
+            .map(|v| SignedVote {
+                validator_id: v.id.clone(),
+                validator_name: v.name.clone(),
+                pubkey_hex: v.identity.public_key_hex(),
+                height: 1,
+                view: 0,
+                phase: VotePhase::Precommit,
+                block_hash: block_hash.clone(),
+                signature_hex: v.identity.sign_hex(&msg),
+                valid: true,
+                outcome: "accepted".into(),
+            })
+            .collect();
+        let sig = node.sign(block_hash.as_bytes()).unwrap();
+        BftBlock {
+            height: 1,
+            view: 0,
+            prev_hash: GENESIS_HASH.into(),
+            block_hash,
+            proposer_id: vals[0].id.clone(),
+            topic: "legacy.topic".into(),
+            payload_preview: "legacy".into(),
+            payload_hash,
+            validator_count: vals.len(),
+            quorum_required: compute_quorum(vals.len(), vals.len(), 0).required,
+            validator_set_hash: None,
+            validator_ids: None,
+            precommits,
+            pq_sig_b64: sig.ml_dsa_65_sig_b64,
+            pq_sig_fingerprint: sig.pq_sig_fingerprint,
+            ed25519_checkpoint_sig: sig.ed25519_sig_hex,
+            timestamp: timestamp.into(),
+        }
+    }
+
+    #[test]
+    fn legacy_blocks_without_a_bound_validator_set_report_invalid_after_a_validator_is_added() {
+        let node = HybridIdentity::generate().unwrap();
+        let vals = make_validators(9);
+        let mut chain = vec![legacy_block(&vals[..8], &node)];
+
+        // Against the 8 validators that signed it, the legacy block verifies.
+        let rep = verify_with(&chain, &vals[..8], &node);
+        assert!(rep.valid, "{:?}", rep.issues);
+
+        // One validator is added: the legacy block is now reported invalid, although all 8
+        // signatures are intact. This is the documented limit, not a detected forgery.
+        let after_growth = vec![
+            "block 1 legacy validator_count 8 < known_validators 9".to_string(),
+            "block 1 forged quorum_required 6 < expected 7".to_string(),
+        ];
+        let rep = verify_with(&chain, &vals, &node);
+        assert!(!rep.valid);
+        assert_eq!(rep.issues, after_growth);
+
+        // Committing a block with the new set on top does not clear it.
+        commit_next(&mut chain, &vals, &node);
+        let rep = verify_with(&chain, &vals, &node);
+        assert_eq!(rep.issues, after_growth);
+    }
+
+    fn known_of(vals: &[ValidatorSigner]) -> BTreeMap<String, String> {
+        vals.iter()
+            .map(|v| (v.id.clone(), v.identity.public_key_hex()))
+            .collect()
+    }
+
+    fn verify_with(
+        blocks: &[BftBlock],
+        vals: &[ValidatorSigner],
+        node: &HybridIdentity,
+    ) -> ChainVerifyReport {
+        verify_chain(
+            blocks,
+            &known_of(vals),
+            &node.ed25519.public_key_hex(),
+            &node.pq_public_key_b64(),
+        )
+    }
+
+    fn commit_next(chain: &mut Vec<BftBlock>, vals: &[ValidatorSigner], node: &HybridIdentity) {
+        let height = chain.len() as u64 + 1;
+        let prev = chain
+            .last()
+            .map_or_else(|| GENESIS_HASH.to_string(), |b| b.block_hash.clone());
+        let out = run_consensus_round(height, &prev, "chain.step", "payload", vals, node).unwrap();
+        chain.push(out.block.expect("round must commit"));
+    }
+
+    #[test]
+    fn chain_stays_valid_while_the_validator_set_grows() {
+        let growth_paths: [&[usize]; 4] = [&[8, 10], &[4, 5], &[8, 16], &[4, 5, 8, 10, 16]];
+        for path in growth_paths {
+            let node = HybridIdentity::generate().unwrap();
+            let vals = make_validators(*path.last().unwrap());
+            let mut chain = Vec::new();
+            for (step, &n) in path.iter().enumerate() {
+                if step > 0 {
+                    // Validators were just added and no block has been committed since:
+                    // the blocks signed by the smaller set must still verify.
+                    let rep = verify_with(&chain, &vals[..n], &node);
+                    assert!(
+                        rep.valid,
+                        "path {path:?}: history invalid right after growing to {n}: {:?}",
+                        rep.issues
+                    );
+                }
+                commit_next(&mut chain, &vals[..n], &node);
+                commit_next(&mut chain, &vals[..n], &node);
+                let rep = verify_with(&chain, &vals[..n], &node);
+                assert!(
+                    rep.valid,
+                    "path {path:?}: chain invalid after committing with {n} validators: {:?}",
+                    rep.issues
+                );
+                assert_eq!(rep.blocks_checked, chain.len());
+            }
+        }
+
+        // Tripling the set in one step: the newest block was signed by 3 validators, which the
+        // 12 current validators could lose to faults, so it is flagged until the larger set
+        // commits a block on top of it.
+        let node = HybridIdentity::generate().unwrap();
+        let vals = make_validators(12);
+        let mut chain = Vec::new();
+        commit_next(&mut chain, &vals[..4], &node);
+        commit_next(&mut chain, &vals[..4], &node);
+        let pending = verify_with(&chain, &vals, &node);
+        assert!(!pending.valid);
+        assert_eq!(pending.issues.len(), 1, "{:?}", pending.issues);
+        assert!(pending.issues[0].contains("block 2 "));
+        commit_next(&mut chain, &vals, &node);
+        let rep = verify_with(&chain, &vals, &node);
+        assert!(rep.valid, "{:?}", rep.issues);
+    }
+
+    #[test]
+    fn undersized_quorum_is_rejected_at_every_position() {
+        let node = HybridIdentity::generate().unwrap();
+        let vals = make_validators(16);
+        let mut chain = Vec::new();
+        for n in [8usize, 8, 10, 10, 16, 16] {
+            commit_next(&mut chain, &vals[..n], &node);
+        }
+        assert!(verify_with(&chain, &vals, &node).valid);
+
+        for pos in 0..chain.len() {
+            let height = chain[pos].height;
+
+            // Too few precommits for the block's own quorum.
+            let mut short = chain.clone();
+            let keep = short[pos].quorum_required - 1;
+            short[pos].precommits.truncate(keep);
+            let rep = verify_with(&short, &vals, &node);
+            assert!(!rep.valid, "position {pos}: missing precommit accepted");
+            assert!(
+                rep.issues
+                    .iter()
+                    .any(|i| i.contains(&format!("block {height} quorum shortfall"))),
+                "position {pos}: {:?}",
+                rep.issues
+            );
+
+            // Same, with the declared quorum lowered to match.
+            let mut lowered = short.clone();
+            lowered[pos].quorum_required = keep;
+            let rep = verify_with(&lowered, &vals, &node);
+            assert!(!rep.valid, "position {pos}: lowered quorum accepted");
+            assert!(
+                rep.issues
+                    .iter()
+                    .any(|i| i.contains(&format!("block {height} forged quorum_required"))),
+                "position {pos}: {:?}",
+                rep.issues
+            );
+
+            // Declaring a 4-validator set with 3 precommits breaks the signed block hash.
+            let mut shrunk_header = chain.clone();
+            shrunk_header[pos].validator_count = 4;
+            shrunk_header[pos].quorum_required = 3;
+            shrunk_header[pos].precommits.truncate(3);
+            let rep = verify_with(&shrunk_header, &vals, &node);
+            assert!(!rep.valid, "position {pos}: rewritten header accepted");
+            assert!(
+                rep.issues
+                    .iter()
+                    .any(|i| i.contains(&format!("block {height} hash mismatch"))),
+                "position {pos}: {:?}",
+                rep.issues
+            );
+        }
+    }
+
+    #[test]
+    fn block_signed_by_a_shrunken_subset_is_rejected_at_every_position() {
+        let node = HybridIdentity::generate().unwrap();
+        let vals = make_validators(12);
+        let len = 5;
+
+        // A lone block signed by 4 of today's 12 validators is rejected.
+        let mut lone = Vec::new();
+        commit_next(&mut lone, &vals[..4], &node);
+        let rep = verify_with(&lone, &vals, &node);
+        assert!(!rep.valid);
+        assert!(rep
+            .issues
+            .iter()
+            .any(|i| i.contains("signed by faulty validators alone")));
+
+        for pos in 1..len {
+            let mut chain = Vec::new();
+            for idx in 0..len {
+                let signers = if idx == pos { &vals[..4] } else { &vals[..] };
+                commit_next(&mut chain, signers, &node);
+            }
+            let rep = verify_with(&chain, &vals, &node);
+            assert!(!rep.valid, "position {pos}: subset block accepted");
+            assert!(
+                rep.issues.iter().any(|i| i.contains(&format!(
+                    "block {} validator set shrank or dropped prior members",
+                    pos + 1
+                ))),
+                "position {pos}: {:?}",
+                rep.issues
+            );
+            if pos == len - 1 {
+                assert!(rep
+                    .issues
+                    .iter()
+                    .any(|i| i.contains("signed by faulty validators alone")));
+            }
+        }
+    }
+
+    #[test]
+    fn newest_block_quorum_must_exceed_the_fault_bound_of_current_validators() {
+        let node = HybridIdentity::generate().unwrap();
+        let vals = make_validators(19);
+        // (validators that signed the newest block, validators known today, accepted)
+        let cases = [
+            (4usize, 4usize, true),
+            (4, 9, true),
+            (4, 10, false),
+            (5, 12, true),
+            (5, 13, false),
+            (8, 18, true),
+            (8, 19, false),
+        ];
+        for (signers, known, accepted) in cases {
+            let mut chain = Vec::new();
+            commit_next(&mut chain, &vals[..signers], &node);
+            let rep = verify_with(&chain, &vals[..known], &node);
+            assert_eq!(
+                rep.valid, accepted,
+                "{signers} signers against {known} known validators: {:?}",
+                rep.issues
+            );
+            if !accepted {
+                assert!(rep
+                    .issues
+                    .iter()
+                    .any(|i| i.contains("signed by faulty validators alone")));
+            }
+        }
+    }
+
+    #[test]
+    fn quarantined_validators_do_not_break_chain_verification() {
+        let node = HybridIdentity::generate().unwrap();
+        let mut vals = make_validators(10);
+        let mut chain = Vec::new();
+
+        // Block 1: one validator equivocates and is slashed.
+        vals[3].fault_mode = FaultMode::Equivocate;
+        let out = run_consensus_round(1, GENESIS_HASH, "t", "p", &vals[..8], &node).unwrap();
+        assert_eq!(out.new_slashes.len(), 1);
+        chain.push(out.block.unwrap());
+
+        // The equivocator is quarantined but stays in the validator set.
+        vals[3].fault_mode = FaultMode::None;
+        vals[3].quarantined = true;
+        commit_next(&mut chain, &vals[..8], &node);
+        vals[5].quarantined = true;
+        commit_next(&mut chain, &vals[..8], &node);
+        let rep = verify_with(&chain, &vals[..8], &node);
+        assert!(rep.valid, "{:?}", rep.issues);
+        assert_eq!(chain[2].precommits.len(), 6);
+
+        // Two validators join while two are quarantined.
+        let rep = verify_with(&chain, &vals, &node);
+        assert!(rep.valid, "{:?}", rep.issues);
+        commit_next(&mut chain, &vals, &node);
+        let rep = verify_with(&chain, &vals, &node);
+        assert!(rep.valid, "{:?}", rep.issues);
+        assert_eq!(chain[3].validator_count, 10);
+        assert_eq!(chain[3].precommits.len(), 8);
+
+        // A third quarantine in the original set of 8 leaves 5 healthy, below the quorum of 6.
+        vals[6].quarantined = true;
+        let stalled = run_consensus_round(9, "x", "t", "p", &vals[..8], &node).unwrap();
+        assert!(!stalled.committed);
     }
 }

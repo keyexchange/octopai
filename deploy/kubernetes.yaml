@@ -4,7 +4,7 @@ metadata:
   name: octopai
   labels:
     app.kubernetes.io/name: octopai
-    app.kubernetes.io/version: "1.1.0"
+    app.kubernetes.io/version: "1.1.1"
 spec:
   serviceName: octopai
   replicas: 1
@@ -27,8 +27,8 @@ spec:
           type: RuntimeDefault
       containers:
         - name: octopai-node
-          # Prefix with your container registry (e.g., ghcr.io/<org>/octopai:1.1.0) for remote clusters.
-          image: octopai:1.1.0
+          # Prefix with your container registry (e.g., ghcr.io/<org>/octopai:1.1.1) for remote clusters.
+          image: octopai:1.1.1
           imagePullPolicy: IfNotPresent
           args: ["--config", "/etc/octopai/production.toml"]
           ports:

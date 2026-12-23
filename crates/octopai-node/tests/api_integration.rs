@@ -20,6 +20,7 @@ fn test_app() -> Router {
     cfg.node.id = "test-node-1".into();
     cfg.security.rate_limit_per_minute = 500;
     cfg.security.auth_rate_limit_per_minute = 100;
+    cfg.security.allow_public_registration = true;
     let sb = SecretBox::generate();
     let (conn, id) = db::open_memory(&sb).expect("in-memory db");
     let state = AppState::new(cfg, conn, sb, id).expect("state");

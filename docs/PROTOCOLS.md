@@ -1,6 +1,6 @@
 # Protocols & Wire Formats
 
-**Author:** Prof Ash (ash@keyexchange.org) · **Version:** `1.1.0` · **License:** [Apache-2.0](../LICENSE)
+**Author:** Prof Ash (ash@keyexchange.org) · **Version:** `1.1.1` · **License:** [Apache-2.0](../LICENSE)
 
 > **TL;DR**
 > - **Vertical tool/context wiring:** Stateless **MCP `2026-07-28`** over `POST /mcp` with `MCP-Protocol-Version` and `MCP-Thread-Id` correlation header echo and 8 built-in tools.
@@ -123,7 +123,7 @@ JSON:
 }
 ```
 
-TOON (exact `octopai-codec` / `octopai-cli toon-encode` output — keys sorted alphabetically):
+TOON (the `toon` field that `octopai-codec`, `POST /api/v1/codec/toon/encode`, and `octopai-cli toon-encode` return; object keys come out in sorted order):
 ```text
 arms[3]{cost,id,tier}:
   1200,arm-coral,core
@@ -205,7 +205,7 @@ flowchart LR
   TTS --> TOT["Total Design Budget: 300 ms"]
 ```
 
-> **Note:** `octopai-node` `v1.1.0` does not bundle a neural STT or TTS model. Pair `/api/v1/voice/ws` with an external STT/TTS service (or browser Web Speech) for spoken audio; native Kyutai/Kokoro/Pulse/Lightning adapters and WebRTC are `PLANNED` for `v1.1.x`.
+> **Note:** `octopai-node` `v1.1.1` does not bundle a neural STT or TTS model. Pair `/api/v1/voice/ws` with an external STT/TTS service (or browser Web Speech) for spoken audio; native Kyutai/Kokoro/Pulse/Lightning adapters and WebRTC are `PLANNED` for `v1.2.x`.
 
 <details>
 <summary><strong>Deep Dive: Local 256-d Context-Delta Encoder</strong></summary>

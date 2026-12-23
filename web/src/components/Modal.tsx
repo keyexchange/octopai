@@ -1,11 +1,31 @@
-// OctopAI v1.1.0 — Accessible in-app Modal, ConfirmModal & Drawer (zero native dialogs)
+// OctopAI v1.1.1 — Accessible in-app Modal, ConfirmModal & Drawer (zero native dialogs)
 // Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
 
 import { useEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { X } from 'lucide-react';
 
-const FOCUSABLE_SELECTOR =
-  'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+// Elements the Tab key can reach. Anything with tabindex="-1" (for example listbox options and
+// unselected tabs) is focusable by script only, so it must not count as a Tab stop.
+const FOCUSABLE_SELECTOR = [
+  'a[href]',
+  'button:not([disabled])',
+  'textarea:not([disabled])',
+  'input:not([disabled])',
+  'select:not([disabled])',
+  '[tabindex]',
+]
+  .map((sel) => `${sel}:not([tabindex="-1"])`)
+  .join(', ');
+
+// Open dialogs in the order they were opened. Only the last one (the one on top) reacts to
+// Tab and Escape, so a palette opened over a drawer does not fight the drawer for focus and
+// Escape closes one layer at a time.
+const openDialogStack: symbol[] = [];
+
+/** True while any modal dialog (modal, drawer, palette, mobile navigation) is open. */
+export function hasOpenDialog(): boolean {
+  return openDialogStack.length > 0;
+}
 
 export function useDialogFocusTrap(
   open: boolean,
@@ -18,6 +38,8 @@ export function useDialogFocusTrap(
 
   useEffect(() => {
     if (!open) return undefined;
+    const token = Symbol('dialog');
+    openDialogStack.push(token);
     const active = document.activeElement;
     const previouslyFocused =
       active instanceof HTMLElement || active instanceof SVGElement ? active : null;
@@ -35,6 +57,7 @@ export function useDialogFocusTrap(
     }
 
     const onKey = (e: KeyboardEvent) => {
+      if (openDialogStack[openDialogStack.length - 1] !== token) return;
       if (e.key === 'Escape') {
         e.preventDefault();
         onCloseRef.current();
@@ -64,6 +87,8 @@ export function useDialogFocusTrap(
     window.addEventListener('keydown', onKey);
     return () => {
       window.removeEventListener('keydown', onKey);
+      const idx = openDialogStack.indexOf(token);
+      if (idx >= 0) openDialogStack.splice(idx, 1);
       if (previouslyFocused && document.contains(previouslyFocused)) {
         previouslyFocused.focus();
       }

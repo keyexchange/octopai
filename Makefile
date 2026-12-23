@@ -1,8 +1,10 @@
-# OctopAI v1.1.0 — Build, Test & Run Targets
+# OctopAI v1.1.1 — Build, Test & Run Targets
 # Author: Prof Ash (ash@keyexchange.org)
 
 VERSION := $(shell cat VERSION)
 CONTAINER_RT ?= $(shell command -v podman 2>/dev/null || command -v docker 2>/dev/null)
+# Same Rust image as stage 2 of the Containerfile (tag@digest).
+RUST_IMAGE := docker.io/library/rust:1.100.1-alpine3.24@sha256:8dff9d92dbf2ec89a5f1dca2cc9f1e8fff245268023e8697a1c219c5c175f31d
 
 .PHONY: help build build-rust build-web test test-rust test-rust-podman test-web lint fmt run image compose-up compose-down sync-brand clean
 
@@ -12,13 +14,13 @@ help:
 	@echo "  make build-rust       Build octopai-node and octopai-cli (release, locked)"
 	@echo "  make build-web        Install/build web/ into web/dist"
 	@echo "  make test             Run Rust workspace and web unit/integration tests"
-	@echo "  make test-rust-podman Run cargo test --workspace --locked inside Podman (rust:1.88.0-alpine3.21)"
+	@echo "  make test-rust-podman Run cargo test --workspace --locked inside Podman (rust:1.100.1-alpine3.24)"
 	@echo "  make lint             Run clippy, rustfmt check, TypeScript check, and Docs SPA syntax check"
 	@echo "  make fmt              Format Rust workspace"
 	@echo "  make run              Start octopai-node with config/local_mesh.toml"
 	@echo "  make image            Build OCI container image octopai:$(VERSION) (Podman primary, Docker fallback)"
-	@echo "  make compose-up       Start the multi-node compose stack"
-	@echo "  make compose-down     Stop and remove the multi-node compose stack"
+	@echo "  make compose-up       Start the two-node compose stack"
+	@echo "  make compose-down     Stop and remove the two-node compose stack"
 	@echo "  make sync-brand       Sync assets/brand into web/public/brand and docs/site/assets/brand"
 	@echo "  make clean            Remove build outputs"
 
@@ -33,11 +35,11 @@ build-web:
 test: test-rust test-web
 
 test-rust:
-	cargo test --workspace
+	cargo test --workspace --locked
 
 test-rust-podman:
 	@command -v podman >/dev/null 2>&1 || { echo "Error: install Podman (https://podman.io/docs/installation)"; exit 1; }
-	podman run --rm -v "$(CURDIR):/workspace" -w /workspace docker.io/library/rust:1.88.0-alpine3.21 \
+	podman run --rm -v "$(CURDIR):/workspace:Z" -w /workspace -e CARGO_TARGET_DIR=/workspace/target/podman $(RUST_IMAGE) \
 		sh -c 'apk add --no-cache musl-dev gcc g++ make pkgconf && cargo test --workspace --locked'
 
 test-web:
@@ -45,7 +47,7 @@ test-web:
 
 lint:
 	cargo fmt --all -- --check
-	cargo clippy --workspace --all-targets -- -D warnings
+	cargo clippy --workspace --all-targets --locked -- -D warnings
 	cd web && npm run typecheck
 	node --check docs/site/data.js && node --check docs/site/app.js
 

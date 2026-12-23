@@ -1,4 +1,4 @@
-// OctopAI v1.1.0 — Canonical API & Domain Types
+// OctopAI v1.1.1 — Canonical API & Domain Types
 // Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
 
 export type UserRole = 'admin' | 'operator' | 'agent' | 'viewer';

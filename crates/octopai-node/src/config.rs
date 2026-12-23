@@ -135,7 +135,16 @@ pub struct SecurityConfig {
     pub auth_rate_limit_per_minute: u32,
     pub allow_private_upstreams: bool,
     pub allow_public_registration: bool,
+    /// Most workspaces that may be created through public registration. Registration returns
+    /// `403` once this many self-registered workspaces exist.
+    pub max_registered_workspaces: u32,
     pub force_secure_cookies: bool,
+    /// Most live event streams and voice sockets across all users.
+    pub max_streams_total: u32,
+    /// Most live event streams and voice sockets for one user.
+    pub max_streams_per_user: u32,
+    /// How often an open stream re-checks that its session or API key is still valid, in seconds.
+    pub stream_recheck_seconds: u64,
 }
 
 impl Default for SecurityConfig {
@@ -152,8 +161,12 @@ impl Default for SecurityConfig {
             rate_limit_per_minute: 240,
             auth_rate_limit_per_minute: 30,
             allow_private_upstreams: false,
-            allow_public_registration: true,
+            allow_public_registration: false,
+            max_registered_workspaces: 100,
             force_secure_cookies: false,
+            max_streams_total: 256,
+            max_streams_per_user: 8,
+            stream_recheck_seconds: 30,
         }
     }
 }
@@ -301,13 +314,28 @@ impl AppConfig {
             }
         }
         if let Ok(v) = std::env::var("OCTOPAI_RATE_LIMIT_PER_MINUTE") {
-            if let Ok(n) = v.trim().parse::<u32>() {
+            if let Some(n) = parse_u32_env("OCTOPAI_RATE_LIMIT_PER_MINUTE", &v)? {
                 self.security.rate_limit_per_minute = n.max(10);
             }
         }
         if let Ok(v) = std::env::var("OCTOPAI_AUTH_RATE_LIMIT_PER_MINUTE") {
-            if let Ok(n) = v.trim().parse::<u32>() {
+            if let Some(n) = parse_u32_env("OCTOPAI_AUTH_RATE_LIMIT_PER_MINUTE", &v)? {
                 self.security.auth_rate_limit_per_minute = n.max(5);
+            }
+        }
+        if let Ok(v) = std::env::var("OCTOPAI_MAX_REGISTERED_WORKSPACES") {
+            if let Some(n) = parse_u32_env("OCTOPAI_MAX_REGISTERED_WORKSPACES", &v)? {
+                self.security.max_registered_workspaces = n;
+            }
+        }
+        if let Ok(v) = std::env::var("OCTOPAI_MAX_STREAMS_TOTAL") {
+            if let Some(n) = parse_u32_env("OCTOPAI_MAX_STREAMS_TOTAL", &v)? {
+                self.security.max_streams_total = n;
+            }
+        }
+        if let Ok(v) = std::env::var("OCTOPAI_MAX_STREAMS_PER_USER") {
+            if let Some(n) = parse_u32_env("OCTOPAI_MAX_STREAMS_PER_USER", &v)? {
+                self.security.max_streams_per_user = n;
             }
         }
         if let Ok(v) = std::env::var("OCTOPAI_FORCE_SECURE_COOKIES") {
@@ -378,6 +406,26 @@ impl AppConfig {
         }
         if self.security.session_ttl_seconds < 60 || self.security.session_idle_seconds < 60 {
             bail!("session_ttl_seconds and session_idle_seconds must be at least 60");
+        }
+        if self.security.rate_limit_per_minute == 0 || self.security.auth_rate_limit_per_minute == 0
+        {
+            bail!(
+                "security.rate_limit_per_minute and security.auth_rate_limit_per_minute must be at least 1; \
+                 0 would reject every request"
+            );
+        }
+        for entry in &self.security.trusted_proxies {
+            if let Err(why) = check_trusted_proxy(entry) {
+                bail!("security.trusted_proxies entry '{entry}' {why}");
+            }
+        }
+        if self.security.max_streams_total == 0 || self.security.max_streams_per_user == 0 {
+            bail!(
+                "security.max_streams_total and security.max_streams_per_user must be at least 1"
+            );
+        }
+        if !(1..=3_600).contains(&self.security.stream_recheck_seconds) {
+            bail!("security.stream_recheck_seconds must be between 1 and 3600");
         }
         if self.memory.working_budget_tokens < 64 {
             bail!("memory.working_budget_tokens must be at least 64");
@@ -478,6 +526,107 @@ impl AppConfig {
             std::fs::write(&key_file, &hex_key)?;
         }
         SecretBox::from_hex(&hex_key).map_err(|e| anyhow::anyhow!("{e}"))
+    }
+}
+
+/// Parse one `security.trusted_proxies` entry: a bare IP address or an `address/prefix` range.
+/// Returns the network address and prefix length, or `None` if the entry is not acceptable. See
+/// [`check_trusted_proxy`] for the rules and the reason an entry is refused.
+pub fn parse_trusted_proxy(entry: &str) -> Option<(std::net::IpAddr, u8)> {
+    check_trusted_proxy(entry).ok()
+}
+
+/// Check one `security.trusted_proxies` entry and return its network address and prefix length,
+/// or a message saying what is wrong and what was probably meant.
+///
+/// * The prefix must be plain digits with no sign, spaces, or leading zeros.
+/// * The address must be the network address: no bits set beyond the prefix. `10.0.0.1/8` is
+///   refused (write `10.0.0.0/8`), so a typo cannot quietly widen what is trusted.
+/// * An IPv4-mapped address (`::ffff:a.b.c.d`) needs a prefix of /96 or longer and is returned as
+///   the IPv4 address or range it stands for, so it matches IPv4 peers however the socket reports
+///   them. With a shorter prefix it would cover far more than the IPv4 range it names.
+/// * Any other IPv6 range wider than /96 (for example `::/0`) is accepted as written and also
+///   covers IPv4 peers.
+pub fn check_trusted_proxy(entry: &str) -> std::result::Result<(std::net::IpAddr, u8), String> {
+    use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+    let entry = entry.trim();
+    let (addr, prefix_text) = match entry.split_once('/') {
+        Some((a, p)) => (a, Some(p)),
+        None => (entry, None),
+    };
+    let ip: IpAddr = addr.parse().map_err(|_| {
+        "is not an IP address or CIDR range (examples: 10.0.0.5, 10.0.0.0/8, fd00::/8)".to_string()
+    })?;
+    let max: u8 = if ip.is_ipv4() { 32 } else { 128 };
+    let prefix = match prefix_text {
+        None => max,
+        Some(p) => {
+            let plain = !p.is_empty()
+                && p.len() <= 3
+                && p.bytes().all(|b| b.is_ascii_digit())
+                && (p == "0" || !p.starts_with('0'));
+            match p.parse::<u8>().ok().filter(|n| plain && *n <= max) {
+                Some(n) => n,
+                None => {
+                    return Err(format!(
+                        "has prefix length '{p}'; write a whole number from 0 to {max} with no sign, spaces, or leading zeros"
+                    ))
+                }
+            }
+        }
+    };
+    let v4_net = |v4: Ipv4Addr, p: u8| -> Ipv4Addr {
+        let mask = if p == 0 {
+            0
+        } else {
+            u32::MAX << (32 - u32::from(p))
+        };
+        Ipv4Addr::from(u32::from(v4) & mask)
+    };
+    let (ip, prefix) = match ip {
+        IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
+            Some(v4) if prefix < 96 => {
+                let meant = if prefix <= 32 {
+                    format!("{}/{prefix}", v4_net(v4, prefix))
+                } else {
+                    format!("{v4}/N (the same range is ::ffff:{v4}/(96+N))")
+                };
+                return Err(format!(
+                    "is an IPv4-mapped address with a prefix shorter than /96, which would trust far more than an IPv4 range; did you mean {meant}?"
+                ));
+            }
+            Some(v4) => (IpAddr::V4(v4), prefix - 96),
+            None => (ip, prefix),
+        },
+        IpAddr::V4(_) => (ip, prefix),
+    };
+    let network = match ip {
+        IpAddr::V4(v4) => IpAddr::V4(v4_net(v4, prefix)),
+        IpAddr::V6(v6) => {
+            let mask = if prefix == 0 {
+                0
+            } else {
+                u128::MAX << (128 - u32::from(prefix))
+            };
+            IpAddr::V6(Ipv6Addr::from(u128::from(v6) & mask))
+        }
+    };
+    if network != ip {
+        return Err(format!(
+            "has address bits set beyond its /{prefix} prefix; did you mean {network}/{prefix}?"
+        ));
+    }
+    Ok((ip, prefix))
+}
+
+fn parse_u32_env(name: &str, v: &str) -> Result<Option<u32>> {
+    let t = v.trim();
+    if t.is_empty() {
+        return Ok(None);
+    }
+    match t.parse::<u32>() {
+        Ok(n) => Ok(Some(n)),
+        Err(_) => bail!("invalid {name} '{t}'; set a whole number"),
     }
 }
 

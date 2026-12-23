@@ -1,7 +1,7 @@
-// OctopAI v1.1.0 — 3-Tier OS-Paged Cognitive Memory View
+// OctopAI v1.1.1 — 3-Tier OS-Paged Cognitive Memory View
 // Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
 
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Archive, Database, Layers, Plus, Search, Trash2 } from 'lucide-react';
 import { ConfirmModal } from '../components/Modal';
 import {
@@ -60,6 +60,7 @@ export function MemoryView({ userRole, onRefreshStatus, notify }: MemoryViewProp
   const [filterTiers, setFilterTiers] = useState<MemoryTier[]>(['working', 'semantic', 'archival']);
   const [searchRes, setSearchRes] = useState<MemorySearchResponse | null>(null);
   const [searching, setSearching] = useState(false);
+  const searchSeqRef = useRef(0);
 
   // Delete modal
   const [pendingDelete, setPendingDelete] = useState<MemoryItem | null>(null);
@@ -129,9 +130,11 @@ export function MemoryView({ userRole, onRefreshStatus, notify }: MemoryViewProp
   const handleSearch = async (e: FormEvent) => {
     e.preventDefault();
     if (!query.trim()) {
+      searchSeqRef.current += 1;
       setSearchRes(null);
       return;
     }
+    const seq = ++searchSeqRef.current;
     setSearching(true);
     setErrMsg(null);
     try {
@@ -141,9 +144,10 @@ export function MemoryView({ userRole, onRefreshStatus, notify }: MemoryViewProp
         tiers: filterTiers,
         use_binary_prefilter: useBinary,
       });
-      setSearchRes(res);
+      // Ignore a reply for a search the user has since cleared or replaced.
+      if (seq === searchSeqRef.current) setSearchRes(res);
     } catch (err) {
-      setErrMsg(errorMessage(err));
+      if (seq === searchSeqRef.current) setErrMsg(errorMessage(err));
     } finally {
       setSearching(false);
     }
@@ -351,10 +355,14 @@ export function MemoryView({ userRole, onRefreshStatus, notify }: MemoryViewProp
             <Plus className="h-4 w-4" />
             {saving ? 'Saving…' : 'Save Memory'}
           </button>
+          {!canWrite ? (
+            <p className="text-[11px] text-muted">Requires agent, operator, or admin role.</p>
+          ) : null}
         </form>
 
         {/* Hybrid search + list */}
         <section className="octo-card p-5 xl:col-span-7 space-y-4">
+          <h2 className="sr-only">Search and stored memories</h2>
           <form onSubmit={handleSearch} className="space-y-2.5">
             <div className="flex gap-2">
               <div className="relative flex-1">
@@ -365,7 +373,10 @@ export function MemoryView({ userRole, onRefreshStatus, notify }: MemoryViewProp
                   value={query}
                   onChange={(e) => {
                     setQuery(e.target.value);
-                    if (!e.target.value.trim()) setSearchRes(null);
+                    if (!e.target.value.trim()) {
+                      searchSeqRef.current += 1;
+                      setSearchRes(null);
+                    }
                   }}
                   placeholder="Hybrid recall across cosine, lexical, and Hamming…"
                   aria-label="Search memories"
@@ -383,8 +394,9 @@ export function MemoryView({ userRole, onRefreshStatus, notify }: MemoryViewProp
                     <button
                       key={t.id}
                       type="button"
+                      aria-pressed={active}
                       onClick={() => toggleTier(t.id)}
-                      className={`octo-pill ${active ? `tone-${t.tone}` : 'opacity-50'}`}
+                      className={`octo-pill ${active ? `tone-${t.tone}` : ''}`}
                     >
                       {t.label}
                     </button>
@@ -413,7 +425,10 @@ export function MemoryView({ userRole, onRefreshStatus, notify }: MemoryViewProp
                 <button
                   type="button"
                   className="octo-btn octo-btn-ghost octo-btn-sm"
-                  onClick={() => setSearchRes(null)}
+                  onClick={() => {
+                  searchSeqRef.current += 1;
+                  setSearchRes(null);
+                }}
                 >
                   Show all
                 </button>

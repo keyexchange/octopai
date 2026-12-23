@@ -1,4 +1,4 @@
-// OctopAI v1.1.0 — SSE event parser & summary formatter
+// OctopAI v1.1.1 — SSE event parser & summary formatter
 // Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
 
 import { formatKexCompact } from './format';

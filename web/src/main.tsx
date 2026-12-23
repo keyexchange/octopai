@@ -1,4 +1,4 @@
-// OctopAI v1.1.0 — Studio Entrypoint
+// OctopAI v1.1.1 — Studio Entrypoint
 // Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
 
 import { StrictMode } from 'react';

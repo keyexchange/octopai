@@ -1295,6 +1295,13 @@ pub struct LatencyStats {
     pub samples: usize,
 }
 
+/// Latency percentiles over the finite, non-negative samples in `samples_ms`.
+///
+/// Percentiles use the nearest-rank definition: the `p`-th percentile is the smallest sample
+/// such that at least `p` percent of the samples are less than or equal to it, i.e. the sample
+/// at 1-based rank `ceil(p / 100 * n)` in ascending order. The result is always one of the
+/// samples (no interpolation). For two samples the median is the smaller one; with fewer than
+/// 100 samples `p99` is the largest one. `last` is the final valid sample in input order.
 pub fn compute_latency_stats(samples_ms: &[f64], budget_ms: u64) -> LatencyStats {
     let valid: Vec<f64> = samples_ms
         .iter()
@@ -1314,14 +1321,14 @@ pub fn compute_latency_stats(samples_ms: &[f64], budget_ms: u64) -> LatencyStats
     let last = valid.last().copied().map(round2);
     let mut sorted = valid;
     sorted.sort_by(|a, b| a.total_cmp(b));
-    let pct = |p: f64| -> f64 {
-        let idx = ((sorted.len() - 1) as f64 * p).round() as usize;
-        round2(sorted[idx.min(sorted.len() - 1)])
+    let pct = |percent: u128| -> f64 {
+        let rank = (sorted.len() as u128 * percent).div_ceil(100) as usize;
+        round2(sorted[rank.clamp(1, sorted.len()) - 1])
     };
     LatencyStats {
-        p50: Some(pct(0.50)),
-        p95: Some(pct(0.95)),
-        p99: Some(pct(0.99)),
+        p50: Some(pct(50)),
+        p95: Some(pct(95)),
+        p99: Some(pct(99)),
         last,
         budget_ms,
         samples: sorted.len(),
@@ -1345,7 +1352,7 @@ pub struct PcmFrameAnalysis {
 
 /// Analyze a 16 kHz, 16-bit signed little-endian mono PCM audio chunk.
 pub fn analyze_pcm16_frame(bytes: &[u8]) -> PcmFrameAnalysis {
-    let chunks = bytes.chunks_exact(2);
+    let chunks = bytes.as_chunks::<2>().0;
     let count = chunks.len();
     if count == 0 {
         return PcmFrameAnalysis {
@@ -1363,7 +1370,7 @@ pub fn analyze_pcm16_frame(bytes: &[u8]) -> PcmFrameAnalysis {
     let mut zc = 0usize;
     let mut prev_sign = 0i8;
     for c in chunks {
-        let s = i16::from_le_bytes([c[0], c[1]]) as f64 / 32768.0;
+        let s = i16::from_le_bytes(*c) as f64 / 32768.0;
         let abs = s.abs();
         sum_sq += s * s;
         if abs > peak {
@@ -1728,6 +1735,60 @@ mod tests {
         assert!(a.speech_active);
         assert!(!analyze_pcm16_frame(&[0u8; 320]).speech_active);
     }
+
+    /// Nearest-rank percentile straight from its definition: the smallest sample such that at
+    /// least `pct` percent of all samples are less than or equal to it.
+    fn percentile_by_definition(samples: &[f64], pct: usize) -> f64 {
+        let mut candidates = samples.to_vec();
+        candidates.sort_by(|a, b| a.total_cmp(b));
+        for &v in &candidates {
+            let at_or_below = samples.iter().filter(|s| **s <= v).count();
+            if at_or_below * 100 >= pct * samples.len() {
+                return v;
+            }
+        }
+        unreachable!("the largest sample always qualifies");
+    }
+
+    #[test]
+    fn latency_percentiles_use_the_nearest_rank_definition() {
+        // Two samples: half of them are <= 12.5, so the median is 12.5.
+        let two = compute_latency_stats(&[25.0, 12.5], 300);
+        assert_eq!(
+            (two.p50, two.p95, two.p99),
+            (Some(12.5), Some(25.0), Some(25.0))
+        );
+        assert_eq!(two.last, Some(12.5));
+
+        let four = compute_latency_stats(&[40.0, 10.0, 30.0, 20.0], 300);
+        assert_eq!((four.p50, four.p95), (Some(20.0), Some(40.0)));
+
+        let one = compute_latency_stats(&[7.0], 300);
+        assert_eq!(
+            (one.p50, one.p95, one.p99),
+            (Some(7.0), Some(7.0), Some(7.0))
+        );
+
+        // With 60 samples the slowest one is the 99th percentile: 59 of 60 is only 98.3%.
+        let sixty: Vec<f64> = (1..=60).map(f64::from).collect();
+        let s = compute_latency_stats(&sixty, 300);
+        assert_eq!((s.p50, s.p95, s.p99), (Some(30.0), Some(57.0), Some(60.0)));
+
+        let hundred: Vec<f64> = (1..=100).map(f64::from).collect();
+        let s = compute_latency_stats(&hundred, 300);
+        assert_eq!((s.p50, s.p95, s.p99), (Some(50.0), Some(95.0), Some(99.0)));
+
+        // Every sample count up to 200 and a few up to 500 (the window the node reports on), in
+        // descending order and with repeated values, checked against the definition.
+        for n in (1..=200u32).chain([250, 333, 499, 500]) {
+            let samples: Vec<f64> = (0..n).rev().map(|i| f64::from(i / 3) * 1.5).collect();
+            let s = compute_latency_stats(&samples, 300);
+            assert_eq!(s.samples, n as usize);
+            assert_eq!(s.p50, Some(percentile_by_definition(&samples, 50)), "n={n}");
+            assert_eq!(s.p95, Some(percentile_by_definition(&samples, 95)), "n={n}");
+            assert_eq!(s.p99, Some(percentile_by_definition(&samples, 99)), "n={n}");
+        }
+    }
 }
 
 #[cfg(test)]
@@ -1789,7 +1850,7 @@ mod usage_and_locality_tests {
 
     #[test]
     fn hardening_regressions_v1_1_0() {
-        assert_eq!(OCTOPAI_VERSION, "1.1.0");
+        assert_eq!(OCTOPAI_VERSION, "1.1.1");
 
         // [H-1] Query & fragment rejection, cleartext HTTP public IP rejection, and base path stripping.
         assert!(validate_upstream_url("https://api.openai.com/v1?key=abc", false).is_err());
@@ -1886,7 +1947,7 @@ mod usage_and_locality_tests {
 
         let stats = compute_latency_stats(&[f64::NAN, -5.0, 12.5, f64::INFINITY, 25.0], 300);
         assert_eq!(stats.samples, 2);
-        assert_eq!(stats.p50, Some(25.0)); // (2-1)*0.50 rounds to index 1
+        assert_eq!(stats.p50, Some(12.5)); // nearest rank: ceil(0.50 * 2) = 1, the smaller sample
         assert_eq!(stats.last, Some(25.0));
         let stats3 = compute_latency_stats(&[f64::NAN, 10.0, -1.0, 12.5, 25.0], 300);
         assert_eq!(stats3.samples, 3);

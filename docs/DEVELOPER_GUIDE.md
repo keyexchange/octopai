@@ -1,6 +1,6 @@
 # Developer Guide
 
-**Author:** Prof Ash (ash@keyexchange.org) · **Version:** `1.1.0` · **License:** [Apache-2.0](../LICENSE)
+**Author:** Prof Ash (ash@keyexchange.org) · **Version:** `1.1.1` · **License:** [Apache-2.0](../LICENSE)
 
 > **TL;DR**
 > - OctopAI is an **8-crate [Rust](https://rustup.rs/) workspace** (`#![forbid(unsafe_code)]`, zero `build.rs`) paired with a **React 19 + Vite + Tailwind CSS v4 + TypeScript** Studio (`web/`, requires [Node.js](https://nodejs.org/en/download) `20.19+` or `22.12+` and [npm](https://docs.npmjs.com/downloading-and-installing-node-js-and-npm)) and a zero-dependency **Docs SPA** (`docs/site/`).
@@ -212,8 +212,8 @@ curl -sf -X POST http://127.0.0.1:8080/api/v1/arms \
 ```bash
 # 1. Rust formatting, strict Clippy, and all unit/integration/invariant tests
 cargo fmt --all -- --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
 
 # 2. Run a single crate's tests
 cargo test -p octopai-bft
@@ -240,11 +240,13 @@ cargo llvm-cov --workspace --summary-only
 
 | Layer | Key Invariants Verified |
 |---|---|
-| **Unit & Property** | TOON lossless round-trip; Graphlink v2 `f32`/`i8`/`bit1` decode & BLAKE3 check; `i128` ledger `sum(debits) == sum(credits)` and overflow rejection; 5% royalty rounding |
+| **Unit & Invariant** | TOON lossless round-trip; Graphlink v2 `f32`/`i8`/`bit1` decode & BLAKE3 check; `i128` ledger `sum(debits) == sum(credits)` and overflow rejection; 5% royalty rounding |
 | **Consensus** | `n = 8, f = 2, q = 6` commit with 0/1/2 faults; safe stall on 3 faults; equivocation proof + slash + quarantine; view change; genesis-to-head verify |
 | **Sandbox** | Built-in kernel outputs; `octo-spin-guard` deterministic `out_of_fuel`; memory-page cap; bad magic & host-import rejection; `> 256 KiB` rejection |
 | **Security** | Auth bypass, RBAC & cross-workspace IDOR, CSRF enforcement, CSWSH `403` on voice WS, method allow-list (`405` on `TRACE`/`PUT`/`DELETE`), rate limiting, DNS-pinned SSRF blocking, Gemini model ID validation, strict Ed25519, path traversal, `x402` purchase-verified payment tokens, AP2 mandate caps |
-| **Integration** | Two independent `octopai-node` instances over TLS 1.3 / 1.2 on `127.0.0.1` (distinct `node_id`/`node_did`); task pipeline, escrow recovery, review, and cost-tracking integration tests; Vitest component/view tests on Studio |
+| **Integration** | In-process router tests that call every route without opening a socket (`crates/octopai-node/tests/`); task pipeline, escrow recovery, review, and cost-tracking tests against a fake model server on `127.0.0.1`; Vitest component/view tests on Studio |
+
+Not covered by automated tests: TLS listener startup, two nodes talking to each other over the network, and the container image. Check those by hand with the release checklist below. There are no fuzz or property-based tests yet.
 
 ---
 
@@ -252,9 +254,10 @@ cargo llvm-cov --workspace --summary-only
 
 OctopAI uses strict **SemVer 2.0.0** (`MAJOR.MINOR.PATCH`).
 
-- [ ] Bump version in lockstep across `VERSION`, `Cargo.toml` (workspace package version), `web/package.json`, `README.md`, `docs/*.md`, and `docs/site/`.
+- [ ] Bump version in lockstep across `VERSION`, `Cargo.toml` (workspace package version and the internal crate entries), `Cargo.lock` (the eight `octopai-*` packages), `web/package.json`, `Containerfile`, `compose.yaml`, `Makefile`, `deploy/kubernetes.yaml`, `config/*.toml`, `.env.example`, `README.md`, `CHANGELOG.md`, `SECURITY.md`, `CONTRIBUTING.md`, `docs/*.md`, `docs/site/`, the `// OctopAI vX.Y.Z` header comments under `web/src/`, the version assertion in the `octopai-fabric` tests (`crates/octopai-fabric/src/lib.rs`), and the wordmark SVGs under `assets/brand/svg/` (then run `make sync-brand`).
+- [ ] If `Cargo.lock` changed, check that `rust-version` in `Cargo.toml` and the Rust image in `Containerfile` and `Makefile` are still at or above the highest `rust-version` any locked dependency declares.
 - [ ] Add a dated section to [CHANGELOG.md](../CHANGELOG.md) summarizing `Added`, `Changed`, `Fixed`, and `Security` items.
-- [ ] Run `cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo test --workspace`, `web/` build + tests, and `node --check` on `docs/site/*.js`.
+- [ ] Run `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo test --workspace --locked`, `web/` build + tests, and `node --check` on `docs/site/*.js`.
 - [ ] Build the `Containerfile` image (with [Podman](https://podman.io/docs/installation) or [Docker](https://docs.docker.com/get-started/get-docker/) backup) and smoke-test `/healthz`, `/readyz`, `/api/v1/status`, `/api/v1/bft/verify`, `/api/v1/ledger/verify`, and `/docs/` over TLS 1.3 / 1.2 on `127.0.0.1`.
 - [ ] Verify no secrets, test certificates, or local paths are tracked.
 - [ ] Tag `vX.Y.Z` and publish release notes.

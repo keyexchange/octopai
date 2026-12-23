@@ -1,4 +1,4 @@
-// OctopAI v1.1.0 — Fuel-Metered WebAssembly Actor Sandbox View
+// OctopAI v1.1.1 — Fuel-Metered WebAssembly Actor Sandbox View
 // Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
 
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type DragEvent, type FormEvent } from 'react';

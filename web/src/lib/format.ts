@@ -1,4 +1,4 @@
-// OctopAI v1.1.0 — Pure formatting, polarity, geometry & validation utilities
+// OctopAI v1.1.1 — Pure formatting, polarity, geometry & validation utilities
 // Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
 
 import type {
@@ -115,7 +115,8 @@ export function formatKex(ukex: number | string | null | undefined, decimals = 2
 }
 
 /**
- * Smart KEX formatter: shows 4–6 decimals for tiny micro-payments (< 0.01 KEX), 2 for larger balances.
+ * KEX formatter for prices, fees, and costs. Always exact: shows at least two decimals and as
+ * many more (up to six) as the amount needs, so a 0.019999 KEX charge is never shown as 0.01.
  * Uses BigInt throughout so large i128 micro-KEX strings never lose precision.
  */
 export function formatKexCompact(ukex: number | string | null | undefined): string {
@@ -131,8 +132,7 @@ export function formatKexCompact(ukex: number | string | null | undefined): stri
   }
   const abs = whole < 0n ? -whole : whole;
   if (abs === 0n) return '0.00 KEX';
-  if (abs < 10_000n) return formatKex(whole.toString(), 6).replace(/(\.\d{4})00 KEX$/, '$1 KEX');
-  return formatKex(whole.toString(), 2);
+  return formatKex(whole.toString(), 6).replace(/0{1,4} KEX$/, ' KEX');
 }
 
 /**
@@ -178,7 +178,9 @@ export function formatBytes(bytes: number | null | undefined): string {
 
 export function formatPct(num: number | null | undefined, digits = 1): string {
   if (num === null || num === undefined || !Number.isFinite(num)) return '—';
-  return `${num.toFixed(digits)}%`;
+  const fixed = num.toFixed(digits);
+  // A tiny negative value rounds to "-0.0"; show it as plain zero.
+  return `${Number(fixed) === 0 ? fixed.replace('-', '') : fixed}%`;
 }
 
 export function formatUptime(ms: number | null | undefined): string {

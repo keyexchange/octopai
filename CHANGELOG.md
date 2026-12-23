@@ -1,14 +1,99 @@
 # Changelog
 
-**Author:** Prof Ash (ash@keyexchange.org) · **Version:** `1.1.0` · **License:** [Apache-2.0](LICENSE)
+**Author:** Prof Ash (ash@keyexchange.org) · **Version:** `1.1.1` · **License:** [Apache-2.0](LICENSE)
 
 All notable changes to **OctopAI** are recorded in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html).
 
 > **TL;DR**
+> - **`1.1.1` (2026-12-23)** is a security and bug-fix release. Self-service registration is now off by default, task capability names and several per-workspace resources are limited, a password change revokes API keys, chain verification stays valid when validators are added, and the container build uses a Rust compiler new enough for the locked dependencies with all images pinned by digest. The Studio UI shows exact prices and gains keyboard and screen-reader fixes, and the docs site calculator and documentation are corrected to match the code. Read the upgrade notes before updating a node.
 > - **`1.1.0` (2026-12-22)** introduces detached task execution with crash recovery, atomic mandate reservations, fenced reference grounding, dated real-USD cost tracking, versioned append-only arm briefs, optional parallel multi-arm answer review, broad security and IV&V hardening, updated dependencies (`vite` `7.3.8`, `vitest`, `react` `19.1.10`, `lz4_flex` `0.11.7`), and Podman-first documentation and manifests.
 > - **`1.0.1` (2026-12-17)** is a security, correctness, UI accessibility, documentation, and deployment hardening patch release across the 8-crate Rust workspace (source edits in 6 crates; `octopai-memory` and `octopai-sandbox` version-bumped in lockstep), the React 19 Studio UI, the Docs SPA, and container/systemd/Kubernetes manifests.
 > - **`1.0.0` (2026-12-15)** is the first complete, standalone release of OctopAI, turning the March 2026 [Blueprint for a Cognitive Fabric (v1)](docs/Blueprint%20for%20a%20Cognitive%20Fabric%20%28v1%29.pdf) into an 8-crate safe-Rust workspace, `octopai-node`, `octopai-cli`, React 19 Studio UI, and offline-capable interactive documentation SPA.
 > - Optional external runtimes (Firecracker host orchestration, native Zenoh/NATS/Iggy transports, live Substrate parachain submission, external STT/TTS, OAuth2/OIDC, WebAuthn MFA) remain clearly scoped as `PLANNED` on the post-`1.0.0` roadmap.
+
+---
+
+## [1.1.1] - 2026-12-23
+
+Security and bug-fix release. No new features.
+
+### Upgrade Notes
+
+- **Registration is off by default.** `security.allow_public_registration` now defaults to `false`. To keep self-service sign-up, set it to `true` (or `OCTOPAI_ALLOW_PUBLIC_REGISTRATION=true`). `config/local_mesh.toml` still turns it on for local development; the Compose file shows the line to uncomment. When it is on, `security.max_registered_workspaces` (default `100`) caps the number of self-registered workspaces.
+- **API keys:** changing a password now revokes that user's API keys, and an API key can no longer create or revoke API keys (use a signed-in session). Scripts that rotate keys with a key need a session instead.
+- **Stricter input:** task `capability` names are limited to 64 letters, digits, `_`, `-`, and `.`. Each workspace is limited to 2,000 memories (16 MiB), 50 uploaded Wasm modules, 100 active mandates, and 200 products; product summaries are limited to 500 characters and categories to 40. Requests beyond these return `400`.
+- **Streams:** event streams and voice sockets are limited to 8 per user and 256 per node (`security.max_streams_per_user`, `security.max_streams_total`); more return `429`.
+- **Startup checks:** the node now stops at startup on a rate limit of `0`, a non-numeric rate-limit or stream setting, or a `trusted_proxies` entry that is malformed or ambiguous. That includes entries with address bits beyond the prefix, such as `10.0.0.1/8` (write `10.0.0.0/8`), which `1.1.0` accepted, and IPv4-mapped addresses with a prefix shorter than `/96`.
+- **Databases:** databases are stamped with a data format marker. A database written by `1.0.x` that still holds BFT blocks or mandates is refused at startup with instructions and left unchanged (those records were signed in a format `1.1.x` does not accept). Databases created or already opened by `1.1.0` open normally.
+- **A2A:** `message/send` failures are returned as HTTP `200` with a JSON-RPC `error` object instead of an HTTP error status.
+- **Product list:** `GET /api/v1/products` returns at most 200 products (default 100, `?limit=`).
+
+### Security
+
+- **Capability names:** long or free-form text in a task's `capability` could be written into the shared BFT chain and shown in other workspaces' event feeds. Capability names are now validated on every entry point, and BFT topics are length-limited where they are stored.
+- **Registration:** self-service registration is off by default and capped (see the upgrade notes). Previously a default install let anyone create operator accounts, each with a 10 KEX starting grant, without limit.
+- **Rate limiter:** a full limiter table no longer refuses every new client; it drops its quietest entries instead, and a client at its limit keeps its record while any other record can be dropped. IPv6 clients are limited per `/64`. IPv4-mapped entries in `trusted_proxies` match, and malformed or ambiguous entries stop the node at startup. Known limit: when the table is full (10,000 clients), records of clients still below their limit can be dropped, so a client that spreads its requests while thousands of other addresses arrive can exceed its limit.
+- **API keys and sessions:** a password change revokes the user's API keys in the same transaction that ends their sessions. API keys cannot mint or revoke keys.
+- **Streams:** event streams and voice sockets are capped per user and per node. Their slots are released within about 30 seconds of logout, deactivation, expiry, or key revocation, even when the client has stopped reading, and voice sockets close when idle for 60 seconds, sent more than 50 frames in a second, or unable to accept a send for 10 seconds.
+- **Per-workspace limits** on memories, uploaded Wasm modules, spending mandates, and marketplace products; the memory list no longer loads every embedding while holding the database lock.
+- **Audit log:** rows can no longer be updated or deleted at the database level, and a failed audit write is logged instead of dropped.
+- **Workspace separation:** workspaces other than the operator's no longer see which provider and model each arm uses or which MCP servers are registered.
+- **Node identity:** loading an identity rejects an ML-DSA public key that does not belong to the secret key.
+
+### Fixed
+
+- **Chain verification after adding validators:** `verify_chain` compared every block's quorum with today's validator count, so adding two arms to the default eight marked all earlier blocks invalid for good. History now stays valid as the validator set grows. Earlier blocks are covered by the rule that a later block's validator set contains the previous one, by the hash links, and by the node co-signatures. Only the newest block is compared with today's validators: its quorum must exceed today's fault bound, which shows it was not signed by faulty validators alone. Limits: this check is weaker than requiring two thirds of today's validators on the newest block (validators can be added without committing a block, so a stricter check would report a healthy chain invalid until the next commit); growing the set to more than about 2.2 times its size without a commit still reports invalid until the next block; and blocks from before validator sets were bound into the header are still compared with today's count (the node does not open databases that hold such blocks).
+- **Ledger health:** `/readyz` and `/api/v1/status` re-verify the whole ledger at least every 60 seconds and notice a changed balance on the next call. Before, a cached healthy result could outlive tampering with an older row. Concurrent checks share one verification.
+- **Verification off the request path:** ledger and BFT verification no longer run on request threads or while holding the database lock.
+- **Review verdicts:** a reviewer reply counts as an approval only when it is a single clean verdict object. Replies that quote a verdict from the answer under review, are cut off, or repeat the verdict field are no longer counted as approvals; a reply with conflicting verdicts counts as abstaining. Reviewers now receive the reference material the answering arm was given. Known cost: a reviewing model that writes a literal `<think>` block and mentions a verdict, the word "reject", or a brace inside it has its approval counted as abstaining (rejections are unaffected).
+- **Memory search:** with the binary prefilter on, a long relevant item could be dropped in favour of short or empty ones. The prefilter now compares only the dimensions the query uses, scores at most twice its shortlist, and fills the second half with the items that contain the most query terms (the first 64 distinct terms of the query). The `hamming_similarity` value in results changes meaning accordingly (unrelated items sit near `0.5`), and a corpus of up to twice the shortlist is scored in full.
+- **Latency percentiles** use the nearest-rank definition: `p99` no longer reads one sample low, and the median of two samples is the smaller one.
+- **TOON encoder:** refuses values nested deeper than the decoder accepts (128 levels) instead of recursing without limit (`try_encode_toon`).
+- **Slashing:** a slash reduces an arm's stake by exactly the amount moved on the ledger.
+- **Unreadable records:** a stored BFT block or slash that cannot be read makes verification fail instead of being skipped.
+- **Shutdown:** the node waits for running tasks, up to a limit, before exiting, and open event streams no longer hold up shutdown.
+- **Built-in `gcd`:** traps instead of returning a negative number for `i32::MIN` inputs. This reaches new databases only; an existing database keeps its stored copy of the built-in module.
+- **Smaller fixes:** A2A errors use the JSON-RPC error shape; the MCP delta tool limits each input to 100 KB; tasks in other workspaces say that they ran on the local kernel and why; the build is clean under the lints that the corrected minimum Rust version turns on.
+- **Tests:** 145 Rust tests (was 81), including seeded property tests for the TOON and Graphlink codecs.
+
+### Not in This Release
+
+These were reviewed and left for a later release because they change stored hashes, signatures, or token formats, or need a design decision: covering `ref_id` and `mandate_id` in the ledger entry hash; expiry and amount binding for x402 payment tokens; separate signing domains for blocks, entries, and votes; binding the CSRF token to the session; charging reviewer calls; a hash chain for the audit log; removing `style-src 'unsafe-inline'` from the Content Security Policy; resolved-address checks for `.local` and `.localhost` upstream names; a continuous-integration workflow; and Studio screens for arm briefs, model prices, model calls, and review statistics.
+
+### Build & Containers
+
+- **Rust build stage fixed:** The `Containerfile` build stage used `rust:1.88.0`, but the locked `uuid` `1.29.3` declares Rust `1.89` as its minimum, and Cargo refuses to compile a crate with an older compiler than it declares. The build stage now uses `rust:1.100.1-alpine3.24`. The workspace `rust-version` and every "minimum Rust" statement in the docs said `1.82`; they now say `1.89`.
+- **Base images pinned by digest:** `node:22.24.0-alpine3.24`, `rust:1.100.1-alpine3.24`, and `alpine:3.24.4` replace the February 2025 tags and are pinned as `tag@digest`. A comment at the top of the `Containerfile` shows how to look up the digest for a newer tag.
+- **Adapter images:** The optional Compose `adapters` profile moves from `qdrant:v1.13.4` and `ollama:0.6.2` (both early 2025) to `qdrant:v1.20.4` and `ollama:0.40.25`, pinned by digest. Qdrant upgrades one minor version at a time, so do not reuse a `qdrant_data` volume written by `v1.13.4` directly; step through the minors or recreate it.
+- **Makefile:** `make test-rust-podman` uses the same Rust image as the `Containerfile`, writes its build output to `target/podman` so container and host builds stay separate, and labels the bind mount for SELinux hosts. `make test-rust` and `make lint` pass `--locked`.
+- **What was checked, and what was not:** on the final `1.1.1` sources, in the pinned Rust image: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo test --workspace --locked` (145 tests), the release build of both binaries (`cargo build --release --locked --bins`), and `make test-rust-podman`. The web build stage (`npm install && npm run build`) was run in the pinned Node image on the `1.1.0` sources before the web changes, and on the host for the final sources. The complete image has not been built or started, and the Compose stack and Kubernetes manifest have not been run.
+
+### Studio UI
+
+- **Exact prices:** prices, fees, and task costs show their exact amount, with two to six decimals as needed. Amounts such as `0.019999 KEX` were previously cut to `0.01 KEX`.
+- **Workspaces and providers:** users in their own workspace are told that their tasks run on the built-in local kernel and that providers added by the node admin apply to the default workspace only.
+- **No double submits:** Settings forms and confirm dialogs ignore a second click while a request is in progress, so a double click no longer creates two API keys or sends a delete twice.
+- **Transfers:** the transfer form always submits the accounts it shows and refuses a transfer from an account to itself.
+- **Stale responses:** a task you just dispatched is no longer replaced on screen by an older task whose details arrive late, and clearing the memory search no longer brings back the previous results.
+- **Errors shown as errors:** a failed peer list shows an error with Retry instead of "No federated peers configured yet"; an expired session returns you to sign-in with a notice that says so; the "Speak" button recovers when the browser blocks speech input.
+- **Labels:** the Studio shows a version number only when the node has reported one; tasks with no recorded engine are labelled "Engine not recorded"; the user list in Settings is titled "Users on this node"; tiny negative percentages no longer display as `-0.0%`.
+- **Keyboard and screen readers:** skip link, arrow-key tab lists with labelled panels, a command palette that announces the highlighted command, a mobile menu that keeps focus inside it, pressed state on toggle buttons, status labels on copy buttons and loading placeholders, and Escape closes only the top layer when two are open (for example the command palette over a drawer or over the mobile menu). The sign-in tab panel wraps the form instead of putting a panel role on it, and the command palette reports itself collapsed when nothing matches.
+- **Password change:** the Settings form says, before and after the change, that changing your password signs out your other sessions and revokes your API keys.
+- **Tests:** 101 web tests (was 60). Coverage is 98.42% of lines, 88.45% of branches, and 85.46% of functions; the remaining gaps are mostly inline form handlers in the Exchange, Settings, Protocols, and Router views. Not checked in a browser or with a screen reader.
+
+### Docs Site
+
+- **TOON calculator matches the encoder:** object keys are written in sorted order, numbers are printed the way the node prints them (`1.0` stays `1.0`), a list nested inside a mixed list goes on its own line under the dash, and text that looks like a number (`inf`, `NaN`, `1e5`) is quoted under the same rule as `octopai-codec`. A number too large for a 64-bit float now shows a message instead of `Infinity`, and so does a string with an unpaired surrogate escape, which the node rejects. The comparison was made against the encoder's source and a port of its rules, not against output from a running node.
+- **Keyboard and screen readers:** tab lists respond to the arrow keys, Home, and End, and each is linked to its panel; clickable diagram layers keep keyboard focus and report which one is selected; the animated beads stop when the operating system's reduced-motion setting is switched on while the page is open.
+- **Search:** a match inside a collapsed sub-section now opens that sub-section.
+- **Smaller fixes:** the security cards use the right heading level, and the 24 GB and 32 GB reference lines in the model-memory chart are no longer hidden behind the bars.
+
+### Documentation
+
+- **Tests described as they are:** the Developer Guide listed two-node TLS integration tests and property tests that do not exist. It now describes the in-process router tests that do, and names what is not covered by automated tests.
+- **Roadmap labels:** planned features were labelled `v1.1.x`, `v1.2.x`, and `v1.3.x`. New features cannot ship in a patch line, so they are now `v1.2.x`, `v1.3.x`, and `v1.4.x`.
+- **Operations:** the systemd steps now create the master-key file and TLS directory with the right owner and mode and install the unit; `config/production.toml` explains how to run behind a TLS-terminating proxy; the Compose section says the two nodes start unlinked and how to register a peer; the upgrade steps point at the `1.0.x` to `1.1.x` database note.
+- **Smaller corrections:** the README states that the Content Security Policy still allows inline styles; the release checklist lists more of the places that carry the version; the Podman Compose links point at its installation section.
 
 ---
 
@@ -140,9 +225,9 @@ Improvements adopted from a review comparing OctopAI with the *virtual-company* 
 ```mermaid
 flowchart LR
   B["Mar 2026 · Blueprint v1 (PDF)"] --> R["Dec 2026 · v1.0.0 Standalone Fabric"]
-  R --> N1["v1.1.x · STT/TTS, WebRTC, OIDC/MFA (PLANNED)"]
-  N1 --> N2["v1.2.x · Native Zenoh/Iggy & Multi-Node BFT (PLANNED)"]
-  N2 --> N3["v1.3.x · WASI 0.3, Firecracker & Parachain Relayer (PLANNED)"]
+  R --> N1["v1.2.x · STT/TTS, WebRTC, OIDC/MFA (PLANNED)"]
+  N1 --> N2["v1.3.x · Native Zenoh/Iggy & Multi-Node BFT (PLANNED)"]
+  N2 --> N3["v1.4.x · WASI 0.3, Firecracker & Parachain Relayer (PLANNED)"]
 ```
 
 See [docs/RESEARCH_2026.md](docs/RESEARCH_2026.md) for the rationale behind each technology selection between March and December 2026.

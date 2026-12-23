@@ -1,6 +1,6 @@
 # OctopAI User Guide
 
-**Author:** Prof Ash (ash@keyexchange.org) · **Version:** `1.1.0` · **License:** [Apache-2.0](../LICENSE)
+**Author:** Prof Ash (ash@keyexchange.org) · **Version:** `1.1.1` · **License:** [Apache-2.0](../LICENSE)
 
 > **TL;DR**
 > - Open `http://127.0.0.1:8080` (or `https://127.0.0.1:8443` with TLS 1.3 / 1.2) and create your first `admin` account (12+ character password).
@@ -28,11 +28,11 @@ flowchart LR
 2. **Open Studio** at `http://127.0.0.1:8080` (or your HTTPS URL).
 3. **Create the first admin** (`POST /api/v1/auth/setup`): choose a username, display name, and a strong password of 12–256 characters (common weak passwords are rejected). This setup screen locks permanently (`409 Conflict`) after the first user is created.
 4. **Optional team accounts:**
-   - **Self-registration** creates an `operator` inside a brand-new isolated workspace (`ws_<id>`) with its own wallet.
+   - **Self-registration** creates an `operator` inside a brand-new isolated workspace (`ws_<id>`) with its own wallet. It is off by default; the node operator turns it on with `security.allow_public_registration = true` and limits it with `security.max_registered_workspaces` (default 100).
    - **Admin-created accounts** (in **Settings**) join the admin's workspace with an explicit role: `admin`, `operator`, `agent`, or `viewer`.
 5. **Pick your theme:** Switch between **Pelagic Twilight** (dark) and **Alabaster Reef** (light) in the top bar.
 
-> **Tip:** Signing out invalidates **all** active sessions for your account across browsers, and changing your password invalidates every other active session.
+> **Tip:** Signing out invalidates **all** active sessions for your account across browsers, and changing your password invalidates every other active session. Changing your password also revokes all of your API keys, so create new ones afterwards. API keys are created and revoked from a signed-in session, not with another API key.
 
 ---
 
@@ -124,7 +124,7 @@ OctopAI separates memory into three tiers modeled on operating-system paging:
 
 - **Hybrid search:** Enter a query, choose `top_k`, filter by tiers, and optionally toggle **1-bit binary prefilter** to inspect `score`, `cosine`, `lexical`, `hamming_similarity`, and `candidates_scanned`.
 - **Manual paging:** Move any item between `working`, `semantic`, and `archival` with one click (`POST /api/v1/memory/{id}/page`).
-- **Qdrant badge:** Shows `Not configured` unless you register a `qdrant` provider in **Settings** (registration only in `v1.1.0`; live vector sync is planned).
+- **Qdrant badge:** Shows `Not configured` unless you register a `qdrant` provider in **Settings** (registration only in `v1.1.1`; live vector sync is planned).
 
 ### 2.6 Sandbox (Fuel-Metered WebAssembly)
 
@@ -154,11 +154,11 @@ Run deterministic, zero-I/O WebAssembly actors inside `wasmi`:
 - **A2A `1.0`:** Inspect `/.well-known/agent-card.json` and send `message/send`, `tasks/get`, or `tasks/cancel` requests to `/a2a`.
 - **Mesh Pub/Sub:** Publish JSON to a key expression such as `octopai/fabric/alerts/edge` and filter events using `*` (single segment) and `**` (zero or more segments).
 - **Peers:** Register remote `octopai-node` URLs (`admin`) and click **Probe** (`operator+`) to fetch their live `/api/v1/status` health and latency.
-- **Voice Loop (300 ms Design Budget):** Connect to `/api/v1/voice/ws` to stream 16 kHz 16-bit mono PCM audio (seeing live RMS energy and zero-crossing VAD) or send a text turn (also available via `POST /api/v1/voice/probe`). Compare your real stage timings against the **300 ms design budget** (`150 ms STT + 50 ms reason + 100 ms TTS`). External STT/TTS engines are not bundled in `v1.1.0`.
+- **Voice Loop (300 ms Design Budget):** Connect to `/api/v1/voice/ws` to stream 16 kHz 16-bit mono PCM audio (seeing live RMS energy and zero-crossing VAD) or send a text turn (also available via `POST /api/v1/voice/probe`). Compare your real stage timings against the **300 ms design budget** (`150 ms STT + 50 ms reason + 100 ms TTS`). External STT/TTS engines are not bundled in `v1.1.1`.
 
 ### 2.9 Settings
 
-- **Providers (`admin`):** Connect optional LLM adapters (`openai_compat` for Ollama, `llama.cpp`, `BitNet.cpp`, `mistral.rs`, vLLM, OpenAI; `anthropic`; `gemini`) or register `qdrant` / `zenoh_rest` endpoints (registration only in `v1.1.0`; live sync and forwarding are planned). API keys are encrypted with AES-256-GCM; after saving, you only ever see `has_api_key` and a masked hint like `••••1234`.
+- **Providers (`admin`):** Connect optional LLM adapters (`openai_compat` for Ollama, `llama.cpp`, `BitNet.cpp`, `mistral.rs`, vLLM, OpenAI; `anthropic`; `gemini`) or register `qdrant` / `zenoh_rest` endpoints (registration only in `v1.1.1`; live sync and forwarding are planned). API keys are encrypted with AES-256-GCM; after saving, you only ever see `has_api_key` and a masked hint like `••••1234`.
 - **API Keys:** Mint scoped `oct_...` Bearer keys (`viewer`, `agent`, or `operator` in Studio; `admin` API keys can also be minted via `octopai-cli` or `POST /api/v1/auth/api-keys` with `role: "admin"` by an admin — keys can never exceed your own role). Copy the key immediately—it is displayed once and stored only as a BLAKE3 hash.
 - **Users (`admin`):** Create workspace users and deactivate accounts (immediately revoking all sessions and API keys).
 - **Audit Log (`admin`):** Review security and administrative events with zero secrets logged.
@@ -206,7 +206,7 @@ No. OctopAI is a routing, consensus, memory, sandbox, and accounting fabric—it
 <details>
 <summary><strong>Is KEX a public cryptocurrency?</strong></summary>
 
-In `v1.1.0`, KEX (KeyExchange Credit, `1 KEX = 1,000,000 ukex`) is an internal, exact-integer double-entry accounting unit maintained by your node's SQLite-backed ledger. You can export hybrid-signed Merkle checkpoints (`GET /api/v1/ledger/anchor`) for external Substrate/Polkadot-SDK anchoring, which is `PLANNED` as a live relayer in a future release.
+In `v1.1.1`, KEX (KeyExchange Credit, `1 KEX = 1,000,000 ukex`) is an internal, exact-integer double-entry accounting unit maintained by your node's SQLite-backed ledger. You can export hybrid-signed Merkle checkpoints (`GET /api/v1/ledger/anchor`) for external Substrate/Polkadot-SDK anchoring, which is `PLANNED` as a live relayer in a future release.
 
 </details>
 

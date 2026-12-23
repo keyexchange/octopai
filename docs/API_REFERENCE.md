@@ -1,6 +1,6 @@
 # API Reference
 
-**Author:** Prof Ash (ash@keyexchange.org) · **Version:** `1.1.0` · **License:** [Apache-2.0](../LICENSE)
+**Author:** Prof Ash (ash@keyexchange.org) · **Version:** `1.1.1` · **License:** [Apache-2.0](../LICENSE)
 
 > **TL;DR**
 > - **Base URL:** `http://127.0.0.1:8080` (local HTTP) or `https://127.0.0.1:8443` (TLS 1.3 / 1.2).
@@ -76,7 +76,7 @@ Application-level errors return JSON with a plain human message (never raw SQL o
 | Method | Path | Auth | Description |
 |---|---|---|---|
 | `GET` | `/healthz` | Public | Liveness check: `{ status, version, node_id, uptime_ms }` |
-| `GET` | `/readyz` | Public | Readiness check: `{ ready, db, ledger_balanced, bft_quorum_ready, node_id }` |
+| `GET` | `/readyz` | Public | Readiness check: `{ ready, db, ledger_balanced, bft_quorum_ready, node_id }` The ledger part reuses a cached full verification for at most 60 seconds; a changed account balance is reported on the next call, and a change to an older journal row within 60 seconds. |
 | `GET` | `/metrics` | Public | Prometheus text exposition (`octopai_uptime_seconds`, `octopai_arms_healthy`, `octopai_tasks_total`, `octopai_bft_height`, `octopai_bft_slashes_total`, `octopai_ledger_entries_total`, `octopai_memory_items_total`, `octopai_wasm_runs_total`, `octopai_marketplace_products_total`) |
 | `GET` | `/.well-known/agent-card.json` | Public | A2A `1.0` Agent Card |
 | `GET` | `/api/v1/status` | Public | Non-sensitive node summary for Studio header, Docs SPA, and probes |
@@ -90,7 +90,7 @@ Illustrative idle-node response shape:
 ```json
 {
   "name": "OctopAI",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "author": "Prof Ash (ash@keyexchange.org)",
   "node_id": "node-alpha",
   "node_did": "did:key:z<base58btc>",
@@ -99,7 +99,7 @@ Illustrative idle-node response shape:
   "pq_public_key_fingerprint": "blake3:<hex>",
   "tls_enabled": false,
   "setup_required": true,
-  "allow_public_registration": true,
+  "allow_public_registration": false,
   "uptime_ms": 0,
   "started_at": "2026-12-15T00:00:00Z",
   "arms_total": 8,
@@ -130,12 +130,12 @@ Illustrative idle-node response shape:
 | `GET` | `/api/v1/auth/me` | Public | Returns `{ authenticated, setup_required, user }` |
 | `POST` | `/api/v1/auth/setup` | Public + CSRF | `{ username, display_name, password }` (12–256 chars). First user only (`409` afterward). Returns `201 Created`, creates `admin`, and rotates both session and CSRF token. |
 | `POST` | `/api/v1/auth/login` | Public + CSRF | `{ username, password }`. Rotates session and CSRF token. |
-| `POST` | `/api/v1/auth/register` | Public + CSRF | `{ username, display_name, password }`. Returns `201 Created`, creates `operator` in isolated `ws_<id>` (when `allow_public_registration = true`), and rotates both session and CSRF token. |
+| `POST` | `/api/v1/auth/register` | Public + CSRF | `{ username, display_name, password }`. Returns `201 Created`, creates `operator` in isolated `ws_<id>` (when `allow_public_registration = true`), and rotates both session and CSRF token. Returns `403` when registration is off (the default) or when `security.max_registered_workspaces` (default `100`) self-registered workspaces already exist. |
 | `POST` | `/api/v1/auth/logout` | Session + CSRF (or Bearer) | Invalidates **all** active sessions for the user and clears cookie (accepts `viewer+` session cookie with CSRF or Bearer API key). |
-| `POST` | `/api/v1/auth/password` | `viewer+` + CSRF | `{ current_password, new_password }`. Invalidates all prior sessions and issues a fresh session + CSRF token. |
+| `POST` | `/api/v1/auth/password` | `viewer+` + CSRF | `{ current_password, new_password }`. Invalidates all prior sessions and issues a fresh session + CSRF token. Also revokes every API key of that user. |
 | `GET` | `/api/v1/auth/api-keys` | `viewer+` | Lists caller's API keys (metadata and `prefix` only; never plaintext). |
-| `POST` | `/api/v1/auth/api-keys` | `viewer+` | `{ label, role? }` (`viewer` \| `agent` \| `operator` \| `admin`, `<=` caller role; defaults to `min(agent, caller_role)`). Returns `key: "oct_..."` once. |
-| `POST` | `/api/v1/auth/api-keys/{id}/revoke` | `viewer+` | Revokes an owned API key immediately. |
+| `POST` | `/api/v1/auth/api-keys` | `viewer+` | `{ label, role? }` (`viewer` \| `agent` \| `operator` \| `admin`, `<=` caller role; defaults to `min(agent, caller_role)`). Returns `key: "oct_..."` once. Needs a signed-in session: a request authenticated with an API key gets `403`. |
+| `POST` | `/api/v1/auth/api-keys/{id}/revoke` | `viewer+` | Revokes an owned API key immediately. Needs a signed-in session: a request authenticated with an API key gets `403`. |
 
 ```bash
 # Bootstrap first admin (capture the rotated CSRF token returned by /setup) and mint an operator API key
@@ -159,7 +159,7 @@ export OCTOPAI_API_KEY=$(curl -sf -b /tmp/octo.cookies -X POST http://127.0.0.1:
 | `GET` | `/api/v1/arms` | `viewer+` | Returns `{ arms: [ArmSummary], quorum: { n, f, required, healthy, quarantined, can_finalize } }` |
 | `POST` | `/api/v1/arms/{id}/fault` | `operator+` (`admin` for `rehabilitate`) | `{ fault_mode: "none"\|"equivocate"\|"silent"\|"corrupt", rehabilitate?: bool }` |
 | `POST` | `/api/v1/arms` | `admin` | Register custom arm `{ name, emoji, role, specialty, accent, tier, capabilities, base_cost_ukex, endpoint_url? }` (gets a generated v1 brief) |
-| `GET` | `/api/v1/arms/{id}/brief` | `viewer+` | `{ arm_id, current, history: [ArmBrief], model: { default_provider_id, default_model } }` |
+| `GET` | `/api/v1/arms/{id}/brief` | `viewer+` | `{ arm_id, current, history: [ArmBrief], model: { default_provider_id, default_model } }` Outside the default workspace both `model` fields are `null`. |
 | `POST` | `/api/v1/arms/{id}/brief` | `admin` | Append a new brief version `{ purpose, refuse, good_result }` (each 1-2,000 chars) → `201 { brief }` |
 | `POST` | `/api/v1/arms/{id}/model` | `admin` | Set or clear the arm's default model `{ provider_id: string\|null, model?: string\|null }` (`model` overrides the provider's model name) |
 
@@ -178,8 +178,8 @@ curl -sf -X POST http://127.0.0.1:8080/api/v1/arms/arm-vega/fault \
 
 | Method | Path | Role | Purpose |
 |---|---|---|---|
-| `POST` | `/api/v1/tasks/preview-route` | `viewer+` | Dry-run scoring without charging ledger: `{ prompt, capability?, strategy?, max_budget_ukex? }` → `{ inferred_capability, strategy, candidates }` |
-| `POST` | `/api/v1/tasks/route` | `agent+` | Route, optionally compress & run BFT, settle 2-phase escrow (`201 Created`) |
+| `POST` | `/api/v1/tasks/preview-route` | `viewer+` | Dry-run scoring without charging ledger: `{ prompt, capability?, strategy?, max_budget_ukex? }` → `{ inferred_capability, strategy, candidates }` `capability` must be 1 to 64 letters, digits, `_`, `-`, or `.` (else `400`). |
+| `POST` | `/api/v1/tasks/route` | `agent+` | Route, optionally compress & run BFT, settle 2-phase escrow (`201 Created`) `capability` must be 1 to 64 letters, digits, `_`, `-`, or `.` (else `400`). In workspaces other than the default one the task record carries `model.provider_scope: "default_workspace_only"` and a `model.note` saying it ran on the local kernel. |
 | `GET` | `/api/v1/tasks?limit=50` | `viewer+` | List recent tasks in caller's workspace: `{ tasks, total }` |
 | `GET` | `/api/v1/tasks/{id}` | `viewer+` | Fetch `{ task, candidates, bft_round }` |
 | `GET` | `/api/v1/model-calls?task_id=&limit=100` | `viewer+` | External model calls in the caller's workspace with tokens, cost, status, and errors |
@@ -232,7 +232,7 @@ curl -sf -X POST http://127.0.0.1:8080/api/v1/tasks/route \
 |---|---|---|---|
 | `GET` | `/api/v1/bft/status` | `viewer+` | `{ height, head_hash, protocol, validators, quorum, recent_blocks, slashing_evidence }` |
 | `POST` | `/api/v1/bft/propose` | `operator+` | `{ topic, payload, inject_faults?: { "<arm_id>": "equivocate"\|"silent"\|"corrupt" } }` |
-| `GET` | `/api/v1/bft/verify` | `viewer+` | Re-verifies every block hash, parent link, Ed25519 QC, and ML-DSA-65 signature from genesis |
+| `GET` | `/api/v1/bft/verify` | `viewer+` | Re-verifies every block hash, parent link, Ed25519 QC, and ML-DSA-65 signature from genesis A stored block that cannot be read makes the report invalid (`valid: false`). |
 
 ```bash
 curl -sf -X POST http://127.0.0.1:8080/api/v1/bft/propose \
@@ -271,7 +271,7 @@ curl -sf -X POST http://127.0.0.1:8080/api/v1/codec/graphlink/compress \
 | Method | Path | Role | Purpose |
 |---|---|---|---|
 | `GET` | `/api/v1/memory` | `viewer+` | `{ items, stats }` including `working_tokens`, `working_budget_tokens`, `archival_saved_bytes`, `qdrant_bridge` |
-| `POST` | `/api/v1/memory` | `agent+` | `{ title, content, tier?, tags?, salience? }` → `{ item, evicted_to_semantic }` |
+| `POST` | `/api/v1/memory` | `agent+` | `{ title, content, tier?, tags?, salience? }` → `{ item, evicted_to_semantic }` Each workspace may store up to 2,000 items and 16 MiB of memory content (`400` beyond that). |
 | `POST` | `/api/v1/memory/search` | `viewer+` | `{ query, top_k?, tiers?, use_binary_prefilter? }` → scored results + `elapsed_us` + `candidates_scanned` |
 | `POST` | `/api/v1/memory/{id}/page` | `agent+` | `{ target_tier: "working"\|"semantic"\|"archival" }` |
 | `POST` | `/api/v1/memory/{id}/delete` | `operator+` | Deletes an owned memory item |
@@ -294,7 +294,7 @@ curl -sf -X POST http://127.0.0.1:8080/api/v1/memory/search \
 |---|---|---|---|
 | `GET` | `/api/v1/sandbox/modules` | `viewer+` | `{ modules, recent_runs }` (includes `octo-math`, `octo-score`, `octo-hash`, `octo-spin-guard`) |
 | `POST` | `/api/v1/sandbox/execute` | `operator+` | `{ module_id, function, args, fuel_limit, max_memory_pages }` → `{ run }` |
-| `POST` | `/api/v1/sandbox/upload` | `operator+` | `{ name, description, wasm_b64 }` (max 256 KiB, zero host imports) |
+| `POST` | `/api/v1/sandbox/upload` | `operator+` | `{ name, description, wasm_b64 }` (max 256 KiB, zero host imports) Up to 50 uploaded modules per workspace. |
 
 ```bash
 curl -sf -X POST http://127.0.0.1:8080/api/v1/sandbox/execute \
@@ -312,10 +312,10 @@ curl -sf -X POST http://127.0.0.1:8080/api/v1/sandbox/execute \
 | `POST` | `/api/v1/ledger/transfer` | `operator+` | `{ from_account, to_account, amount_ukex, memo, mandate_id? }` |
 | `GET` | `/api/v1/ledger/verify` | `viewer+` | Full BLAKE3 hash-chain, double-entry invariant, and Ed25519 signature check |
 | `GET` | `/api/v1/ledger/anchor` | `viewer+` | Hybrid-signed (Ed25519 + ML-DSA-65) Merkle checkpoint for Substrate/Polkadot-SDK |
-| `POST` | `/api/v1/ledger/mandates` | `operator+` | `{ label, account_id, max_total_ukex, max_per_tx_ukex, allowed_categories, ttl_seconds }` |
+| `POST` | `/api/v1/ledger/mandates` | `operator+` | `{ label, account_id, max_total_ukex, max_per_tx_ukex, allowed_categories, ttl_seconds }` Up to 100 active mandates per workspace; `allowed_categories` holds at most 16 entries of at most 40 characters. |
 | `POST` | `/api/v1/ledger/mandates/{id}/revoke` | `operator+` | Revokes an active AP2 mandate |
-| `GET` | `/api/v1/marketplace/products` | `viewer+` | `{ products }` |
-| `POST` | `/api/v1/marketplace/products` | `agent+` | `{ title, summary, category, producer_arm_id, content, base_price_ukex, compute_tokens, parent_product_ids? }` |
+| `GET` | `/api/v1/marketplace/products` | `viewer+` | `{ products }` Newest first. `?limit=` sets how many to return (default `100`, maximum `200`). |
+| `POST` | `/api/v1/marketplace/products` | `agent+` | `{ title, summary, category, producer_arm_id, content, base_price_ukex, compute_tokens, parent_product_ids? }` `summary` is at most 500 characters and `category` at most 40 characters of letters, digits, `_`, or `-`. Up to 200 products per workspace. |
 | `GET` | `/api/v1/marketplace/products/{id}/access` | `viewer+` | Returns `200` if owned or valid `X-Payment` / `PAYMENT-SIGNATURE` whose `entry_hash` exists in `purchases`; else **`402`** + `PAYMENT-REQUIRED` header |
 | `POST` | `/api/v1/marketplace/products/{id}/purchase` | `agent+` | `{ buyer_account_id, mandate_id?, x402_nonce? }` → `{ receipt, payment_token, content, entry }` |
 
@@ -338,17 +338,17 @@ curl -sf -X POST http://127.0.0.1:8080/api/v1/marketplace/products/<product-id>/
 |---|---|---|---|
 | `GET` | `/api/v1/mesh/events?limit=50&key_expr=octopai/**` | `viewer+` | Query WAL-backed mesh events and topic counts |
 | `POST` | `/api/v1/mesh/publish` | `operator+` | `{ key_expr, payload }` — persists and broadcasts to SSE |
-| `GET` | `/api/v1/events` | `viewer+` | SSE stream (`mesh`, `task`, `bft`, `ledger`, `heartbeat`) |
-| `GET` | `/api/v1/voice/ws` | `viewer+` (cookie or Bearer) | WebSocket for 16 kHz 16-bit mono PCM binary frames or JSON `turn` messages (`transcript`, optional `stt_ms`, `tts_ms`); cookie-authenticated upgrades fail closed (`403`) on missing or cross-origin `Origin` headers |
+| `GET` | `/api/v1/events` | `viewer+` | SSE stream (`mesh`, `task`, `bft`, `ledger`, `heartbeat`) A user may hold `security.max_streams_per_user` (default `8`) live streams and voice sockets, and the node `security.max_streams_total` (default `256`); beyond that the reply is `429` with code `too_many_streams`. A stream ends within `security.stream_recheck_seconds` (default `30`) of logout, deactivation, session expiry, or API key revocation, and when the node shuts down. |
+| `GET` | `/api/v1/voice/ws` | `viewer+` (cookie or Bearer) | WebSocket for 16 kHz 16-bit mono PCM binary frames or JSON `turn` messages (`transcript`, optional `stt_ms`, `tts_ms`); cookie-authenticated upgrades fail closed (`403`) on missing or cross-origin `Origin` headers Counts toward the same stream limits as `/api/v1/events`. Frames and messages are limited to 256 KiB. The socket closes after 60 seconds without a frame, or when more than 50 frames arrive within one second. |
 | `POST` | `/api/v1/voice/probe` | `operator+` | HTTP turn-latency probe (`{ transcript, stt_ms?, tts_ms? }`) compared against the 300 ms design budget |
-| `POST` | `/mcp` | `agent+` | MCP `2026-07-28` stateless JSON-RPC 2.0 (echoes `MCP-Protocol-Version` & `MCP-Thread-Id`) |
-| `GET` | `/api/v1/mcp/catalog` | `viewer+` | Built-in MCP tools/resources/prompts + registered `external_servers` |
-| `POST` | `/api/v1/mcp/servers` | `admin` | Register external MCP HTTP server `{ name, url, description? }` (SSRF-validated; registration only in `v1.1.0`) |
-| `POST` | `/a2a` | `agent+` | A2A `1.0` JSON-RPC 2.0 (`message/send`, `tasks/get`, `tasks/cancel`, `agent/authenticatedExtendedCard`) |
+| `POST` | `/mcp` | `agent+` | MCP `2026-07-28` stateless JSON-RPC 2.0 (echoes `MCP-Protocol-Version` & `MCP-Thread-Id`) The `octopai_graphlink_delta` tool accepts at most 100 KB per text. |
+| `GET` | `/api/v1/mcp/catalog` | `viewer+` | Built-in MCP tools/resources/prompts + registered `external_servers` `external_servers` is empty outside the default workspace. |
+| `POST` | `/api/v1/mcp/servers` | `admin` | Register external MCP HTTP server `{ name, url, description? }` (SSRF-validated; registration only in `v1.1.1`) |
+| `POST` | `/a2a` | `agent+` | A2A `1.0` JSON-RPC 2.0 (`message/send`, `tasks/get`, `tasks/cancel`, `agent/authenticatedExtendedCard`) A failed `message/send` returns HTTP `200` with a JSON-RPC `error` object (`-32602` for bad input, `-32000` otherwise; the HTTP status and error code the REST API would have used are in `error.data`). |
 | `GET` | `/api/v1/peers` | `viewer+` | List registered federated peer nodes |
 | `POST` | `/api/v1/peers` | `admin` | Register remote `octopai-node` peer `{ name, url }` (SSRF-validated) |
 | `POST` | `/api/v1/peers/{id}/probe` | `operator+` | Fetch peer's `/api/v1/status` (5 s timeout) → `200 { id, status: "online"\|"unreachable", latency_ms, remote? }` |
-| `GET` | `/api/v1/providers` | `viewer+` | List adapters (`has_api_key` + `key_hint` only; never plaintext key) |
+| `GET` | `/api/v1/providers` | `viewer+` | List adapters (`has_api_key` + `key_hint` only; never plaintext key) Outside the default workspace the list is empty and the reply adds `scope: "default_workspace_only"` and a `note`. |
 | `POST` | `/api/v1/providers` | `admin` | Add `openai_compat`, `anthropic`, or `gemini` LLM adapter (Gemini `model` IDs must be 1–128 chars `[A-Za-z0-9._-]`, no `..`, else `400`), or register `qdrant`/`zenoh_rest` endpoint (registration only; key AES-256-GCM sealed) |
 | `POST` | `/api/v1/providers/{id}/delete` | `admin` | Remove a configured provider |
 | `GET` | `/api/v1/admin/users` | `admin` | List users across workspaces |

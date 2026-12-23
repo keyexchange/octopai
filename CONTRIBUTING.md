@@ -1,6 +1,6 @@
 # Contributing to OctopAI
 
-**Author:** Prof Ash (ash@keyexchange.org) · **Version:** `1.1.0` · **License:** [Apache-2.0](LICENSE)
+**Author:** Prof Ash (ash@keyexchange.org) · **Version:** `1.1.1` · **License:** [Apache-2.0](LICENSE)
 
 > **TL;DR**
 > - Fork https://github.com/keyexchange/octopai, keep changes focused, and add tests for every behavior change.
@@ -40,10 +40,10 @@ For large changes (new wire formats, consensus modifications, ledger schema chan
 
 ### Prerequisites
 
-- **Rust:** Recent stable toolchain via [rustup](https://rustup.rs/) (`1.82+`, with `rustfmt` and `clippy`).
+- **Rust:** Recent stable toolchain via [rustup](https://rustup.rs/) (`1.89+`, with `rustfmt` and `clippy`).
 - **Node.js:** Version `20.19+` or `22.12+` from [nodejs.org](https://nodejs.org/en/download) with [npm](https://docs.npmjs.com/downloading-and-installing-node-js-and-npm).
 - **Version control:** [Git](https://git-scm.com/downloads) (or [Jujutsu (`jj`)](https://jj-vcs.github.io/jj/latest/install-and-setup/) for maintainers).
-- **Optional:** `wasm32-unknown-unknown` target for compiling custom Wasm actors; [Podman](https://podman.io/docs/installation) (primary) and [Podman Compose](https://github.com/containers/podman-compose) — or [Docker](https://docs.docker.com/get-started/get-docker/) / [Docker Compose](https://docs.docker.com/compose/install/) as a backup — for container, restricted-host Rust test, and multi-node runs; [GNU Make](https://www.gnu.org/software/make/).
+- **Optional:** `wasm32-unknown-unknown` target for compiling custom Wasm actors; [Podman](https://podman.io/docs/installation) (primary) and [Podman Compose](https://github.com/containers/podman-compose#installation) — or [Docker](https://docs.docker.com/get-started/get-docker/) / [Docker Compose](https://docs.docker.com/compose/install/) as a backup — for container, restricted-host Rust test, and multi-node runs; [GNU Make](https://www.gnu.org/software/make/).
 
 ### Clone and Check
 
@@ -53,7 +53,7 @@ cd octopai
 
 # Rust formatting, lints, and workspace tests
 cargo fmt --all -- --check
-cargo clippy --workspace --all-targets -- -D warnings
+cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 
 # Frontend type-check, tests, and production build

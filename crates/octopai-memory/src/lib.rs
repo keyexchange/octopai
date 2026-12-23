@@ -15,11 +15,15 @@ use octopai_codec::{
     lz4_decompress, CodecError, EMBED_DIMS,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Instant;
 
 pub const BINARY_CODE_BYTES: usize = EMBED_DIMS / 8; // 32 bytes for 256 dims
 pub const MAX_ARCHIVE_BYTES: usize = 4 * 1024 * 1024;
+/// Number of distinct query terms the search prefilter looks for in each item: the first
+/// `PREFILTER_MAX_QUERY_TERMS` distinct terms in the order they appear in the query. Later
+/// terms still count towards the final score of every item that is scored.
+pub const PREFILTER_MAX_QUERY_TERMS: usize = 64;
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -90,6 +94,8 @@ pub struct MemorySearchHit {
 pub struct MemorySearchResponse {
     pub results: Vec<MemorySearchHit>,
     pub elapsed_us: u64,
+    /// Number of items scored in full (cosine, term coverage, salience). Without the prefilter
+    /// this is the corpus size. With it, this is at most `2 * max(4 * top_k, 16)`.
     pub candidates_scanned: usize,
 }
 
@@ -114,6 +120,10 @@ fn sanitize_finite(v: f64) -> f64 {
 
 /// Normalized Hamming similarity in `[0.0, 1.0]` using fast `count_ones` popcount.
 /// Returns `0.0` if either slice is empty or lengths differ.
+///
+/// A zero coordinate is stored as a `1` bit, so two sparse vectors agree on every dimension
+/// neither of them uses. `search_memories` therefore compares codes only on the dimensions the
+/// query uses (see `masked_hamming_similarity`).
 pub fn hamming_similarity(a: &[u8], b: &[u8]) -> f64 {
     if a.is_empty() || a.len() != b.len() {
         return 0.0;
@@ -125,6 +135,133 @@ pub fn hamming_similarity(a: &[u8], b: &[u8]) -> f64 {
         .sum();
     let total_bits = (a.len() * 8) as f64;
     1.0 - (diff_bits as f64 / total_bits)
+}
+
+/// Bit mask of the dimensions where `vec` is finite and non-zero, in the bit layout of
+/// `binary_quantize`.
+fn active_mask(vec: &[f32]) -> [u8; BINARY_CODE_BYTES] {
+    let mut mask = [0u8; BINARY_CODE_BYTES];
+    for (i, &v) in vec.iter().take(EMBED_DIMS).enumerate() {
+        if v.is_finite() && v != 0.0 {
+            mask[i / 8] |= 1 << (i % 8);
+        }
+    }
+    mask
+}
+
+/// Share of the dimensions selected by `mask` on which two sign codes agree, in `[0.0, 1.0]`.
+/// Returns `0.0` if the lengths differ or the mask selects nothing.
+///
+/// With the query's active dimensions as the mask, a document that does not use those
+/// dimensions agrees on about half of them, however short it is, and a document that
+/// contains the query's features agrees on most of them.
+fn masked_hamming_similarity(a: &[u8], b: &[u8], mask: &[u8]) -> f64 {
+    if a.len() != b.len() || a.len() != mask.len() {
+        return 0.0;
+    }
+    let selected: u32 = mask.iter().map(|m| m.count_ones()).sum();
+    if selected == 0 {
+        return 0.0;
+    }
+    let diff_bits: u32 = a
+        .iter()
+        .zip(b.iter())
+        .zip(mask.iter())
+        .map(|((&x, &y), &m)| ((x ^ y) & m).count_ones())
+        .sum();
+    1.0 - (f64::from(diff_bits) / f64::from(selected))
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Item terms looked up by `matched_query_terms` on this thread. Tests use it to check that
+    /// the prefilter's work does not depend on the length of the query.
+    static ITEM_TERM_LOOKUPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Call `f` with every term of `text`, using the same rules as `tokenize`.
+fn for_each_term(text: &str, mut f: impl FnMut(&str)) {
+    let lower = text.to_lowercase();
+    for term in lower.split(|c: char| !c.is_alphanumeric()) {
+        if term.chars().count() >= 2 {
+            f(term);
+        }
+    }
+}
+
+/// Map the first `PREFILTER_MAX_QUERY_TERMS` distinct terms of `query`, in order of
+/// appearance, to bit positions `0..PREFILTER_MAX_QUERY_TERMS`.
+fn query_term_bits(query: &str) -> BTreeMap<String, u32> {
+    let mut bits = BTreeMap::new();
+    for_each_term(query, |term| {
+        if bits.len() < PREFILTER_MAX_QUERY_TERMS && !bits.contains_key(term) {
+            bits.insert(term.to_string(), bits.len() as u32);
+        }
+    });
+    bits
+}
+
+/// Number of distinct query terms (from `query_term_bits`) found in the title, content, or
+/// tags of `item`. One pass over the item's text with one map lookup per item term, so the
+/// cost does not grow with the number of query terms.
+fn matched_query_terms(item: &MemoryItem, query_bits: &BTreeMap<String, u32>) -> u32 {
+    let mut seen = 0u64;
+    let mut scan = |text: &str| {
+        for_each_term(text, |term| {
+            #[cfg(test)]
+            ITEM_TERM_LOOKUPS.with(|n| n.set(n.get() + 1));
+            if let Some(&bit) = query_bits.get(term) {
+                seen |= 1u64 << bit;
+            }
+        });
+    };
+    scan(&item.title);
+    scan(&item.content);
+    for tag in &item.tags {
+        scan(tag);
+    }
+    seen.count_ones()
+}
+
+/// Cut `scored` (item index, sign-code agreement with the query) to at most `2 * shortlist`
+/// candidates: the `shortlist` items with the highest agreement, plus up to `shortlist` of the
+/// remaining items that contain a query term, preferring items that contain more distinct
+/// query terms, then higher agreement, then lower index.
+fn prefilter_candidates(
+    items: &[(MemoryItem, Vec<f32>, Vec<u8>)],
+    mut scored: Vec<(usize, f64)>,
+    query: &str,
+    shortlist: usize,
+) -> Vec<(usize, f64)> {
+    scored.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let rest = scored.split_off(shortlist.min(scored.len()));
+    let query_bits = query_term_bits(query);
+    if query_bits.is_empty() || shortlist == 0 {
+        return scored;
+    }
+    let mut matched: Vec<(u32, usize, f64)> = rest
+        .into_iter()
+        .filter_map(|(idx, agreement)| {
+            let terms = matched_query_terms(&items[idx].0, &query_bits);
+            (terms > 0).then_some((terms, idx, agreement))
+        })
+        .collect();
+    let best_first = |a: &(u32, usize, f64), b: &(u32, usize, f64)| {
+        b.0.cmp(&a.0)
+            .then_with(|| b.2.total_cmp(&a.2))
+            .then_with(|| a.1.cmp(&b.1))
+    };
+    if matched.len() > shortlist {
+        matched.select_nth_unstable_by(shortlist - 1, best_first);
+        matched.truncate(shortlist);
+    }
+    matched.sort_by(best_first);
+    scored.extend(
+        matched
+            .into_iter()
+            .map(|(_, idx, agreement)| (idx, agreement)),
+    );
+    scored
 }
 
 /// Tokenize text into lowercase alphanumeric terms of at least 2 Unicode scalar values.
@@ -186,6 +323,10 @@ pub fn try_pack_archival(
 }
 
 /// Pack a memory entry into TOON + LZ4 archival bytes, returning `(compressed_bytes, raw_json_bytes)`.
+///
+/// An entry whose TOON encoding exceeds `MAX_ARCHIVE_BYTES` cannot be archived. For such an
+/// entry this function returns an empty blob and `0`, which `unpack_archival_toon` rejects.
+/// Use `try_pack_archival` to get the error instead.
 pub fn pack_archival(title: &str, content: &str, tags: &[String]) -> (Vec<u8>, usize) {
     try_pack_archival(title, content, tags).unwrap_or_default()
 }
@@ -235,6 +376,19 @@ pub fn select_evictions(
 }
 
 /// Hybrid semantic + 1-bit binary prefilter + lexical search across stored items.
+///
+/// Let `shortlist = max(4 * top_k, 16)`. With `use_binary_prefilter`, a corpus of more than
+/// `2 * shortlist` items is cut before scoring to at most `2 * shortlist` candidates:
+/// - the `shortlist` items whose sign codes agree best with the query on the dimensions the
+///   query uses, and
+/// - up to `shortlist` further items that contain one of the first
+///   `PREFILTER_MAX_QUERY_TERMS` distinct query terms, taking the items that contain the most
+///   distinct terms first (ties: better sign-code agreement, then earlier position in `items`).
+///
+/// Finding those items is one pass over the text of the items outside the first group, with
+/// one lookup per item term, whatever the length of the query. A smaller corpus is scored in
+/// full, as it is without the prefilter. The prefilter never scores more items than a search
+/// without it. The reported `hamming_similarity` is the sign-code agreement described above.
 pub fn search_memories(
     items: &[(MemoryItem, Vec<f32>, Vec<u8>)],
     query: &str,
@@ -246,15 +400,16 @@ pub fn search_memories(
     let q_vec = embed_text_local(query);
     let q_nonzero = q_vec.iter().any(|&v| v.is_finite() && v != 0.0);
     let q_bin = binary_quantize(&q_vec);
+    let q_mask = active_mask(&q_vec);
     let q_terms = tokenize(query);
 
-    // Stage 1: fast 1-bit Hamming prefilter when enabled, query is non-zero, and corpus > 4*k
+    // Stage 1: fast 1-bit prefilter when enabled, query is non-zero, and corpus > 2 * shortlist
     let mut pre: Vec<(usize, f64)> = items
         .iter()
         .enumerate()
         .map(|(idx, (_, _, bin))| {
             let h = if q_nonzero {
-                hamming_similarity(&q_bin, bin)
+                masked_hamming_similarity(&q_bin, bin, &q_mask)
             } else {
                 0.0
             };
@@ -263,9 +418,8 @@ pub fn search_memories(
         .collect();
 
     let shortlist_cap = (k * 4).max(16);
-    if use_binary_prefilter && q_nonzero && pre.len() > shortlist_cap {
-        pre.sort_by(|a, b| b.1.total_cmp(&a.1));
-        pre.truncate(shortlist_cap);
+    if use_binary_prefilter && q_nonzero && pre.len() > 2 * shortlist_cap {
+        pre = prefilter_candidates(items, pre, query, shortlist_cap);
     }
     let candidates_scanned = pre.len();
 
@@ -315,12 +469,12 @@ pub fn encode_f32_blob(vec: &[f32]) -> Vec<u8> {
 }
 
 pub fn decode_f32_blob(blob: &[u8]) -> Vec<f32> {
-    if blob.len() % 4 != 0 {
+    if !blob.len().is_multiple_of(4) {
         return Vec::new();
     }
     let mut out = Vec::with_capacity(blob.len() / 4);
-    for c in blob.chunks_exact(4) {
-        let v = f32::from_le_bytes([c[0], c[1], c[2], c[3]]);
+    for c in blob.as_chunks::<4>().0 {
+        let v = f32::from_le_bytes(*c);
         if !v.is_finite() {
             return Vec::new();
         }
@@ -459,11 +613,303 @@ mod tests {
         // try_pack_archival rejects oversized TOON payloads and uses compact JSON for raw_json_len.
         let huge = "a".repeat(MAX_ARCHIVE_BYTES + 128);
         assert!(try_pack_archival("t", &huge, &[]).is_err());
+        // The infallible wrapper reports the same condition as an empty blob that cannot be read back.
+        let (blob, raw_len) = pack_archival("t", &huge, &[]);
+        assert!(blob.is_empty());
+        assert_eq!(raw_len, 0);
+        assert!(unpack_archival_toon(&blob).is_err());
         let (_, raw_len) = try_pack_archival("t", "body", &[]).unwrap();
         let compact_len =
             serde_json::to_string(&serde_json::json!({"title":"t","content":"body","tags":[]}))
                 .unwrap()
                 .len();
         assert_eq!(raw_len, compact_len);
+    }
+
+    fn indexed(item: MemoryItem) -> (MemoryItem, Vec<f32>, Vec<u8>) {
+        let v = embed_text_local(&format!("{} {}", item.title, item.content));
+        let b = binary_quantize(&v).to_vec();
+        (item, v, b)
+    }
+
+    #[test]
+    fn prefilter_keeps_a_long_relevant_document_when_the_corpus_exceeds_the_shortlist() {
+        let mut corpus = Vec::new();
+        for i in 0..60 {
+            corpus.push(indexed(mk(
+                &format!("short-{i}"),
+                &format!("memo{i}"),
+                "ok",
+                0.5,
+                2,
+            )));
+        }
+        let filler: Vec<String> = (0..160).map(|i| format!("term{i} detail{i}")).collect();
+        let long = format!(
+            "Byzantine quorum validators must sign precommits. {}",
+            filler.join(" ")
+        );
+        corpus.push(indexed(mk(
+            "relevant-long",
+            "Consensus design notes",
+            &long,
+            0.5,
+            400,
+        )));
+        let query = "byzantine quorum validators";
+
+        let full = search_memories(&corpus, query, 5, false);
+        assert_eq!(full.candidates_scanned, corpus.len());
+        assert_eq!(full.results[0].item.id, "relevant-long");
+
+        let filtered = search_memories(&corpus, query, 5, true);
+        assert!(
+            filtered.candidates_scanned < corpus.len(),
+            "the prefilter must have cut the corpus ({} candidates)",
+            filtered.candidates_scanned
+        );
+        assert_eq!(
+            filtered.results[0].item.id,
+            "relevant-long",
+            "prefilter results: {:?}",
+            filtered
+                .results
+                .iter()
+                .map(|h| (h.item.id.as_str(), h.score))
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(filtered.results[0].score, full.results[0].score);
+    }
+
+    /// 3,000 short items that all mention "report", plus one long item that mentions every
+    /// query term, placed in the middle.
+    fn common_term_corpus() -> Vec<(MemoryItem, Vec<f32>, Vec<u8>)> {
+        let mut corpus: Vec<_> = (0..3_000)
+            .map(|i| {
+                indexed(mk(
+                    &format!("r-{i}"),
+                    &format!("memo {i}"),
+                    "weekly report",
+                    0.5,
+                    3,
+                ))
+            })
+            .collect();
+        let filler: Vec<String> = (0..60).map(|i| format!("line{i} amount{i}")).collect();
+        corpus.insert(
+            1_717,
+            indexed(mk(
+                "best",
+                "Quarterly revenue report",
+                &filler.join(" "),
+                0.5,
+                300,
+            )),
+        );
+        corpus
+    }
+
+    #[test]
+    fn prefilter_scores_at_most_twice_the_shortlist_when_every_item_mentions_a_query_term() {
+        let corpus = common_term_corpus();
+        let top_k = 5;
+        let shortlist = 20; // max(4 * top_k, 16)
+
+        for query in ["quarterly revenue report", "report"] {
+            let off = search_memories(&corpus, query, top_k, false);
+            assert_eq!(off.candidates_scanned, corpus.len());
+            let on = search_memories(&corpus, query, top_k, true);
+            assert!(
+                on.candidates_scanned <= 2 * shortlist,
+                "query {query:?}: {} of {} items scored with the prefilter on",
+                on.candidates_scanned,
+                corpus.len()
+            );
+            assert!(on.candidates_scanned <= off.candidates_scanned);
+            assert_eq!(on.results.len(), top_k);
+        }
+
+        // The one item that mentions all three query terms is kept and ranked first, exactly
+        // as without the prefilter.
+        let query = "quarterly revenue report";
+        let off = search_memories(&corpus, query, top_k, false);
+        let on = search_memories(&corpus, query, top_k, true);
+        let top = |r: &MemorySearchResponse| -> Vec<(String, f64)> {
+            r.results
+                .iter()
+                .map(|h| (h.item.id.clone(), h.score))
+                .collect()
+        };
+        assert_eq!(off.results[0].item.id, "best", "{:?}", top(&off));
+        assert_eq!(on.results[0].item.id, "best", "{:?}", top(&on));
+        assert_eq!(on.results[0].score, off.results[0].score);
+    }
+
+    fn lookups_during(
+        search: impl FnOnce() -> MemorySearchResponse,
+    ) -> (usize, MemorySearchResponse) {
+        ITEM_TERM_LOOKUPS.with(|n| n.set(0));
+        let res = search();
+        (ITEM_TERM_LOOKUPS.with(|n| n.get()), res)
+    }
+
+    #[test]
+    fn prefilter_work_does_not_grow_with_the_number_of_query_terms() {
+        // 2,000 items of the same size: two terms in the title, two in the content, one tag.
+        let corpus: Vec<_> = (0..2_000)
+            .map(|i| {
+                indexed(mk(
+                    &format!("n-{i}"),
+                    &format!("note {i:04}"),
+                    "plain text",
+                    0.5,
+                    4,
+                ))
+            })
+            .collect();
+        let top_k = 5;
+        let shortlist = 20;
+        let outside_shortlist = corpus.len() - shortlist;
+
+        // 4,000 distinct terms, none of which occurs in any item.
+        let long_query: String = (0..4_000).map(|i| format!("zq{i:05} ")).collect();
+        assert!(long_query.len() >= 32_000);
+        assert_eq!(
+            query_term_bits(&long_query).len(),
+            PREFILTER_MAX_QUERY_TERMS
+        );
+
+        let (long_lookups, long_on) =
+            lookups_during(|| search_memories(&corpus, &long_query, top_k, true));
+        let (short_lookups, short_on) =
+            lookups_during(|| search_memories(&corpus, "zq00000", top_k, true));
+        // One pass over the items outside the shortlist. Each has five terms (two in the title,
+        // two in the content, one tag set by `mk`), and each term is looked up once.
+        assert_eq!(long_lookups, 5 * outside_shortlist);
+        assert_eq!(short_lookups, long_lookups);
+        // Nothing matches, so only the shortlist is scored.
+        assert_eq!(long_on.candidates_scanned, shortlist);
+        assert_eq!(short_on.candidates_scanned, shortlist);
+
+        // Without the prefilter no item is pre-scanned and every item is scored.
+        let (off_lookups, long_off) =
+            lookups_during(|| search_memories(&corpus, &long_query, top_k, false));
+        assert_eq!(off_lookups, 0);
+        assert_eq!(long_off.candidates_scanned, corpus.len());
+        assert!(long_on.candidates_scanned <= long_off.candidates_scanned);
+
+        // A corpus of at most twice the shortlist is scored in full with no pre-scan.
+        let small = &corpus[..2 * shortlist];
+        let (small_lookups, small_on) =
+            lookups_during(|| search_memories(small, &long_query, top_k, true));
+        assert_eq!(small_lookups, 0);
+        assert_eq!(small_on.candidates_scanned, small.len());
+    }
+
+    #[test]
+    fn prefilter_looks_for_the_first_64_distinct_query_terms() {
+        let terms: Vec<String> = (0..70).map(|i| format!("qt{i:02}")).collect();
+        // Repeats do not use up places: the 64th distinct term is still "qt63".
+        let query = format!("qt00 qt00 QT01 {}", terms.join(", "));
+        let bits = query_term_bits(&query);
+        assert_eq!(bits.len(), 64);
+        assert_eq!(bits.get("qt00"), Some(&0));
+        assert_eq!(bits.get("qt01"), Some(&1));
+        assert_eq!(bits.get("qt63"), Some(&63));
+        assert!(!bits.contains_key("qt64"));
+
+        let item = |content: &str| mk("x", "untitled", content, 0.5, 4);
+        assert_eq!(matched_query_terms(&item("has qt63 once"), &bits), 1);
+        assert_eq!(matched_query_terms(&item("qt63 QT63 qt00, qt10"), &bits), 3);
+        assert_eq!(matched_query_terms(&item("only qt64 and qt69"), &bits), 0);
+        // Whole terms only: "qt6" and "xqt63" are different terms.
+        assert_eq!(matched_query_terms(&item("qt6 xqt63 qt630"), &bits), 0);
+        // Titles and tags count too.
+        let mut tagged = mk("y", "qt02 notes", "nothing", 0.5, 4);
+        tagged.tags = vec!["qt03".into(), "other".into()];
+        assert_eq!(matched_query_terms(&tagged, &bits), 2);
+    }
+
+    #[test]
+    fn prefilter_prefers_items_that_contain_more_distinct_query_terms() {
+        // 300 items contain one query term, 30 contain two, 3 contain three. The sign codes
+        // are identical and useless here, so only the term counts decide who is kept.
+        let flat_code = vec![0xffu8; BINARY_CODE_BYTES];
+        let flat_vec = vec![0.0f32; EMBED_DIMS];
+        let mut corpus = Vec::new();
+        for i in 0..333 {
+            let content = match i {
+                i if i % 111 == 7 => "alpha beta gamma",
+                i if i % 11 == 3 => "alpha beta",
+                _ => "alpha",
+            };
+            corpus.push((
+                mk(&format!("d-{i}"), "untitled", content, 0.5, 3),
+                flat_vec.clone(),
+                flat_code.clone(),
+            ));
+        }
+        let scored: Vec<(usize, f64)> = (0..corpus.len()).map(|i| (i, 0.5)).collect();
+        let shortlist = 20;
+        let kept = prefilter_candidates(&corpus, scored.clone(), "alpha beta gamma", shortlist);
+        assert_eq!(kept.len(), 2 * shortlist);
+        // First group: the first 20 by position (all agreements are equal).
+        assert_eq!(
+            kept[..shortlist].iter().map(|c| c.0).collect::<Vec<_>>(),
+            (0..shortlist).collect::<Vec<_>>()
+        );
+        // Second group: all three-term items, then two-term items in position order.
+        let three: Vec<usize> = (shortlist..333).filter(|i| i % 111 == 7).collect();
+        let two: Vec<usize> = (shortlist..333)
+            .filter(|i| i % 111 != 7 && i % 11 == 3)
+            .collect();
+        assert_eq!(three, vec![118, 229]);
+        let expected: Vec<usize> = three
+            .iter()
+            .chain(two.iter())
+            .copied()
+            .take(shortlist)
+            .collect();
+        assert_eq!(
+            kept[shortlist..].iter().map(|c| c.0).collect::<Vec<_>>(),
+            expected
+        );
+        // Same input, same output.
+        assert_eq!(
+            prefilter_candidates(&corpus, scored, "alpha beta gamma", shortlist),
+            kept
+        );
+    }
+
+    #[test]
+    fn hamming_similarity_does_not_reward_documents_for_being_empty() {
+        let query = "byzantine quorum validators";
+        let q_vec = embed_text_local(query);
+        let active = q_vec.iter().filter(|v| **v != 0.0).count();
+        let positive = q_vec.iter().filter(|v| **v > 0.0).count();
+        assert!(active > 0 && active < EMBED_DIMS / 2);
+
+        let corpus = vec![
+            indexed(mk("empty", "", "", 0.0, 1)),
+            indexed(mk("same", "", query, 0.0, 3)),
+        ];
+        let res = search_memories(&corpus, query, 5, true);
+        let sim = |id: &str| {
+            res.results
+                .iter()
+                .find(|h| h.item.id == id)
+                .unwrap()
+                .hamming_similarity
+        };
+        // A document with the same text agrees on every dimension the query uses.
+        assert_eq!(sim("same"), 1.0);
+        // An empty document has an all-ones code. It agrees only where the query happens to be
+        // positive, so its similarity is that fraction and not "nearly identical".
+        let expected = positive as f64 / active as f64;
+        assert!(
+            (sim("empty") - expected).abs() < 1e-4,
+            "empty document similarity {} but {positive} of {active} query dimensions are positive",
+            sim("empty")
+        );
     }
 }

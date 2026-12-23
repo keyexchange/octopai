@@ -55,10 +55,15 @@ pub async fn readyz(State(state): State<SharedState>) -> Response {
         let quarantined = arms.len().saturating_sub(healthy);
         (db_ok, compute_quorum(arms.len(), healthy, quarantined))
     };
-    let ledger_ok = state
-        .fast_ledger_health()
-        .map(|(_, ok, _)| ok)
-        .unwrap_or(false);
+    // A cache miss replays every ledger signature, so keep that off the async workers.
+    let st = state.clone();
+    let ledger_ok = tokio::task::spawn_blocking(move || {
+        st.fast_ledger_health()
+            .map(|(_, ok, _)| ok)
+            .unwrap_or(false)
+    })
+    .await
+    .unwrap_or(false);
     let ready = db_ok && ledger_ok && quorum.can_finalize;
     let code = if ready {
         StatusCode::OK
@@ -151,7 +156,11 @@ pub async fn metrics(State(state): State<SharedState>) -> Response {
 }
 
 pub async fn status(State(state): State<SharedState>) -> ApiResult<Json<Value>> {
-    Ok(Json(state.build_status_json()?))
+    let st = state.clone();
+    let body = tokio::task::spawn_blocking(move || st.build_status_json())
+        .await
+        .map_err(|e| ApiError::internal("status_join", e))??;
+    Ok(Json(body))
 }
 
 pub async fn agent_card(State(state): State<SharedState>) -> Json<Value> {
@@ -440,6 +449,22 @@ pub async fn login(
     issue_session_response(&state, &user, StatusCode::OK)
 }
 
+/// Number of workspaces created through public registration (each has one `workspace` wallet).
+fn registered_workspace_count(conn: &rusqlite::Connection) -> ApiResult<i64> {
+    conn.query_row(
+        "SELECT COUNT(*) FROM accounts WHERE kind = 'workspace'",
+        [],
+        |r| r.get(0),
+    )
+    .map_err(|e| ApiError::internal("reg_ws_count", e))
+}
+
+fn registration_full() -> ApiError {
+    ApiError::forbidden(
+        "This node has reached its limit of self-registered workspaces. Ask the operator for an account.",
+    )
+}
+
 pub async fn register(
     State(state): State<SharedState>,
     headers: HeaderMap,
@@ -460,6 +485,13 @@ pub async fn register(
             return Err(ApiError::forbidden(
                 "Initial admin setup must be completed before registration.",
             ));
+        }
+        // Cheap early check so a full node does not spend an Argon2 hash per refused sign-up.
+        // The same check runs again inside the registration transaction.
+        if registered_workspace_count(&conn)?
+            >= i64::from(state.config.security.max_registered_workspaces)
+        {
+            return Err(registration_full());
         }
     }
     let username = validate_username(&req.username)?;
@@ -512,6 +544,11 @@ pub async fn register(
             .unwrap_or(0);
         if exists > 0 {
             return Err(ApiError::conflict("That username is already taken."));
+        }
+        if registered_workspace_count(&tx)?
+            >= i64::from(state.config.security.max_registered_workspaces)
+        {
+            return Err(registration_full());
         }
         tx.execute(
             "INSERT INTO accounts (id, label, kind, workspace_id, balance_ukex, allow_negative, updated_at)
@@ -637,14 +674,27 @@ pub async fn change_password(
         .map_err(|e| ApiError::internal("pw_hash_join", e))?
         .map_err(|e| ApiError::internal("pw_hash", e))?;
     {
+        // One transaction: the new password, the end of every session, and the end of every API
+        // key take effect together, so a credential issued under the old password cannot outlive it.
         let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
-        conn.execute(
+        let tx = conn
+            .unchecked_transaction()
+            .map_err(|e| ApiError::internal("pw_tx", e))?;
+        tx.execute(
             "UPDATE users SET password_hash = ?1 WHERE id = ?2",
             params![new_hash, user.id],
         )
         .map_err(|e| ApiError::internal("pw_upd", e))?;
-        conn.execute("DELETE FROM sessions WHERE user_id = ?1", params![user.id])
+        tx.execute("DELETE FROM sessions WHERE user_id = ?1", params![user.id])
             .map_err(|e| ApiError::internal("pw_sess", e))?;
+        let keys_revoked = tx
+            .execute(
+                "UPDATE api_keys SET revoked = 1 WHERE user_id = ?1 AND revoked = 0",
+                params![user.id],
+            )
+            .map_err(|e| ApiError::internal("pw_keys", e))?;
+        tx.commit()
+            .map_err(|e| ApiError::internal("pw_commit", e))?;
         db::record_audit(
             &conn,
             &user.username,
@@ -653,7 +703,7 @@ pub async fn change_password(
             "auth.password_change",
             &user.id,
             "ok",
-            "Password rotated",
+            &format!("Password rotated; sessions ended; {keys_revoked} API key(s) revoked"),
         );
     }
     issue_session_response(&state, &user, StatusCode::OK)
@@ -694,12 +744,24 @@ pub async fn list_api_keys(
     Ok(Json(json!({ "keys": keys })))
 }
 
+/// API keys are created and revoked from a signed-in browser session only, so a leaked key
+/// cannot mint replacements for itself or revoke the owner's other keys.
+fn refuse_api_key_auth(user: &AuthUser) -> ApiResult<()> {
+    if user.via_bearer {
+        return Err(ApiError::forbidden(
+            "API keys cannot manage API keys. Sign in to create or revoke keys.",
+        ));
+    }
+    Ok(())
+}
+
 pub async fn create_api_key(
     State(state): State<SharedState>,
     headers: HeaderMap,
     Json(req): Json<CreateApiKeyReq>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
     let user = authenticate(&state, &headers, Role::Viewer, true)?;
+    refuse_api_key_auth(&user)?;
     let label = req.label.trim();
     if label.is_empty() || label.len() > 80 {
         return Err(ApiError::bad_request("Label must be 1 to 80 characters."));
@@ -770,6 +832,7 @@ pub async fn revoke_api_key(
     Path(id): Path<String>,
 ) -> ApiResult<Json<Value>> {
     let user = authenticate(&state, &headers, Role::Viewer, true)?;
+    refuse_api_key_auth(&user)?;
     let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
     let changed = if user.role == Role::Admin {
         conn.execute("UPDATE api_keys SET revoked = 1 WHERE id = ?1", params![id])

@@ -943,12 +943,12 @@ fn ledger_and_block_rows_are_append_only() {
 }
 
 // ---------------------------------------------------------------------------
-// 8. IV&V regression: provider validation, provider deletion unbind, multi-model
-//    reviewer selection, XML fence injection defense, and /status latency hygiene
+// 8. Provider validation, provider deletion unbind, multi-model reviewer selection,
+//    XML fence injection defense, and /status latency hygiene
 // ---------------------------------------------------------------------------
 
 #[tokio::test]
-async fn ivv_provider_validation_deletion_multimodel_review_and_status_hygiene() {
+async fn provider_validation_deletion_unbind_multimodel_review_and_status_latency() {
     let exec_fake = fake_provider(Arc::new(|b: &Value| {
         if is_review(b) {
             (
@@ -1269,4 +1269,100 @@ async fn failure_after_hold_refunds_escrow_mandate_and_closes_calls() {
     assert_eq!(rec["usage"]["cost_status"], "unknown");
     let conn = state.db.lock().unwrap();
     ledger_clean(&conn, &state.identity.ed25519.public_key_hex());
+}
+
+#[tokio::test]
+async fn reviewers_receive_the_reference_material_the_author_used() {
+    let fake = fake_provider(Arc::new(|b: &Value| {
+        if is_review(b) {
+            (
+                200,
+                completion(
+                    r#"{"verdict":"approve","reason":"Matches the reference."}"#,
+                    None,
+                ),
+                0,
+            )
+        } else {
+            (200, completion("The code word is TANGERINE-42.", None), 0)
+        }
+    }))
+    .await;
+    let (app, _state) = app_with(base_cfg());
+    let h = admin(&app).await;
+    let pid = add_provider(&app, &h, &fake.base, "fake-model").await;
+    let (st, v) = req(
+        &app,
+        Method::POST,
+        "/api/v1/memory",
+        &h,
+        Some(json!({"title": "Project Pelican rollout code word",
+                    "content": "The rollout code word for Project Pelican is TANGERINE-42.",
+                    "tier": "semantic"})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED, "{v}");
+    let (st, v) = req(
+        &app,
+        Method::POST,
+        "/api/v1/tasks/route",
+        &h,
+        Some(
+            json!({"prompt": "What is the rollout code word for Project Pelican?",
+                    "preferred_provider_id": pid, "context_json": {"ticket": "OPS-981"},
+                    "review": true, "reviewers": 2}),
+        ),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED, "{v}");
+    assert_eq!(v["task"]["review"]["status"], "approved", "{v}");
+
+    let bodies = fake.bodies();
+    let exec: Vec<&Value> = bodies.iter().filter(|b| !is_review(b)).collect();
+    let reviews: Vec<&Value> = bodies.iter().filter(|b| is_review(b)).collect();
+    assert_eq!(exec.len(), 1);
+    assert_eq!(reviews.len(), 2);
+    let exec_msg = user_of(exec[0]);
+    let exec_reference = octopai_node::pipeline::reference_block(&exec_msg)
+        .expect("the author was given reference material")
+        .to_string();
+    assert!(exec_reference.contains("TANGERINE-42") && exec_reference.contains("OPS-981"));
+    for r in reviews {
+        let msg = user_of(r);
+        assert!(
+            msg.starts_with(&exec_reference),
+            "a reviewer must see exactly the reference block the author saw: {msg}"
+        );
+        assert!(msg.contains("<task>") && msg.contains("<answer author="));
+        assert!(msg.contains("The code word is TANGERINE-42."));
+        assert!(sys_of(r).contains("<reference_material>"));
+    }
+}
+
+#[test]
+fn reviewer_message_notes_when_reference_material_is_withheld() {
+    use octopai_node::pipeline::{build_review_message, reference_block};
+    let with = build_review_message(
+        Some("<reference_material>\nR\n</reference_material>"),
+        false,
+        "q",
+        "Coral",
+        "a",
+        "",
+    );
+    assert!(
+        with.starts_with("<reference_material>\nR\n</reference_material>\n\n<task>\nq\n</task>")
+    );
+    let withheld = build_review_message(None, true, "q", "Coral", "a", "");
+    assert!(withheld
+        .starts_with("Note: the author was given reference material that is not shared with you."));
+    assert!(!withheld.contains("<reference_material>"));
+    let none = build_review_message(None, false, "q", "Coral", "a", "");
+    assert!(none.starts_with("<task>\nq\n</task>"));
+    // Only a message that starts with the fence has a reference block.
+    assert_eq!(reference_block("plain prompt"), None);
+    assert_eq!(
+        reference_block("<reference_material>\nx\n</reference_material>\n\n<task>\nq\n</task>"),
+        Some("<reference_material>\nx\n</reference_material>")
+    );
 }

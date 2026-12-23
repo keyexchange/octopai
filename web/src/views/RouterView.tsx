@@ -1,4 +1,4 @@
-// OctopAI v1.1.0 — Cognitive Task Router Studio View
+// OctopAI v1.1.1 — Cognitive Task Router Studio View
 // Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
@@ -9,6 +9,9 @@ import {
   ErrorBanner,
   JsonBlock,
   StatusPill,
+  TabList,
+  tabPanelProps,
+  type TabDef,
 } from '../components/Primitives';
 import type { NotifyFn } from '../components/ToastHost';
 import { api, errorMessage } from '../lib/api';
@@ -42,6 +45,8 @@ import type {
 
 interface RouterViewProps {
   userRole: UserRole;
+  /** Workspace of the signed-in user; providers are only usable from the default workspace. */
+  workspaceId?: string;
   initialCapability?: string;
   onPulseArm: (armId: string) => void;
   onMoodFlash: (mood: OttiMood) => void;
@@ -65,6 +70,16 @@ const WATERFALL_STAGES = [
   { key: 'bft_ms', label: 'BFT', color: '#6366F1' },
   { key: 'settle_ms', label: 'Settle', color: '#F59E0B' },
 ] as const;
+
+type ResultTab = 'output' | 'toon' | 'provenance';
+
+const RESULT_TABS: ReadonlyArray<TabDef<ResultTab>> = [
+  { id: 'output', label: 'output' },
+  { id: 'toon', label: 'TOON' },
+  { id: 'provenance', label: 'provenance' },
+];
+
+const DEFAULT_WORKSPACE_ID = 'ws_default';
 
 function taskStatusTone(status: string): 'good' | 'info' | 'warn' | 'bad' {
   if (status === 'completed') return 'good';
@@ -94,6 +109,7 @@ function isMandateActive(m: Mandate): boolean {
 
 export function RouterView({
   userRole,
+  workspaceId,
   initialCapability = '',
   onPulseArm,
   onMoodFlash,
@@ -120,7 +136,7 @@ export function RouterView({
 
   const [activeTask, setActiveTask] = useState<TaskRecord | null>(null);
   const [activeSettlement, setActiveSettlement] = useState<LedgerEntry | null>(null);
-  const [resultTab, setResultTab] = useState<'output' | 'toon' | 'provenance'>('output');
+  const [resultTab, setResultTab] = useState<ResultTab>('output');
   const [tasks, setTasks] = useState<TaskRecord[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [dispatching, setDispatching] = useState(false);
@@ -159,6 +175,10 @@ export function RouterView({
   }, [loadData]);
 
   const canRoute = hasRole(userRole, 'agent');
+  // The node only lets the default workspace use providers an admin registered. Tasks from any
+  // other workspace always run on the built-in local kernel, so say that instead of offering
+  // an "arm default" that does not apply.
+  const providersUnavailable = Boolean(workspaceId) && workspaceId !== DEFAULT_WORKSPACE_ID;
 
   const handlePreview = async () => {
     if (!promptText.trim()) {
@@ -222,6 +242,8 @@ export function RouterView({
         context_json: parsedContext,
         ...(reviewAnswer ? { review: true } : {}),
       });
+      // A task opened from history while this one was running must not replace the new result.
+      inspectSeqRef.current += 1;
       setActiveTask(res.task);
       setActiveSettlement(res.settlement);
       setPreviewCandidates(res.candidates ?? []);
@@ -234,7 +256,7 @@ export function RouterView({
         title:
           res.task.status === 'completed'
             ? `Completed on ${res.task.selected_arm_name ?? 'Unknown'}`
-            : `Task ended: ${(res.task.status ?? 'failed').replace('_', ' ')}`,
+            : `Task ended: ${(res.task.status ?? 'failed').replace(/_/g, ' ')}`,
         message: `${formatMs(res.task.latency_ms)} · ${formatKexCompact(res.task.cost_ukex)}`,
         tone: res.task.status === 'completed' ? 'good' : 'bad',
         sticker: res.task.status === 'completed' ? 'routed' : 'slashed',
@@ -280,7 +302,8 @@ export function RouterView({
     ...previewCandidates.map((c) => Math.max(c.total_score, 0.001)),
   );
 
-  const isLocalKernel = activeTask?.execution_engine?.startsWith('local-kernel') ?? false;
+  const engineName = activeTask?.execution_engine ?? null;
+  const isLocalKernel = engineName?.startsWith('local-kernel') ?? false;
   const stageTotal = activeTask
     ? Math.max(
         0.001,
@@ -418,17 +441,28 @@ export function RouterView({
               </label>
               <select
                 id="router-provider"
+                aria-describedby={providersUnavailable ? 'router-provider-note' : undefined}
                 className="octo-select"
                 value={providerId}
                 onChange={(e) => setProviderId(e.target.value)}
               >
-                <option value="">Arm default (or local kernel if unset)</option>
+                <option value="">
+                  {providersUnavailable
+                    ? 'Built-in local kernel'
+                    : 'Arm default (or local kernel if unset)'}
+                </option>
                 {providers.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name} ({p.kind})
                   </option>
                 ))}
               </select>
+              {providersUnavailable ? (
+                <p id="router-provider-note" className="mt-1 text-[11px] text-muted">
+                  Model providers added by the node admin can only be used from the default
+                  workspace. Tasks from your workspace run on the built-in local kernel.
+                </p>
+              ) : null}
             </div>
           </div>
 
@@ -512,7 +546,7 @@ export function RouterView({
               <h2 className="text-base font-bold text-ink">Arm score breakdown</h2>
               <p className="text-xs text-muted">
                 {inferredCap
-                  ? `Scored for capability: ${inferredCap} · strategy: ${(scoredStrategy ?? strategy).replace('_', ' ')}`
+                  ? `Scored for capability: ${inferredCap} · strategy: ${(scoredStrategy ?? strategy).replace(/_/g, ' ')}`
                   : 'Preview a route or dispatch a task to compare all arms.'}
               </p>
             </div>
@@ -599,12 +633,15 @@ export function RouterView({
                     {activeTask.selected_arm_name ?? 'Unknown'}
                   </h2>
                   <StatusPill tone={taskStatusTone(activeTask.status)}>
-                    {(activeTask.status ?? 'unknown').replace('_', ' ')}
+                    {(activeTask.status ?? 'unknown').replace(/_/g, ' ')}
                   </StatusPill>
-                  <StatusPill tone={isLocalKernel ? 'info' : 'coral'}>
-                    {isLocalKernel ? 'Local kernel' : 'External provider'} ·{' '}
-                    {activeTask.execution_engine ?? 'unknown'}
-                  </StatusPill>
+                  {engineName ? (
+                    <StatusPill tone={isLocalKernel ? 'info' : 'coral'}>
+                      {isLocalKernel ? 'Local kernel' : 'External provider'} · {engineName}
+                    </StatusPill>
+                  ) : (
+                    <StatusPill tone="neutral">Engine not recorded</StatusPill>
+                  )}
                   {activeTask.bft_height != null ? (
                     <StatusPill tone="indigo">
                       <ShieldCheck className="h-3 w-3" />
@@ -623,7 +660,7 @@ export function RouterView({
                               : 'neutral'
                       }
                     >
-                      Review: {activeTask.review.status.replace('_', ' ')}
+                      Review: {activeTask.review.status.replace(/_/g, ' ')}
                     </StatusPill>
                   ) : null}
                   {activeTask.usage && activeTask.usage.cost_status !== 'no_external_calls' ? (
@@ -643,20 +680,14 @@ export function RouterView({
               </div>
             </div>
 
-            <div className="octo-tabs" role="tablist">
-              {(['output', 'toon', 'provenance'] as const).map((tab) => (
-                <button
-                  key={tab}
-                  type="button"
-                  role="tab"
-                  aria-selected={resultTab === tab}
-                  className="octo-tab capitalize"
-                  onClick={() => setResultTab(tab)}
-                >
-                  {tab === 'toon' ? 'TOON' : tab}
-                </button>
-              ))}
-            </div>
+            <TabList
+              idBase="router-result"
+              label="Task result"
+              tabs={RESULT_TABS}
+              active={resultTab}
+              onChange={setResultTab}
+              tabClassName="octo-tab capitalize"
+            />
           </div>
 
           {/* 5-stage waterfall bar */}
@@ -693,7 +724,7 @@ export function RouterView({
           </div>
 
           {resultTab === 'output' ? (
-            <div className="space-y-2">
+            <div className="space-y-2" {...tabPanelProps('router-result', 'output')}>
               {activeTask.error ? (
                 <ErrorBanner title="Task error" message={activeTask.error} />
               ) : null}
@@ -705,12 +736,12 @@ export function RouterView({
               {activeTask.review && activeTask.review.status !== 'not_requested' ? (
                 <div className="octo-inset p-3 space-y-1.5 text-xs">
                   <div className="font-semibold text-secondary">
-                    Review: {activeTask.review.status.replace('_', ' ')}
+                    Review: {activeTask.review.status.replace(/_/g, ' ')}
                   </div>
                   {activeTask.review.reason ? <p className="text-muted">{activeTask.review.reason}</p> : null}
                   {(activeTask.review.reviews ?? []).map((r) => (
                     <p key={r.id} className="text-secondary">
-                      <span className="font-semibold">{r.reviewer_arm_name}</span> ({r.job.replace('_', ' ')}):{' '}
+                      <span className="font-semibold">{r.reviewer_arm_name}</span> ({r.job.replace(/_/g, ' ')}):{' '}
                       <span className={r.verdict === 'reject' ? 'text-[var(--coral)]' : ''}>{r.verdict}</span> —{' '}
                       {r.reason}
                     </p>
@@ -720,14 +751,17 @@ export function RouterView({
               ) : null}
             </div>
           ) : resultTab === 'toon' ? (
-            <div className="space-y-2">
+            <div className="space-y-2" {...tabPanelProps('router-result', 'toon')}>
               <div className="flex justify-end">
                 <CopyButton text={activeTask.output_toon} label="Copy TOON" />
               </div>
               <JsonBlock data={activeTask.output_toon || 'No TOON payload produced.'} />
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-2 text-xs">
+            <div
+              className="grid grid-cols-1 gap-3 md:grid-cols-2 text-xs"
+              {...tabPanelProps('router-result', 'provenance')}
+            >
               <div className="octo-inset p-3 space-y-1">
                 <div className="text-muted">Provenance hash (BLAKE3)</div>
                 <div className="font-mono text-ink break-all">{activeTask.provenance_hash}</div>
@@ -865,7 +899,7 @@ export function RouterView({
                     </td>
                     <td>
                       <StatusPill tone={taskStatusTone(t.status)}>
-                        {(t.status ?? 'unknown').replace('_', ' ')}
+                        {(t.status ?? 'unknown').replace(/_/g, ' ')}
                       </StatusPill>
                     </td>
                     <td className="font-mono tabular whitespace-nowrap">{formatMs(t.latency_ms)}</td>

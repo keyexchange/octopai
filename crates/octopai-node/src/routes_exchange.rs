@@ -3,7 +3,7 @@
 use crate::db;
 use crate::error::{ApiError, ApiResult};
 use crate::state::{authenticate, AuthUser, Role, SharedState};
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
@@ -41,43 +41,42 @@ pub async fn ledger_overview(
     headers: HeaderMap,
 ) -> ApiResult<Json<Value>> {
     let user = authenticate(&state, &headers, Role::Viewer, false)?;
-    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
-    let all_accounts = db::list_accounts(&conn).map_err(|e| ApiError::internal("ldg_a", e))?;
-    let all_entries =
-        db::list_ledger_entries(&conn, None).map_err(|e| ApiError::internal("ldg_e", e))?;
-    let invariant = verify_ledger(
-        &all_accounts,
-        &all_entries,
-        &state.identity.ed25519.public_key_hex(),
-    );
+    let (mandates, escrows) = {
+        let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+        let mandates = db::list_mandates(&conn, &user.workspace_id)
+            .map_err(|e| ApiError::internal("ldg_m", e))?;
+        let escrows = if user.workspace_id == db::DEFAULT_WORKSPACE {
+            db::list_escrows(&conn, 50).map_err(|e| ApiError::internal("ldg_esc", e))?
+        } else {
+            db::list_escrows_for_workspace(&conn, &user.workspace_id, 50)
+                .map_err(|e| ApiError::internal("ldg_esc", e))?
+        };
+        (mandates, escrows)
+    };
 
-    // Scope accounts/entries for isolated tenant workspaces while keeping global invariant exact.
-    let visible_accounts: Vec<_> = if user.workspace_id == db::DEFAULT_WORKSPACE {
-        all_accounts
-    } else {
-        all_accounts
-            .into_iter()
-            .filter(|a| a.workspace_id == user.workspace_id || a.kind == "arm")
-            .collect()
-    };
-    let recent_entries: Vec<_> = all_entries
-        .into_iter()
-        .rev()
-        .filter(|e| {
-            user.workspace_id == db::DEFAULT_WORKSPACE
-                || e.debit_account == user.wallet_id
-                || e.credit_account == user.wallet_id
+    // The global invariant is verified over the whole journal, off the async workers and without
+    // holding the database lock; accounts and entries are then scoped to the caller's workspace.
+    let ws = user.workspace_id.clone();
+    let wallet = user.wallet_id.clone();
+    let (visible_accounts, recent_entries, invariant) = state
+        .with_ledger_snapshot(move |st, accounts, entries| {
+            let invariant = verify_ledger(accounts, entries, &st.identity.ed25519.public_key_hex());
+            let is_default = ws == db::DEFAULT_WORKSPACE;
+            let visible: Vec<_> = accounts
+                .iter()
+                .filter(|a| is_default || a.workspace_id == ws || a.kind == "arm")
+                .cloned()
+                .collect();
+            let recent: Vec<_> = entries
+                .iter()
+                .rev()
+                .filter(|e| is_default || e.debit_account == wallet || e.credit_account == wallet)
+                .take(100)
+                .cloned()
+                .collect();
+            (visible, recent, invariant)
         })
-        .take(100)
-        .collect();
-    let mandates =
-        db::list_mandates(&conn, &user.workspace_id).map_err(|e| ApiError::internal("ldg_m", e))?;
-    let escrows = if user.workspace_id == db::DEFAULT_WORKSPACE {
-        db::list_escrows(&conn, 50).map_err(|e| ApiError::internal("ldg_esc", e))?
-    } else {
-        db::list_escrows_for_workspace(&conn, &user.workspace_id, 50)
-            .map_err(|e| ApiError::internal("ldg_esc", e))?
-    };
+        .await?;
 
     Ok(Json(json!({
         "accounts": visible_accounts,
@@ -208,17 +207,7 @@ pub async fn ledger_verify(
     headers: HeaderMap,
 ) -> ApiResult<Json<Value>> {
     let _user = authenticate(&state, &headers, Role::Viewer, false)?;
-    let (accounts, entries) = {
-        let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
-        let accounts = db::list_accounts(&conn).map_err(|e| ApiError::internal("lv_a", e))?;
-        let entries =
-            db::list_ledger_entries(&conn, None).map_err(|e| ApiError::internal("lv_e", e))?;
-        (accounts, entries)
-    };
-    let pub_hex = state.identity.ed25519.public_key_hex();
-    let inv = tokio::task::spawn_blocking(move || verify_ledger(&accounts, &entries, &pub_hex))
-        .await
-        .map_err(|e| ApiError::internal("lv_join", e))?;
+    let inv = state.verify_ledger_offloaded().await?;
     Ok(Json(serde_json::to_value(inv).unwrap_or(Value::Null)))
 }
 
@@ -227,23 +216,20 @@ pub async fn ledger_anchor(
     headers: HeaderMap,
 ) -> ApiResult<Json<Value>> {
     let _user = authenticate(&state, &headers, Role::Viewer, false)?;
-    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
-    let accounts = db::list_accounts(&conn).map_err(|e| ApiError::internal("la_a", e))?;
-    let entries =
-        db::list_ledger_entries(&conn, None).map_err(|e| ApiError::internal("la_e", e))?;
-    let inv = verify_ledger(
-        &accounts,
-        &entries,
-        &state.identity.ed25519.public_key_hex(),
-    );
-    let anchor = build_anchor(
-        &state.config.node.id,
-        &state.config.node.fabric_name,
-        &entries,
-        inv.balanced && inv.chain_valid,
-        &state.identity,
-    )
-    .map_err(|e| ApiError::internal("la_build", e))?;
+    let anchor = state
+        .with_ledger_snapshot(|st, accounts, entries| {
+            let inv = verify_ledger(accounts, entries, &st.identity.ed25519.public_key_hex());
+            build_anchor(
+                &st.config.node.id,
+                &st.config.node.fabric_name,
+                entries,
+                inv.balanced && inv.chain_valid,
+                &st.identity,
+            )
+            .map_err(|e| e.to_string())
+        })
+        .await?
+        .map_err(|e| ApiError::internal("la_build", e))?;
     Ok(Json(serde_json::to_value(anchor).unwrap_or(Value::Null)))
 }
 
@@ -294,6 +280,11 @@ pub async fn create_mandate(
             "allowed_categories cannot be empty; pass [\"*\"] for all categories.",
         ));
     }
+    if cats.len() > MAX_MANDATE_CATEGORIES || cats.iter().any(|c| c.chars().count() > 40) {
+        return Err(ApiError::bad_request(
+            "allowed_categories may hold at most 16 entries of at most 40 characters each.",
+        ));
+    }
     let id = format!("mnd_{}", Uuid::new_v4().simple());
     let now = Utc::now();
     let expires_at = (now + Duration::seconds(ttl)).to_rfc3339();
@@ -308,6 +299,18 @@ pub async fn create_mandate(
         &expires_at,
     ));
     let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+    let active: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM mandates WHERE workspace_id = ?1 AND status = 'active'",
+            params![user.workspace_id],
+            |r| r.get(0),
+        )
+        .map_err(|e| ApiError::internal("mnd_cnt", e))?;
+    if active >= db::MAX_ACTIVE_MANDATES_PER_WORKSPACE {
+        return Err(ApiError::bad_request(
+            "This workspace already has 100 active spending mandates. Revoke one first.",
+        ));
+    }
     conn.execute(
         "INSERT INTO mandates (id, workspace_id, label, account_id, max_total_ukex, max_per_tx_ukex, spent_ukex,
                                allowed_categories_json, status, expires_at, signature_hex, created_at)
@@ -382,11 +385,25 @@ fn row_to_product(r: &rusqlite::Row<'_>, owned: bool) -> rusqlite::Result<Value>
     }))
 }
 
+#[derive(Deserialize)]
+pub struct ProductListQuery {
+    /// Number of products to return, newest first (default 100, at most 200).
+    pub limit: Option<usize>,
+}
+
+/// Most products one call to the product list returns.
+pub const MAX_PRODUCT_LIST: usize = 200;
+const MAX_PRODUCT_SUMMARY_CHARS: usize = 500;
+const MAX_CATEGORY_CHARS: usize = 40;
+const MAX_MANDATE_CATEGORIES: usize = 16;
+
 pub async fn list_products(
     State(state): State<SharedState>,
     headers: HeaderMap,
+    Query(q): Query<ProductListQuery>,
 ) -> ApiResult<Json<Value>> {
     let user = authenticate(&state, &headers, Role::Viewer, false)?;
+    let limit = q.limit.unwrap_or(100).clamp(1, MAX_PRODUCT_LIST) as i64;
     let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
     let mut pstmt = conn
         .prepare("SELECT DISTINCT product_id FROM purchases WHERE workspace_id = ?1")
@@ -401,11 +418,11 @@ pub async fn list_products(
             "SELECT id, title, summary, category, producer_arm_id, producer_account_id, content_hash,
                     base_price_ukex, compute_tokens, sales_count, parent_ids_json, ed25519_sig,
                     pq_sig_fingerprint, created_at
-             FROM products ORDER BY created_at DESC",
+             FROM products ORDER BY created_at DESC, rowid DESC LIMIT ?1",
         )
         .map_err(|e| ApiError::internal("prod_q", e))?;
     let products: Vec<Value> = stmt
-        .query_map([], |r| {
+        .query_map(params![limit], |r| {
             let pid: String = r.get(0)?;
             row_to_product(r, owned.contains(&pid))
         })
@@ -445,7 +462,35 @@ pub async fn create_product(
             "base_price_ukex must be at least 100.",
         ));
     }
+    let summary = req.summary.trim();
+    if summary.chars().count() > MAX_PRODUCT_SUMMARY_CHARS {
+        return Err(ApiError::bad_request(
+            "Summary must be at most 500 characters.",
+        ));
+    }
+    let category = req.category.trim().to_lowercase();
+    if category.chars().count() > MAX_CATEGORY_CHARS
+        || !category
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '_' | '-'))
+    {
+        return Err(ApiError::bad_request(
+            "Category must be at most 40 characters: letters, digits, '_' or '-'.",
+        ));
+    }
     let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+    let published: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM products WHERE workspace_id = ?1",
+            params![user.workspace_id],
+            |r| r.get(0),
+        )
+        .map_err(|e| ApiError::internal("prod_cnt", e))?;
+    if published >= db::MAX_PRODUCTS_PER_WORKSPACE {
+        return Err(ApiError::bad_request(
+            "This workspace has reached its limit of 200 published products.",
+        ));
+    }
     let producer_wallet: String = conn
         .query_row(
             "SELECT wallet_id FROM arms WHERE id = ?1",
@@ -492,7 +537,6 @@ pub async fn create_product(
         .map_err(|e| ApiError::internal("prod_sign", e))?;
     let tokens = req.compute_tokens.unwrap_or(0).clamp(0, 10_000_000);
     let now = Utc::now().to_rfc3339();
-    let category = req.category.trim().to_lowercase();
     conn.execute(
         "INSERT INTO products (id, workspace_id, title, summary, category, producer_arm_id, producer_account_id,
                                content, content_hash, base_price_ukex, compute_tokens, sales_count,
@@ -502,7 +546,7 @@ pub async fn create_product(
             id,
             user.workspace_id,
             title,
-            req.summary.trim(),
+            summary,
             if category.is_empty() { "synthesis" } else { &category },
             req.producer_arm_id,
             producer_wallet,

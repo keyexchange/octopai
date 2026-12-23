@@ -1,7 +1,7 @@
-// OctopAI v1.1.0 — KeyExchange Ledger, AP2 Mandates, x402 & Marketplace View
+// OctopAI v1.1.1 — KeyExchange Ledger, AP2 Mandates, x402 & Marketplace View
 // Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
 
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   ArrowRightLeft,
   Download,
@@ -18,6 +18,9 @@ import {
   JsonBlock,
   LoadingBlock,
   StatusPill,
+  TabList,
+  tabPanelProps,
+  type TabDef,
 } from '../components/Primitives';
 import type { NotifyFn } from '../components/ToastHost';
 import { api, errorMessage } from '../lib/api';
@@ -52,6 +55,13 @@ interface ExchangeViewProps {
 }
 
 type SubTab = 'market' | 'wallets' | 'mandates' | 'journal';
+
+const EXCHANGE_TABS: ReadonlyArray<TabDef<SubTab>> = [
+  { id: 'market', label: 'Marketplace' },
+  { id: 'wallets', label: 'Wallets & Transfers' },
+  { id: 'mandates', label: 'AP2 Mandates' },
+  { id: 'journal', label: 'Journal & Proof' },
+];
 
 function isMandateExpired(m: Mandate): boolean {
   if (m.status === 'expired') return true;
@@ -147,6 +157,22 @@ export function ExchangeView({ user, arms, onRefreshStatus, notify }: ExchangeVi
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Keep every account picker on an account that is really in the list. A select whose value
+  // is not among its options shows the first option while the form would submit the hidden
+  // value, so a transfer could go to an account the user never saw selected.
+  const accountIds = useMemo(() => (ledger?.accounts ?? []).map((a) => a.id), [ledger]);
+  useEffect(() => {
+    if (accountIds.length === 0) return;
+    const keepOrFirst = (current: string) =>
+      accountIds.includes(current) ? current : accountIds[0];
+    setBuyerAccount(keepOrFirst);
+    setTxFrom(keepOrFirst);
+    setTxTo(keepOrFirst);
+    setMAccount(keepOrFirst);
+  }, [accountIds]);
+  const transferReady =
+    accountIds.includes(txFrom) && accountIds.includes(txTo) && txFrom !== txTo;
 
   const activeMandates = (ledger?.mandates ?? []).filter(
     (m) => !m.revoked && (!m.status || m.status === 'active') && !isMandateExpired(m),
@@ -246,6 +272,10 @@ export function ExchangeView({ user, arms, onRefreshStatus, notify }: ExchangeVi
     const amt = parseKexToUkex(txAmount);
     if (amt === null || amt <= 0) {
       setErrMsg('Enter a valid positive KEX transfer amount.');
+      return;
+    }
+    if (!transferReady) {
+      setErrMsg('Choose two different accounts from the list before posting a transfer.');
       return;
     }
     setErrMsg(null);
@@ -371,27 +401,13 @@ export function ExchangeView({ user, arms, onRefreshStatus, notify }: ExchangeVi
   return (
     <div className="space-y-5 octo-view-enter">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="octo-tabs" role="tablist">
-          {(
-            [
-              ['market', 'Marketplace'],
-              ['wallets', 'Wallets & Transfers'],
-              ['mandates', 'AP2 Mandates'],
-              ['journal', 'Journal & Proof'],
-            ] as const
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              aria-selected={tab === id}
-              className="octo-tab"
-              onClick={() => setTab(id)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        <TabList
+          idBase="exchange"
+          label="Exchange sections"
+          tabs={EXCHANGE_TABS}
+          active={tab}
+          onChange={setTab}
+        />
         {inv ? (
           <StatusPill tone={inv.balanced && inv.chain_valid ? 'good' : 'bad'}>
             {inv.balanced && inv.chain_valid ? 'Balanced & chain valid' : 'Invariant alert'} ·{' '}
@@ -404,7 +420,8 @@ export function ExchangeView({ user, arms, onRefreshStatus, notify }: ExchangeVi
 
       {/* Marketplace */}
       {tab === 'market' ? (
-        <div className="space-y-4">
+        <div className="space-y-4" {...tabPanelProps('exchange', 'market')}>
+          <h2 className="sr-only">Marketplace products</h2>
           <div className="octo-card p-4 flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-3 text-xs">
               <label className="flex items-center gap-1.5">
@@ -549,7 +566,7 @@ export function ExchangeView({ user, arms, onRefreshStatus, notify }: ExchangeVi
 
       {/* Wallets & Transfers */}
       {tab === 'wallets' ? (
-        <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+        <div className="grid grid-cols-1 gap-5 xl:grid-cols-12" {...tabPanelProps('exchange', 'wallets')}>
           <section className="octo-card p-5 xl:col-span-7 space-y-4">
             <h2 className="text-base font-bold text-ink">Accounts</h2>
             <div className="octo-table-wrap">
@@ -668,7 +685,7 @@ export function ExchangeView({ user, arms, onRefreshStatus, notify }: ExchangeVi
 
       {/* AP2 Mandates */}
       {tab === 'mandates' ? (
-        <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+        <div className="grid grid-cols-1 gap-5 xl:grid-cols-12" {...tabPanelProps('exchange', 'mandates')}>
           <form onSubmit={handleCreateMandate} className="octo-card p-5 xl:col-span-5 space-y-3 h-fit">
             <h2 className="text-base font-bold text-ink">Create AP2 intent mandate</h2>
             <div>
@@ -752,7 +769,7 @@ export function ExchangeView({ user, arms, onRefreshStatus, notify }: ExchangeVi
 
       {/* Journal & Proof */}
       {tab === 'journal' ? (
-        <div className="space-y-4">
+        <div className="space-y-4" {...tabPanelProps('exchange', 'journal')}>
           <div className="octo-card p-4 flex flex-wrap items-center justify-between gap-3">
             <div className="text-xs font-mono text-muted space-y-0.5">
               <div>
@@ -892,6 +909,7 @@ export function ExchangeView({ user, arms, onRefreshStatus, notify }: ExchangeVi
                     <button
                       key={p.id}
                       type="button"
+                      aria-pressed={checked}
                       onClick={() =>
                         setPParents((prev) =>
                           checked ? prev.filter((x) => x !== p.id) : [...prev, p.id],

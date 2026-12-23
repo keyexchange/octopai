@@ -1,4 +1,4 @@
-/* OctopAI v1.1.0 — Interactive Documentation SPA Stylesheet
+/* OctopAI v1.1.1 — Interactive Documentation SPA Stylesheet
  * Themes: Pelagic Twilight (dark) & Alabaster Reef (light)
  * Author: Prof Ash (ash@keyexchange.org) | License: Apache-2.0
  * Zero external requests; strict CSP compatible (no inline styles required).
@@ -729,6 +729,13 @@ a:hover {
   margin-bottom: 0.65rem;
 }
 
+.tab-list {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
 .seg-btn {
   appearance: none;
   border: 1px solid var(--line);
@@ -1183,6 +1190,7 @@ td code,
   padding: 0.85rem 0.95rem;
 }
 
+.mini-card h3,
 .mini-card h4 {
   margin: 0 0 0.25rem;
   font-size: 0.92rem;

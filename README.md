@@ -14,7 +14,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-0EA5E9?style=flat-square" alt="Apache-2.0 License"></a>
-  <a href="VERSION"><img src="https://img.shields.io/badge/Version-v1.1.0-F06449?style=flat-square" alt="Version 1.1.0"></a>
+  <a href="VERSION"><img src="https://img.shields.io/badge/Version-v1.1.1-F06449?style=flat-square" alt="Version 1.1.1"></a>
   <a href="docs/DEVELOPER_GUIDE.md"><img src="https://img.shields.io/badge/Rust-forbid(unsafe__code)-D97706?style=flat-square" alt="Rust forbid unsafe code"></a>
   <a href="docs/PROTOCOLS.md#1-mcp-2026-07-28"><img src="https://img.shields.io/badge/MCP-2026--07--28-10B981?style=flat-square" alt="MCP 2026-07-28"></a>
   <a href="docs/PROTOCOLS.md#2-a2a-10"><img src="https://img.shields.io/badge/A2A-1.0-06B6D4?style=flat-square" alt="A2A 1.0"></a>
@@ -39,7 +39,7 @@
 An octopus keeps most of its neurons in its eight arms so each arm can sense, decide, and act locally while staying coordinated with the whole body. **OctopAI** applies that design to multi-agent software. Written in safe Rust with a single-binary server (`octopai-node`), a CLI (`octopai-cli`), and a React 19 Studio UI, it routes tasks across eight specialized arm actors (all running inside one `octopai-node` process) and optional remote peers, protects the integrity of each task record with signed Byzantine Fault Tolerant (BFT) consensus, optionally has other arms review answers for quality, shrinks payloads with TOON and Graphlink v2, pages memory across three tiers, runs untrusted compute in a fuel-metered WebAssembly sandbox, and settles every transaction on an exact integer double-entry ledger.
 
 > **TL;DR**
-> - **What it is:** A standalone, self-hosted Rust runtime and web Studio for routing, verifying, and settling multi-agent AI work (`v1.1.0`, Apache-2.0).
+> - **What it is:** A standalone, self-hosted Rust runtime and web Studio for routing, verifying, and settling multi-agent AI work (`v1.1.1`, Apache-2.0).
 > - **Runs on its own:** Zero required external brokers, blockchains, or cloud API keys. Boot one binary with SQLite WAL, connect optional local or cloud LLMs, probe peer nodes, or register Qdrant/Zenoh REST endpoints (live sync and forwarding planned).
 > - **Local-first execution:** Without an external LLM configured, tasks run on deterministic local arm kernels tagged `local-kernel:<arm>`. OctopAI never fabricates model responses, ships LLM weights, or invents idle metrics.
 > - **Trust and settlement:** Hybrid Ed25519 + FIPS 204 ML-DSA-65 signatures, BFT consensus (`n = 8, f = 2, quorum = 6`) with equivocation slashing, AP2 spending mandates, and HTTP `402` (`x402`) settlement in micro-KEX.
@@ -116,7 +116,7 @@ The conversational voice loop follows the Blueprint's **300 ms design budget**: 
 
 ### Option A: Build and Run with Cargo
 
-Requires [Git](https://git-scm.com/downloads) (or [Jujutsu (`jj`)](https://jj-vcs.github.io/jj/latest/install-and-setup/)), a [Rust](https://rustup.rs/) `1.82+` toolchain, and [Node.js](https://nodejs.org/en/download) `20.19+` or `22.12+` with [npm](https://docs.npmjs.com/downloading-and-installing-node-js-and-npm) (to build the Studio UI bundle):
+Requires [Git](https://git-scm.com/downloads) (or [Jujutsu (`jj`)](https://jj-vcs.github.io/jj/latest/install-and-setup/)), a [Rust](https://rustup.rs/) `1.89+` toolchain, and [Node.js](https://nodejs.org/en/download) `20.19+` or `22.12+` with [npm](https://docs.npmjs.com/downloading-and-installing-node-js-and-npm) (to build the Studio UI bundle):
 
 ```bash
 git clone https://github.com/keyexchange/octopai.git
@@ -137,11 +137,11 @@ Open `http://127.0.0.1:8080` to complete first-run admin setup, and `http://127.
 
 ### Option B: Container or Multi-Node Compose (Podman Primary, Docker Backup)
 
-Uses [Podman](https://podman.io/docs/installation) and [Podman Compose](https://github.com/containers/podman-compose) as the primary container runtime (with [Docker](https://docs.docker.com/get-started/get-docker/) and [Docker Compose](https://docs.docker.com/compose/install/) as a documented backup):
+Uses [Podman](https://podman.io/docs/installation) and [Podman Compose](https://github.com/containers/podman-compose#installation) as the primary container runtime (with [Docker](https://docs.docker.com/get-started/get-docker/) and [Docker Compose](https://docs.docker.com/compose/install/) as a documented backup):
 
 ```bash
 # Single-node image build (--format docker keeps HEALTHCHECK metadata in Podman)
-podman build --format docker -f Containerfile -t octopai:1.1.0 .
+podman build --format docker -f Containerfile -t octopai:1.1.1 .
 
 # Local HTTP quickstart on loopback (Containerfile defaults to OCTOPAI_ENV=production,
 # which enforces Secure cookies; set development + public URL for plain local HTTP)
@@ -149,13 +149,13 @@ podman run --rm -p 127.0.0.1:8080:8080 \
   -e OCTOPAI_ENV=development \
   -e OCTOPAI_PUBLIC_URL=http://127.0.0.1:8080 \
   -v octopai-data:/var/lib/octopai \
-  octopai:1.1.0
+  octopai:1.1.1
 
-# Or bring up the multi-node mesh with Podman Compose
+# Or start two independent local nodes (alpha on 8080, beta on 8081) with Podman Compose
 podman compose -f compose.yaml up -d
 ```
 
-*(Backup / fallback: with Docker, run `docker build -f Containerfile -t octopai:1.1.0 .`, `docker run ...`, and `docker compose -f compose.yaml up -d`. For production container runs with TLS 1.3 / 1.2 and `OCTOPAI_MASTER_KEY`, see the [Installation Guide](docs/INSTALLATION.md).)*
+*(Backup / fallback: with Docker, run `docker build -f Containerfile -t octopai:1.1.1 .`, `docker run ...`, and `docker compose -f compose.yaml up -d`. For production container runs with TLS 1.3 / 1.2 and `OCTOPAI_MASTER_KEY`, see the [Installation Guide](docs/INSTALLATION.md).)*
 
 ### Option C: Inspect with `octopai-cli` and `curl`
 
@@ -180,7 +180,7 @@ For TLS 1.3 / 1.2 (`OCTOPAI_TLS_CERT` / `OCTOPAI_TLS_KEY`), [systemd](https://sy
 
 ## Built-In vs. Optional Adapters
 
-OctopAI separates what ships inside `octopai-node` `v1.1.0` from what runs as an external service or planned roadmap item. It does **not** embed a [Firecracker](https://firecracker-microvm.github.io/) hypervisor, a full [Substrate](https://docs.polkadot.com/develop/parachains/install-polkadot-sdk/) blockchain node, a [Zenoh](https://zenoh.io/docs/getting-started/installation/)/Kafka broker daemon, or LLM weights.
+OctopAI separates what ships inside `octopai-node` `v1.1.1` from what runs as an external service or planned roadmap item. It does **not** embed a [Firecracker](https://firecracker-microvm.github.io/) hypervisor, a full [Substrate](https://docs.polkadot.com/develop/parachains/install-polkadot-sdk/) blockchain node, a [Zenoh](https://zenoh.io/docs/getting-started/installation/)/Kafka broker daemon, or LLM weights.
 
 | Capability | Category | Status | Notes |
 |---|---|---|---|
@@ -198,7 +198,7 @@ OctopAI separates what ships inside `octopai-node` `v1.1.0` from what runs as an
 | Native Firecracker microVM host & WASI 0.3 runner | External runtime / roadmap | `PLANNED` | Run `octopai-node` inside Firecracker on Linux hosts today; direct hypervisor orchestration is planned |
 | External Zenoh/[NATS](https://docs.nats.io/running-a-nats-service/introduction/installation)/[Apache Iggy](https://iggy.rs/) native broker transport | External broker / roadmap | `PLANNED` | Built-in mesh uses WAL-backed key expressions plus HTTPS peer registry and `/api/v1/status` probing (no task/event forwarding yet) |
 | External STT/TTS engines (Kyutai, Pulse, Lightning, Kokoro) | Optional external service | `PLANNED` | Voice WebSocket measures PCM audio and accepts transcripts; plug in external STT/TTS servers |
-| OAuth2/OIDC SSO, WebAuthn MFA, live HIBP check | Identity roadmap | `PLANNED` | `v1.1.0` uses Argon2id passwords, server-side sessions, and scoped Bearer API keys |
+| OAuth2/OIDC SSO, WebAuthn MFA, live HIBP check | Identity roadmap | `PLANNED` | `v1.1.1` uses Argon2id passwords, server-side sessions, and scoped Bearer API keys |
 
 ---
 
@@ -223,7 +223,7 @@ Read the full model in [docs/ECONOMICS.md](docs/ECONOMICS.md).
 
 - **Memory safety:** Every workspace crate sets `#![forbid(unsafe_code)]` with zero `build.rs` scripts.
 - **Cryptography:** Ed25519 + FIPS 204 ML-DSA-65 hybrid signatures, BLAKE3 hash chains and Merkle trees, Argon2id password hashing (unique 16-byte CSPRNG salt), AES-256-GCM encryption at rest for external provider keys, and `rustls` TLS 1.3 / 1.2.
-- **Web hardening:** Server-side opaque sessions (`HttpOnly`, `SameSite=Lax`, `__Host-` + `Secure` over HTTPS), CSRF tokens on every cookie-authenticated write, strict method allow-list (`GET`, `HEAD`, `POST`, `OPTIONS`), strict CSP (`default-src 'self'; script-src 'self'`), parameterized SQL, and zero `innerHTML` in the UI or Docs SPA.
+- **Web hardening:** Server-side opaque sessions (`HttpOnly`, `SameSite=Lax`, `__Host-` + `Secure` over HTTPS), CSRF tokens on every cookie-authenticated write, strict method allow-list (`GET`, `HEAD`, `POST`, `OPTIONS`), a Content Security Policy that only runs same-origin scripts (`default-src 'self'; script-src 'self'`; inline styles are still allowed), parameterized SQL, and zero `innerHTML` in the UI or Docs SPA.
 - **Isolation & SSRF defense:** `wasmi` rejects any uploaded `.wasm` requesting host imports and enforces deterministic fuel and memory-page limits. Outbound URLs block link-local/metadata addresses and private ranges unless `OCTOPAI_ALLOW_PRIVATE_UPSTREAMS=true` is explicitly set.
 
 See [SECURITY.md](SECURITY.md) for the threat model, reporting policy, and production checklist.
@@ -257,19 +257,20 @@ Open the **standalone interactive HTML SPA** at `/docs/` on a running node (for 
 |---|---|---|
 | `v1.0.0` | Single-binary 8-arm fabric, BFT + slashing, TOON + Graphlink v2, 3-tier memory, `wasmi` sandbox, KeyExchange ledger (`x402` + AP2), MCP/A2A, Studio UI, Docs SPA | `IMPLEMENTED` |
 | `v1.1.0` | Hardened detached task pipeline, atomic mandate reservation & escrow recovery, fenced reference grounding, real USD cost tracking, append-only arm briefs, optional parallel multi-arm review, security & IV&V hardening, Podman-first docs | `IMPLEMENTED` |
-| `v1.1.x` | Native streaming STT/TTS adapters (Kyutai, Kokoro, Pulse, Lightning), WebRTC audio transport, OAuth2/OIDC SSO and WebAuthn MFA | `PLANNED` |
-| `v1.2.x` | Native Zenoh / NATS / Apache Iggy / Iroh transport plugins, cross-node distributed BFT validator sets over mTLS | `PLANNED` |
-| `v1.3.x` | WASI 0.3 component-model actors, optional Firecracker microVM runner on Linux KVM, live Substrate/Polkadot-SDK parachain anchor relayer | `PLANNED` |
+| `v1.1.1` | Security and bug-fix release: registration off by default, capability and per-workspace limits, API keys revoked on password change, chain verification that stays valid when validators are added, stricter review verdict parsing, container build fixes (current base images pinned by digest, corrected minimum Rust version), Studio UI fixes, docs site calculator fixes, and documentation corrections; see the [changelog](CHANGELOG.md) | `IMPLEMENTED` |
+| `v1.2.x` | Native streaming STT/TTS adapters (Kyutai, Kokoro, Pulse, Lightning), WebRTC audio transport, OAuth2/OIDC SSO and WebAuthn MFA | `PLANNED` |
+| `v1.3.x` | Native Zenoh / NATS / Apache Iggy / Iroh transport plugins, cross-node distributed BFT validator sets over mTLS | `PLANNED` |
+| `v1.4.x` | WASI 0.3 component-model actors, optional Firecracker microVM runner on Linux KVM, live Substrate/Polkadot-SDK parachain anchor relayer | `PLANNED` |
 
 <details>
 <summary><strong>Deep Dive: Repository Layout &amp; Original v0.1 Diagram</strong></summary>
 
 ```text
 octopai/
-├── VERSION                  # Canonical SemVer (1.1.0)
+├── VERSION                  # Canonical SemVer (1.1.1)
 ├── Cargo.toml               # 8-crate Rust workspace (#![forbid(unsafe_code)])
 ├── Containerfile            # Multi-stage container image
-├── compose.yaml             # Multi-node mesh + optional adapter profiles
+├── compose.yaml             # Two local nodes + optional adapter profile
 ├── config/                  # local_mesh.toml & production.toml
 ├── crates/
 │   ├── octopai-crypto/      # Ed25519, ML-DSA-65, did:key, BLAKE3, Argon2id, AES-256-GCM
@@ -300,4 +301,4 @@ Contributions from Rust developers, distributed-systems engineers, security revi
 - **License:** [Apache License 2.0](LICENSE)
 - **Author:** Prof Ash (ash@keyexchange.org)
 - **Initiative:** [KeyExchange.org](https://keyexchange.org)
-- **Version:** `1.1.0` (2026-12-22)
+- **Version:** `1.1.1` (2026-12-23)

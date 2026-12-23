@@ -6,6 +6,7 @@ import { clearCsrfToken } from '../lib/api';
 import { ProtocolsView } from '../views/ProtocolsView';
 import { SettingsView } from '../views/SettingsView';
 import {
+  APP_VERSION,
   FakeEventSource,
   installFetchStub,
   jsonResponse,
@@ -63,7 +64,7 @@ describe('ProtocolsView, SettingsView, and App shell', () => {
         });
       }
       if (url === '/api/v1/mcp/servers') return jsonResponse({ ok: true });
-      if (url === '/.well-known/agent-card.json') return jsonResponse({ name: 'OctopAI', version: '1.1.0' });
+      if (url === '/.well-known/agent-card.json') return jsonResponse({ name: 'OctopAI', version: APP_VERSION });
       if (url === '/api/v1/peers' && init?.method === 'GET') {
         return jsonResponse({ peers: [{ id: 'peer-1', name: 'Beta', url: 'https://beta.example', status: 'online' }] });
       }
@@ -210,7 +211,7 @@ describe('ProtocolsView, SettingsView, and App shell', () => {
 
     // About
     await userEvent.click(screen.getByRole('tab', { name: 'About' }));
-    expect(screen.getByText('OctopAI v1.1.0')).toBeTruthy();
+    expect(screen.getByText(`OctopAI v${APP_VERSION}`)).toBeTruthy();
     expect(screen.getByText(/Prof Ash/)).toBeTruthy();
 
     // Viewer cannot see Users & Audit

@@ -233,6 +233,15 @@ impl HybridIdentity {
             .map_err(|e| CryptoError::InvalidKey(format!("ML-DSA-65 pk: {e}")))?;
         let pq_sk = ml_dsa_65::PrivateKey::try_from_bytes(*sk_arr)
             .map_err(|e| CryptoError::InvalidKey(format!("ML-DSA-65 sk: {e}")))?;
+        // The public key is stored next to the secret key. If the two come from different key
+        // pairs, every signature made here would fail verification against the public key that
+        // peers hold, so refuse to load the pair.
+        let derived_pk = pq_sk.get_public_key().into_bytes();
+        if !ct_eq(&derived_pk, &pk_arr) {
+            return Err(CryptoError::InvalidKey(
+                "ML-DSA-65 public key does not match the secret key".into(),
+            ));
+        }
         Ok(Self {
             ed25519: Ed25519Identity::from_seed_bytes(ed_seed),
             pq_pk,
@@ -1040,6 +1049,36 @@ mod tests {
         assert!(verify_ml_dsa_65_b64("bad", msg, &sig.ml_dsa_65_sig_b64).is_err());
         assert!(verify_ml_dsa_65_b64(&id.pq_public_key_b64(), msg, "bad").is_err());
         assert!(HybridIdentity::from_parts(&[0u8; 32], &[1, 2], &[3, 4]).is_err());
+    }
+
+    #[test]
+    fn hybrid_identity_rejects_a_mismatched_ml_dsa_key_pair() {
+        let a = HybridIdentity::generate().unwrap();
+        let b = HybridIdentity::generate().unwrap();
+        let seed = a.ed25519.seed_bytes();
+
+        let mixed =
+            HybridIdentity::from_parts(&seed, &a.pq_public_key_bytes(), &b.pq_secret_key_bytes());
+        assert!(
+            matches!(mixed, Err(CryptoError::InvalidKey(_))),
+            "public key of one pair with the secret key of another must be rejected"
+        );
+        let mixed_other_way =
+            HybridIdentity::from_parts(&seed, &b.pq_public_key_bytes(), &a.pq_secret_key_bytes());
+        assert!(matches!(mixed_other_way, Err(CryptoError::InvalidKey(_))));
+
+        // A matching pair still loads and its signatures verify against the stored public key.
+        let restored =
+            HybridIdentity::from_parts(&seed, &a.pq_public_key_bytes(), &a.pq_secret_key_bytes())
+                .unwrap();
+        let sig = restored.sign(b"checkpoint").unwrap();
+        assert!(verify_hybrid_strict(
+            &a.ed25519.public_key_hex(),
+            &a.pq_public_key_b64(),
+            b"checkpoint",
+            &sig
+        )
+        .is_ok());
     }
 
     #[test]

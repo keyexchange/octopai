@@ -1,5 +1,5 @@
 // @vitest-environment node
-// OctopAI v1.1.0 — Dependency security, preset URL, and metadata regression gates
+// OctopAI v1.1.1 — Dependency security, preset URL, and metadata regression gates
 // Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
 
 import { describe, expect, it } from 'vitest';
@@ -22,7 +22,7 @@ function semverGte(actual: string, minimum: string): boolean {
   return true;
 }
 
-describe('v1.1.0 security, dependency, and preset invariants', () => {
+describe('security, dependency, and preset invariants', () => {
   const pkg = JSON.parse(pkgRaw) as {
     version: string;
     description: string;
@@ -30,9 +30,10 @@ describe('v1.1.0 security, dependency, and preset invariants', () => {
     devDependencies: Record<string, string>;
   };
 
-  it('pins patched Vite (>=7.3.8), Vitest (>=3.2.5), and React (>=19.1.10) at v1.1.0', () => {
-    expect(pkg.version).toBe('1.1.0');
-    expect(pkg.description).toContain('v1.1.0');
+  it('pins patched Vite (>=7.3.8), Vitest (>=3.2.5), and React (>=19.1.10) and keeps the description in step with the version', () => {
+    expect(pkg.version).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(semverGte(pkg.version, '1.1.1')).toBe(true);
+    expect(pkg.description).toContain(`v${pkg.version}`);
     expect(semverGte(pkg.devDependencies.vite, '7.3.8')).toBe(true);
     expect(semverGte(pkg.devDependencies.vitest, '3.2.5')).toBe(true);
     expect(semverGte(pkg.devDependencies['@vitest/coverage-v8'], '3.2.5')).toBe(true);

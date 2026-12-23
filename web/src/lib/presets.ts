@@ -1,4 +1,4 @@
-// OctopAI v1.1.0 — Navigation registry & user-editable workbench starter inputs
+// OctopAI v1.1.1 — Navigation registry & user-editable workbench starter inputs
 // Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
 // Note: These are purely optional input templates for interactive forms, never runtime telemetry.
 
@@ -297,14 +297,14 @@ export const PROVIDER_KINDS: ReadonlyArray<{
     label: 'Qdrant',
     placeholderUrl: 'http://127.0.0.1:6333',
     placeholderModel: 'octopai_memory',
-    hint: 'Registration only in v1.1.0; live vector sync is planned.',
+    hint: 'Registration only for now; live vector sync is planned.',
   },
   {
     id: 'zenoh_rest',
     label: 'Zenoh REST',
     placeholderUrl: 'http://127.0.0.1:8001',
     placeholderModel: '',
-    hint: 'Registration only in v1.1.0; live REST forwarding is planned.',
+    hint: 'Registration only for now; live REST forwarding is planned.',
   },
 ];
 

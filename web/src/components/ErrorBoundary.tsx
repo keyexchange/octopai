@@ -1,4 +1,4 @@
-// OctopAI v1.1.0 — Top-level React ErrorBoundary for runtime crash recovery
+// OctopAI v1.1.1 — Top-level React ErrorBoundary for runtime crash recovery
 // Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
 
 import { Component, type ErrorInfo, type ReactNode } from 'react';

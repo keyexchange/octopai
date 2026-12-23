@@ -1,4 +1,4 @@
-// OctopAI v1.1.0 — Fabric Overview & Live 8-Arm Map View
+// OctopAI v1.1.1 — Fabric Overview & Live 8-Arm Map View
 // Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
 
 import { useCallback, useEffect, useState, type FormEvent } from 'react';

@@ -1,16 +1,21 @@
-# OctopAI v1.1.0 — Production Node Configuration
+# OctopAI v1.1.1 — Production Node Configuration
 # Author: Prof Ash (ash@keyexchange.org)
 #
-# Required environment variables in production:
+# Required environment variable in production:
 #   OCTOPAI_MASTER_KEY   64-character hex (32 random bytes, e.g. `openssl rand -hex 32`)
-#   OCTOPAI_TLS_CERT     Path to PEM certificate chain (or terminate TLS at your ingress)
+# Optional overrides for the [tls] paths below:
+#   OCTOPAI_TLS_CERT     Path to PEM certificate chain
 #   OCTOPAI_TLS_KEY      Path to PEM private key
+# To terminate TLS at a reverse proxy instead, delete both lines under [tls]; the node then
+# serves plain HTTP on `bind` and keeps Secure cookies (force_secure_cookies = true).
 
 [node]
 id = "octopai-prod-01"
 fabric_name = "keyexchange-mainnet"
 environment = "production"
 bind = "127.0.0.1:8443"
+# Public base URL shown in the A2A Agent Card (defaults to the bind address when unset).
+# public_url = "https://octopai.example.com"
 data_dir = "/var/lib/octopai"
 web_dir = "/opt/octopai/web"
 docs_dir = "/opt/octopai/docs"
@@ -24,6 +29,11 @@ rate_limit_per_minute = 180
 auth_rate_limit_per_minute = 15
 allow_private_upstreams = false
 allow_public_registration = false
+# Only used if registration is turned on: registration returns 403 at this many workspaces.
+max_registered_workspaces = 100
+# Live event streams and voice sockets: whole node, and per user.
+max_streams_total = 256
+max_streams_per_user = 8
 force_secure_cookies = true
 
 [tls]

@@ -1,4 +1,4 @@
-// OctopAI v1.1.0 — Split-panel first-run setup & sign-in screen
+// OctopAI v1.1.1 — Split-panel first-run setup & sign-in screen
 // Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
 
 import { useState, type FormEvent } from 'react';
@@ -7,7 +7,14 @@ import { api, errorMessage } from '../lib/api';
 import { evaluatePassword, formatUptime } from '../lib/format';
 import type { ThemeMode } from '../lib/theme';
 import type { NodeStatus, UserProfile } from '../lib/types';
-import { ErrorBanner, PasswordMeter, StatusPill } from './Primitives';
+import {
+  ErrorBanner,
+  PasswordMeter,
+  StatusPill,
+  TabList,
+  tabPanelProps,
+  type TabDef,
+} from './Primitives';
 
 interface AuthScreenProps {
   status: NodeStatus | null;
@@ -18,6 +25,11 @@ interface AuthScreenProps {
   onRetryStatus: () => void;
   onAuthenticated: (user: UserProfile) => void;
 }
+
+const AUTH_TABS: ReadonlyArray<TabDef<'login' | 'register'>> = [
+  { id: 'login', label: 'Sign In' },
+  { id: 'register', label: 'Create Workspace' },
+];
 
 export function AuthScreen({
   status,
@@ -39,6 +51,7 @@ export function AuthScreen({
   const activeMode = canRegister ? mode : 'login';
   const isCreating = setupRequired || activeMode === 'register';
   const pwStrength = evaluatePassword(password);
+  const showTabs = !setupRequired && canRegister;
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -80,7 +93,7 @@ export function AuthScreen({
     theme === 'dark' ? '/brand/svg/logo-wordmark-dark.svg' : '/brand/svg/logo-wordmark-light.svg';
 
   return (
-    <div className="min-h-screen grid grid-cols-1 lg:grid-cols-12">
+    <main className="min-h-screen grid grid-cols-1 lg:grid-cols-12">
       {/* Left showcase panel */}
       <section className="relative lg:col-span-7 flex flex-col justify-between overflow-hidden border-b lg:border-b-0 lg:border-r border-[var(--border)] p-6 sm:p-10">
         <div className="relative z-10 flex items-center justify-between gap-4">
@@ -167,7 +180,7 @@ export function AuthScreen({
       <section className="lg:col-span-5 flex flex-col justify-between p-6 sm:p-10 bg-[var(--bg-surface)]/70 backdrop-blur-sm">
         <div className="flex items-center justify-between">
           <span className="text-xs font-mono text-muted">
-            OctopAI v{status?.version ?? '1.1.0'}
+            {status ? `OctopAI v${status.version}` : 'OctopAI'}
           </span>
           <button
             type="button"
@@ -207,33 +220,19 @@ export function AuthScreen({
             </div>
           </div>
 
-          {!setupRequired && canRegister ? (
-            <div className="octo-tabs mb-5 w-full grid grid-cols-2" role="tablist">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeMode === 'login'}
-                className="octo-tab justify-center"
-                onClick={() => {
-                  setMode('login');
-                  setFormError(null);
-                }}
-              >
-                Sign In
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeMode === 'register'}
-                className="octo-tab justify-center"
-                onClick={() => {
-                  setMode('register');
-                  setFormError(null);
-                }}
-              >
-                Create Workspace
-              </button>
-            </div>
+          {showTabs ? (
+            <TabList
+              idBase="auth"
+              label="Sign in or create a workspace"
+              tabs={AUTH_TABS}
+              active={activeMode}
+              onChange={(next) => {
+                setMode(next);
+                setFormError(null);
+              }}
+              className="octo-tabs mb-5 w-full grid grid-cols-2"
+              tabClassName="octo-tab justify-center"
+            />
           ) : null}
 
           {formError ? (
@@ -242,6 +241,7 @@ export function AuthScreen({
             </div>
           ) : null}
 
+          <div {...(showTabs ? tabPanelProps('auth', activeMode) : {})}>
           <form onSubmit={handleSubmit} className="space-y-4" noValidate>
             <div>
               <label htmlFor="auth-username" className="octo-label">
@@ -305,7 +305,9 @@ export function AuthScreen({
             >
               {isCreating ? <UserPlus className="h-4 w-4" /> : <Lock className="h-4 w-4" />}
               {busy
-                ? 'Signing in…'
+                ? isCreating
+                ? 'Creating account…'
+                : 'Signing in…'
                 : setupRequired
                   ? 'Create Admin Account'
                   : activeMode === 'login'
@@ -313,6 +315,7 @@ export function AuthScreen({
                     : 'Create Workspace'}
             </button>
           </form>
+          </div>
 
           <p className="mt-5 text-[11px] text-muted leading-relaxed text-center">
             Sessions use HttpOnly, SameSite=Lax cookies and per-request CSRF tokens kept in memory
@@ -325,6 +328,6 @@ export function AuthScreen({
           <span>Apache-2.0 · KeyExchange.org</span>
         </footer>
       </section>
-    </div>
+    </main>
   );
 }

@@ -38,6 +38,16 @@ pub enum CodecError {
     ChecksumMismatch,
 }
 
+/// Reason a JSON value cannot be written as TOON.
+#[derive(Debug, Error, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ToonEncodeError {
+    /// The value nests arrays or non-empty objects more than `MAX_TOON_DEPTH` levels below
+    /// the root, which `decode_toon` would refuse to read back.
+    #[error("value is nested more than {MAX_TOON_DEPTH} levels below the root")]
+    TooDeep,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ToonEncodeReport {
     pub toon: String,
@@ -78,14 +88,32 @@ pub fn estimate_tokens(text: &str) -> usize {
 }
 
 /// Encode any JSON value to TOON and return size/token/roundtrip metrics.
+///
+/// A value that is nested too deeply to encode (see `try_encode_toon`) yields an empty `toon`
+/// with `toon_bytes` and `toon_est_tokens` of 0, both savings at 0.0, and
+/// `roundtrip_lossless` false.
 pub fn encode_toon_report(value: &Value) -> ToonEncodeReport {
     let start = Instant::now();
     let json_str = serde_json::to_string_pretty(value).unwrap_or_else(|_| "null".into());
-    let toon = encode_toon(value);
+    let encoded = try_encode_toon(value);
     let elapsed_us = start.elapsed().as_micros() as u64;
     let json_bytes = json_str.len();
-    let toon_bytes = toon.len();
     let json_est_tokens = estimate_tokens(&json_str);
+    let Ok(toon) = encoded else {
+        // Nothing was encoded, so nothing was saved.
+        return ToonEncodeReport {
+            toon: String::new(),
+            json_bytes,
+            toon_bytes: 0,
+            bytes_saved_pct: 0.0,
+            json_est_tokens,
+            toon_est_tokens: 0,
+            tokens_saved_pct: 0.0,
+            roundtrip_lossless: false,
+            elapsed_us,
+        };
+    };
+    let toon_bytes = toon.len();
     let toon_est_tokens = estimate_tokens(&toon);
     let bytes_saved_pct = pct_saved(json_bytes, toon_bytes);
     let tokens_saved_pct = pct_saved(json_est_tokens, toon_est_tokens);
@@ -112,13 +140,27 @@ fn pct_saved(before: usize, after: usize) -> f64 {
 }
 
 /// Encode a `serde_json::Value` into canonical TOON text.
+///
+/// A value nested deeper than `decode_toon` accepts (`MAX_TOON_DEPTH` levels below the root)
+/// has no TOON form. For such a value this function returns an empty string, which
+/// `decode_toon` rejects. Use `try_encode_toon` to get the error instead. Values parsed by
+/// `serde_json` with its default recursion limit are always within the limit.
 pub fn encode_toon(value: &Value) -> String {
+    try_encode_toon(value).unwrap_or_default()
+}
+
+/// Encode a `serde_json::Value` into canonical TOON text, or return an error when the value is
+/// nested deeper than `decode_toon` accepts. The depth rule is the same on both sides: the root
+/// is level 0, every array and every non-empty object inside another container is one level
+/// deeper, and levels above `MAX_TOON_DEPTH` are refused. Rows of a tabular array and empty
+/// objects do not add a level.
+pub fn try_encode_toon(value: &Value) -> Result<String, ToonEncodeError> {
     let mut out = String::new();
-    write_root(value, &mut out);
+    write_root(value, &mut out)?;
     while out.ends_with('\n') {
         out.pop();
     }
-    out
+    Ok(out)
 }
 
 fn is_primitive(v: &Value) -> bool {
@@ -216,21 +258,32 @@ fn write_indent(out: &mut String, depth: usize) {
     }
 }
 
-fn write_root(value: &Value, out: &mut String) {
+fn write_root(value: &Value, out: &mut String) -> Result<(), ToonEncodeError> {
     match value {
         Value::Object(map) => {
             if map.is_empty() {
                 out.push_str("{}");
             } else {
-                write_object(map, 0, out);
+                write_object(map, 0, 0, out)?;
             }
         }
-        Value::Array(arr) => write_array_header_and_body(None, arr, 0, out),
+        Value::Array(arr) => write_array_header_and_body(None, arr, 0, 0, out)?,
         _ => out.push_str(&format_primitive(value, false)),
     }
+    Ok(())
 }
 
-fn write_object(map: &Map<String, Value>, depth: usize, out: &mut String) {
+/// `depth` is the indentation level of the lines written; `nesting` is the container level
+/// that `decode_toon` will count when it reads them back.
+fn write_object(
+    map: &Map<String, Value>,
+    depth: usize,
+    nesting: usize,
+    out: &mut String,
+) -> Result<(), ToonEncodeError> {
+    if nesting > MAX_TOON_DEPTH {
+        return Err(ToonEncodeError::TooDeep);
+    }
     for (k, v) in map {
         let fk = format_key(k);
         match v {
@@ -242,10 +295,12 @@ fn write_object(map: &Map<String, Value>, depth: usize, out: &mut String) {
                 } else {
                     out.push_str(&fk);
                     out.push_str(":\n");
-                    write_object(inner, depth + 1, out);
+                    write_object(inner, depth + 1, nesting + 1, out)?;
                 }
             }
-            Value::Array(arr) => write_array_header_and_body(Some(&fk), arr, depth, out),
+            Value::Array(arr) => {
+                write_array_header_and_body(Some(&fk), arr, depth, nesting + 1, out)?;
+            }
             _ => {
                 write_indent(out, depth);
                 out.push_str(&fk);
@@ -255,23 +310,33 @@ fn write_object(map: &Map<String, Value>, depth: usize, out: &mut String) {
             }
         }
     }
+    Ok(())
 }
 
-fn write_array_header_and_body(key: Option<&str>, arr: &[Value], depth: usize, out: &mut String) {
+fn write_array_header_and_body(
+    key: Option<&str>,
+    arr: &[Value],
+    depth: usize,
+    nesting: usize,
+    out: &mut String,
+) -> Result<(), ToonEncodeError> {
+    if nesting > MAX_TOON_DEPTH {
+        return Err(ToonEncodeError::TooDeep);
+    }
     write_indent(out, depth);
     if let Some(k) = key {
         out.push_str(k);
     }
     if arr.is_empty() {
         out.push_str("[0]:\n");
-        return;
+        return Ok(());
     }
     if arr.iter().all(is_primitive) {
         out.push_str(&format!("[{}]: ", arr.len()));
         let joined: Vec<String> = arr.iter().map(|v| format_primitive(v, true)).collect();
         out.push_str(&joined.join(","));
         out.push('\n');
-        return;
+        return Ok(());
     }
     if let Some(cols) = tabular_columns(arr) {
         out.push_str(&format!("[{}]{{{}}}:\n", arr.len(), cols.join(",")));
@@ -285,7 +350,7 @@ fn write_array_header_and_body(key: Option<&str>, arr: &[Value], depth: usize, o
             out.push_str(&row.join(","));
             out.push('\n');
         }
-        return;
+        return Ok(());
     }
     // Mixed / nested array: YAML-style dash items
     out.push_str(&format!("[{}]:\n", arr.len()));
@@ -294,7 +359,7 @@ fn write_array_header_and_body(key: Option<&str>, arr: &[Value], depth: usize, o
             Value::Object(obj) if !obj.is_empty() => {
                 write_indent(out, depth + 1);
                 out.push_str("-\n");
-                write_object(obj, depth + 2, out);
+                write_object(obj, depth + 2, nesting + 1, out)?;
             }
             Value::Object(_) => {
                 write_indent(out, depth + 1);
@@ -303,7 +368,7 @@ fn write_array_header_and_body(key: Option<&str>, arr: &[Value], depth: usize, o
             Value::Array(inner) => {
                 write_indent(out, depth + 1);
                 out.push_str("-\n");
-                write_array_header_and_body(None, inner, depth + 2, out);
+                write_array_header_and_body(None, inner, depth + 2, nesting + 1, out)?;
             }
             _ => {
                 write_indent(out, depth + 1);
@@ -313,6 +378,7 @@ fn write_array_header_and_body(key: Option<&str>, arr: &[Value], depth: usize, o
             }
         }
     }
+    Ok(())
 }
 
 struct Line<'a> {
@@ -1625,5 +1691,580 @@ mod tests {
             graphlink_decompress(&[f32::MAX], &overflow_reconstruct),
             Err(CodecError::InvalidPacket(_))
         ));
+    }
+
+    /// Build `levels` nested containers (level 0 is the root) ending in `leaf`, which is the
+    /// innermost container itself. `is_object(i)` picks the kind of container `i`.
+    fn nested(levels: usize, is_object: impl Fn(usize) -> bool, leaf: Value) -> Value {
+        let mut v = leaf;
+        for i in (0..levels - 1).rev() {
+            v = if is_object(i) {
+                json!({ "k": v })
+            } else {
+                Value::Array(vec![v])
+            };
+        }
+        v
+    }
+
+    fn default_leaf(is_object: bool) -> Value {
+        if is_object {
+            json!({ "k": {} })
+        } else {
+            json!([1])
+        }
+    }
+
+    fn indent_lines(text: &str, spaces: usize) -> String {
+        let pad = " ".repeat(spaces);
+        text.lines()
+            .map(|l| format!("{pad}{l}"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    /// TOON text of `inner_text`'s value wrapped in one more container, written by hand so that
+    /// documents deeper than the encoder allows can be fed to the decoder.
+    fn wrap_toon(inner_text: &str, outer_is_object: bool, inner_is_object: bool) -> String {
+        match (outer_is_object, inner_is_object) {
+            (true, true) => format!("k:\n{}", indent_lines(inner_text, 2)),
+            (true, false) => format!("k{inner_text}"),
+            (false, _) => format!("[1]:\n  -\n{}", indent_lines(inner_text, 4)),
+        }
+    }
+
+    type Shape = (&'static str, fn(usize) -> bool);
+
+    const NESTING_SHAPES: [Shape; 4] = [
+        ("objects", |_| true),
+        ("arrays", |_| false),
+        ("object, array, object, ...", |i| i % 2 == 0),
+        ("array, object, array, ...", |i| i % 2 == 1),
+    ];
+
+    fn check_depth_limit_for_every_shape() {
+        // Level 0 is the root, so MAX_TOON_DEPTH + 1 containers reach the deepest allowed level.
+        let at_limit = MAX_TOON_DEPTH + 1;
+        for (name, is_object) in NESTING_SHAPES {
+            // The hand-written wrapper produces exactly what the encoder writes.
+            let small_tail = nested(4, |i| is_object(i + 1), default_leaf(is_object(4)));
+            assert_eq!(
+                wrap_toon(
+                    &try_encode_toon(&small_tail).unwrap(),
+                    is_object(0),
+                    is_object(1)
+                ),
+                try_encode_toon(&nested(5, is_object, default_leaf(is_object(4)))).unwrap(),
+                "{name}"
+            );
+
+            // At the limit: encodes, decodes, and round-trips.
+            let deepest = nested(at_limit, is_object, default_leaf(is_object(at_limit - 1)));
+            let text = try_encode_toon(&deepest).unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert_eq!(encode_toon(&deepest), text, "{name}");
+            assert_eq!(
+                decode_toon(&text).unwrap_or_else(|e| panic!("{name}: {e}")),
+                deepest,
+                "{name}"
+            );
+
+            // One level deeper: the encoder refuses, and so does the decoder.
+            let too_deep = nested(at_limit + 1, is_object, default_leaf(is_object(at_limit)));
+            assert_eq!(
+                try_encode_toon(&too_deep),
+                Err(ToonEncodeError::TooDeep),
+                "{name}"
+            );
+            assert_eq!(encode_toon(&too_deep), "", "{name}");
+            let tail = nested(
+                at_limit,
+                |i| is_object(i + 1),
+                default_leaf(is_object(at_limit)),
+            );
+            let too_deep_text =
+                wrap_toon(&try_encode_toon(&tail).unwrap(), is_object(0), is_object(1));
+            match decode_toon(&too_deep_text) {
+                Err(CodecError::ToonParse { message, .. }) => {
+                    assert!(
+                        message.contains("maximum nesting depth"),
+                        "{name}: {message}"
+                    );
+                }
+                other => panic!("{name}: decoder accepted a too-deep document: {other:?}"),
+            }
+
+            // A table at the deepest level is allowed (its rows do not add a level); one level
+            // deeper it is refused on both sides.
+            let table = json!([{"a": 1, "b": "x"}, {"a": 2, "b": "y"}]);
+            let table_at_limit = nested(at_limit, is_object, table.clone());
+            let table_text = try_encode_toon(&table_at_limit).unwrap();
+            assert!(table_text.contains("[2]{a,b}:"), "{name}");
+            assert_eq!(decode_toon(&table_text).unwrap(), table_at_limit, "{name}");
+            let table_tail = nested(at_limit, |i| is_object(i + 1), table.clone());
+            let table_too_deep_text = wrap_toon(
+                &try_encode_toon(&table_tail).unwrap(),
+                is_object(0),
+                is_object(1),
+            );
+            assert!(decode_toon(&table_too_deep_text).is_err(), "{name}");
+            assert_eq!(
+                try_encode_toon(&nested(at_limit + 1, is_object, table)),
+                Err(ToonEncodeError::TooDeep),
+                "{name}"
+            );
+        }
+
+        // Far past the limit the encoder still returns an error and the decoder still rejects.
+        let mut very_deep = json!([1]);
+        for _ in 0..600 {
+            very_deep = Value::Array(vec![very_deep]);
+        }
+        assert_eq!(try_encode_toon(&very_deep), Err(ToonEncodeError::TooDeep));
+        let mut very_deep_text = String::new();
+        for i in 0..600 {
+            very_deep_text.push_str(&" ".repeat(4 * i));
+            very_deep_text.push_str("[1]:\n");
+            very_deep_text.push_str(&" ".repeat(4 * i + 2));
+            very_deep_text.push_str("-\n");
+        }
+        very_deep_text.push_str(&" ".repeat(2_400));
+        very_deep_text.push_str("[1]: 1");
+        assert!(decode_toon(&very_deep_text).is_err());
+    }
+
+    #[test]
+    fn encode_report_shows_no_savings_for_a_value_that_is_too_deep_to_encode() {
+        let at_limit = nested(MAX_TOON_DEPTH + 1, |_| false, json!([1]));
+        let ok = encode_toon_report(&at_limit);
+        assert!(ok.roundtrip_lossless);
+        assert!(!ok.toon.is_empty());
+        assert_eq!(ok.toon_bytes, ok.toon.len());
+
+        let too_deep = nested(MAX_TOON_DEPTH + 2, |_| false, json!([1]));
+        let rep = encode_toon_report(&too_deep);
+        assert_eq!(rep.toon, "");
+        assert_eq!((rep.toon_bytes, rep.toon_est_tokens), (0, 0));
+        assert_eq!((rep.bytes_saved_pct, rep.tokens_saved_pct), (0.0, 0.0));
+        assert!(!rep.roundtrip_lossless);
+        assert!(rep.json_bytes > 0 && rep.json_est_tokens > 0);
+    }
+
+    #[test]
+    fn toon_depth_limit_is_the_same_for_encoding_and_decoding_on_every_nesting_path() {
+        check_depth_limit_for_every_shape();
+    }
+
+    #[test]
+    fn toon_depth_limit_fits_on_a_two_megabyte_stack() {
+        std::thread::Builder::new()
+            .stack_size(2 * 1024 * 1024)
+            .spawn(check_depth_limit_for_every_shape)
+            .unwrap()
+            .join()
+            .expect("encoding and decoding at the depth limit must not overflow a 2 MiB stack");
+    }
+
+    /// xorshift64* generator with a fixed seed, so every run checks the same cases.
+    struct TestRng(u64);
+
+    impl TestRng {
+        fn next(&mut self) -> u64 {
+            self.0 ^= self.0 >> 12;
+            self.0 ^= self.0 << 25;
+            self.0 ^= self.0 >> 27;
+            self.0.wrapping_mul(0x2545_F491_4F6C_DD1D)
+        }
+
+        fn below(&mut self, n: usize) -> usize {
+            (self.next() % n as u64) as usize
+        }
+
+        fn pick<'a, T>(&mut self, items: &'a [T]) -> &'a T {
+            &items[self.below(items.len())]
+        }
+    }
+
+    /// Strings chosen to collide with TOON syntax: keywords, numbers, delimiters, quotes,
+    /// whitespace, control characters, and non-ASCII text.
+    const TRICKY: &[&str] = &[
+        "",
+        " ",
+        "a",
+        "-",
+        "- x",
+        "true",
+        "false",
+        "null",
+        "1",
+        "1.0",
+        "1e5",
+        "NaN",
+        "inf",
+        ":",
+        "a:b",
+        "a,b",
+        "[1]",
+        "{}",
+        "{a}",
+        "\"",
+        "\\",
+        "\n",
+        "\t",
+        "\r",
+        "é",
+        "🐙",
+        "#",
+        "a b",
+        " a",
+        "a ",
+        "[",
+        "]",
+        "-1",
+        "+1",
+        "0x10",
+        ".5",
+        "5.",
+        "k[2]",
+        "k[2]{a}:",
+        "a\u{2028}b",
+        "\u{85}",
+        "\u{a0}x",
+        "x\u{a0}",
+        "-\n",
+        "- ",
+        "-a",
+        "key",
+        "0",
+        "00",
+        "a.b",
+        "\u{0}",
+        "\u{feff}",
+        "a\u{b}b",
+        "\u{1f}",
+        ",",
+        "a, b",
+        "\"q\"",
+        "{",
+        "}",
+        "[0]:",
+        "- -",
+        "--",
+    ];
+
+    fn random_string(rng: &mut TestRng) -> String {
+        let parts = 1 + rng.below(3);
+        (0..parts).map(|_| *rng.pick(TRICKY)).collect()
+    }
+
+    fn random_number(rng: &mut TestRng) -> Value {
+        match rng.below(8) {
+            0 => json!(i64::MIN),
+            1 => json!(u64::MAX),
+            2 => json!(rng.next() as i64),
+            3 => json!(-0.0),
+            4 => json!(1e300),
+            5 => json!(1.0),
+            6 => {
+                let f = f64::from_bits(rng.next());
+                if f.is_finite() {
+                    json!(f)
+                } else {
+                    Value::Null
+                }
+            }
+            _ => json!(rng.below(100)),
+        }
+    }
+
+    fn random_value(rng: &mut TestRng, depth: usize) -> Value {
+        let kind = if depth == 0 {
+            rng.below(4)
+        } else {
+            rng.below(7)
+        };
+        match kind {
+            0 => Value::Null,
+            1 => Value::Bool(rng.below(2) == 0),
+            2 => random_number(rng),
+            3 => Value::String(random_string(rng)),
+            4 => {
+                let n = rng.below(4);
+                Value::Array((0..n).map(|_| random_value(rng, depth - 1)).collect())
+            }
+            5 => {
+                let n = rng.below(4);
+                let mut m = Map::new();
+                for _ in 0..n {
+                    m.insert(random_string(rng), random_value(rng, depth - 1));
+                }
+                Value::Object(m)
+            }
+            _ => {
+                // Uniform array of flat objects, which the encoder writes as a table.
+                let cols: Vec<String> = (0..1 + rng.below(3))
+                    .map(|i| {
+                        if rng.below(3) == 0 {
+                            random_string(rng)
+                        } else {
+                            format!("c{i}")
+                        }
+                    })
+                    .collect();
+                let rows = 1 + rng.below(3);
+                Value::Array(
+                    (0..rows)
+                        .map(|_| {
+                            let mut m = Map::new();
+                            for c in &cols {
+                                let v = match rng.below(4) {
+                                    0 => Value::Null,
+                                    1 => random_number(rng),
+                                    2 => Value::Bool(true),
+                                    _ => Value::String(random_string(rng)),
+                                };
+                                m.insert(c.clone(), v);
+                            }
+                            Value::Object(m)
+                        })
+                        .collect(),
+                )
+            }
+        }
+    }
+
+    #[test]
+    fn toon_roundtrips_random_values() {
+        let mut rng = TestRng(0x9E37_79B9_7F4A_7C15);
+        for case in 0..5_000 {
+            let value = random_value(&mut rng, 4);
+            let text = encode_toon(&value);
+            let back = decode_toon(&text);
+            assert_eq!(
+                back.as_ref().ok(),
+                Some(&value),
+                "case {case}: json={} toon={text:?} decoded={back:?}",
+                serde_json::to_string(&value).unwrap()
+            );
+        }
+    }
+
+    #[test]
+    fn toon_decoder_never_panics_and_its_output_roundtrips() {
+        const ALPHABET: &[char] = &[
+            ' ', ' ', '\n', '\n', '-', ':', '[', ']', '{', '}', ',', '"', '\\', 'a', 'k', '1', '0',
+            '\t', 'é', '+', '.', 'e',
+        ];
+        let mut rng = TestRng(0xD1B5_4A32_D192_ED03);
+        let mut accepted = 0usize;
+        let mut check = |text: &str| {
+            if let Ok(value) = decode_toon(text) {
+                accepted += 1;
+                let again = encode_toon(&value);
+                assert_eq!(
+                    decode_toon(&again).as_ref().ok(),
+                    Some(&value),
+                    "input={text:?} re-encoded={again:?}"
+                );
+            }
+        };
+        // Arbitrary text.
+        for _ in 0..4_000 {
+            let len = rng.below(48);
+            let text: String = (0..len).map(|_| *rng.pick(ALPHABET)).collect();
+            check(&text);
+        }
+        // Valid documents with one to three characters replaced, removed, or inserted.
+        for _ in 0..4_000 {
+            let mut chars: Vec<char> = encode_toon(&random_value(&mut rng, 3)).chars().collect();
+            for _ in 0..1 + rng.below(3) {
+                if chars.is_empty() {
+                    break;
+                }
+                let pos = rng.below(chars.len());
+                match rng.below(3) {
+                    0 => chars[pos] = *rng.pick(ALPHABET),
+                    1 => {
+                        chars.remove(pos);
+                    }
+                    _ => chars.insert(pos, *rng.pick(ALPHABET)),
+                }
+            }
+            check(&chars.into_iter().collect::<String>());
+        }
+        assert!(accepted > 100, "only {accepted} inputs decoded");
+    }
+
+    fn graphlink_packet(
+        mode: u8,
+        flags: u8,
+        dims: u32,
+        kept: u32,
+        scale: f32,
+        payload: &[u8],
+    ) -> Vec<u8> {
+        let mut pkt = Vec::with_capacity(26 + payload.len());
+        pkt.extend_from_slice(GRAPHLINK_MAGIC);
+        pkt.push(mode);
+        pkt.push(flags);
+        pkt.extend_from_slice(&dims.to_le_bytes());
+        pkt.extend_from_slice(&kept.to_le_bytes());
+        pkt.extend_from_slice(&scale.to_le_bytes());
+        let mut hasher = blake3::Hasher::new();
+        hasher.update(&pkt);
+        hasher.update(payload);
+        let digest = *hasher.finalize().as_bytes();
+        pkt.extend_from_slice(&digest[..8]);
+        pkt.extend_from_slice(payload);
+        pkt
+    }
+
+    #[test]
+    fn graphlink_decompress_never_panics_on_arbitrary_packets() {
+        let mut rng = TestRng(0xA076_1D64_78BD_642F);
+        let baseline: Vec<f32> = (0..16).map(|i| i as f32 * 0.25 - 2.0).collect();
+        let mut accepted = 0usize;
+        for _ in 0..6_000 {
+            // Start from a well-formed body: `kept` ascending indices as gaps, then the deltas.
+            let mut mode = rng.below(3) as u8;
+            let mut kept = rng.below(17) as u32;
+            let mut dims = 16u32;
+            let mut flags = 0u8;
+            let mut scale = 0.5f32;
+            let mut body = Vec::new();
+            let mut chosen = 0u32;
+            let mut prev = 0usize;
+            for idx in 0..16usize {
+                if chosen < kept && rng.below(16 - idx) < (kept - chosen) as usize {
+                    body.push((idx - prev) as u8);
+                    prev = idx;
+                    chosen += 1;
+                }
+            }
+            match mode {
+                0 => {
+                    for _ in 0..kept {
+                        let delta = (rng.below(200) as f32 - 100.0) / 8.0;
+                        body.extend_from_slice(&delta.to_le_bytes());
+                    }
+                }
+                1 => body.extend((0..kept).map(|_| rng.below(256) as u8)),
+                _ => body.extend((0..kept.div_ceil(8)).map(|_| rng.below(256) as u8)),
+            }
+            // Half of the packets are then damaged in one or two places.
+            if rng.below(2) == 0 {
+                for _ in 0..1 + rng.below(2) {
+                    match rng.below(8) {
+                        0 if !body.is_empty() => {
+                            let pos = rng.below(body.len());
+                            body[pos] = rng.below(256) as u8;
+                        }
+                        1 => {
+                            body.pop();
+                        }
+                        2 => body.push(rng.below(256) as u8),
+                        3 => kept = rng.below(40) as u32,
+                        4 => mode = rng.below(5) as u8,
+                        5 => scale = f32::from_bits(rng.next() as u32),
+                        6 => dims = rng.next() as u32 >> rng.below(32),
+                        _ => flags = rng.below(4) as u8,
+                    }
+                }
+            }
+            if rng.below(3) == 0 {
+                flags |= 1;
+                body = lz4_compress(&body);
+            }
+            let pkt = graphlink_packet(mode, flags, dims, kept, scale, &body);
+            if let Ok(out) = graphlink_decompress(&baseline, &pkt) {
+                accepted += 1;
+                assert_eq!(out.len(), baseline.len());
+                assert!(out.iter().all(|v| v.is_finite()));
+            }
+            // Every prefix of a packet, and fully random bytes, must be handled too.
+            let cut = rng.below(pkt.len() + 1);
+            assert!(cut == pkt.len() || graphlink_decompress(&baseline, &pkt[..cut]).is_err());
+            let noise: Vec<u8> = (0..rng.below(64)).map(|_| rng.below(256) as u8).collect();
+            assert!(graphlink_decompress(&baseline, &noise).is_err());
+        }
+        assert!(accepted > 100, "only {accepted} packets decoded");
+    }
+
+    #[test]
+    fn graphlink_roundtrips_random_vectors() {
+        let mut rng = TestRng(0x2545_F491_4F6C_DD1D);
+        // Multiples of 1/64 below 128 in magnitude: differences and sums are exact in f32.
+        let sample = |rng: &mut TestRng| (rng.below(16_384) as f32 - 8_192.0) / 64.0;
+        for case in 0..2_000 {
+            let dims = 1 + rng.below(48);
+            let baseline: Vec<f32> = (0..dims).map(|_| sample(&mut rng)).collect();
+            let current: Vec<f32> = baseline
+                .iter()
+                .map(|&b| {
+                    if rng.below(3) == 0 {
+                        b
+                    } else {
+                        sample(&mut rng)
+                    }
+                })
+                .collect();
+            let changed = baseline
+                .iter()
+                .zip(&current)
+                .filter(|(b, c)| b != c)
+                .count();
+            let max_delta = baseline
+                .iter()
+                .zip(&current)
+                .map(|(b, c)| (c - b).abs())
+                .fold(0.0f32, f32::max);
+
+            for mode in [QuantMode::F32, QuantMode::I8, QuantMode::Bit1] {
+                let (pkt, report) = graphlink_compress(&baseline, &current, 0.0, mode, None)
+                    .unwrap_or_else(|e| panic!("case {case} {mode:?}: {e}"));
+                assert_eq!(report.kept_dims, changed, "case {case} {mode:?}");
+                let out = graphlink_decompress(&baseline, &pkt)
+                    .unwrap_or_else(|e| panic!("case {case} {mode:?}: {e}"));
+                assert_eq!(out.len(), dims);
+                for i in 0..dims {
+                    let (b, c, o) = (baseline[i], current[i], out[i]);
+                    if b == c {
+                        assert_eq!(o, b, "case {case} {mode:?} dim {i}: unchanged value moved");
+                        continue;
+                    }
+                    match mode {
+                        // Lossless.
+                        QuantMode::F32 => assert_eq!(o, c, "case {case} dim {i}"),
+                        // Within half a quantization step (max_delta / 127).
+                        QuantMode::I8 => assert!(
+                            (o - c).abs() <= max_delta / 127.0 * 0.5 + 1e-3,
+                            "case {case} dim {i}: {o} vs {c} (max delta {max_delta})"
+                        ),
+                        // Moves every changed dimension in the right direction.
+                        QuantMode::Bit1 => assert!(
+                            (o - b) * (c - b) > 0.0,
+                            "case {case} dim {i}: {b} -> {o}, wanted towards {c}"
+                        ),
+                    }
+                }
+
+                // Any single flipped bit is rejected.
+                let mut damaged = pkt.clone();
+                let pos = rng.below(damaged.len());
+                damaged[pos] ^= 1 << rng.below(8);
+                assert!(
+                    graphlink_decompress(&baseline, &damaged).is_err(),
+                    "case {case} {mode:?}: flipped bit at byte {pos} accepted"
+                );
+            }
+
+            // Pruning options never make the packet unreadable.
+            let epsilon = rng.below(8) as f32 * 0.5;
+            let keep = [None, Some(0.0), Some(0.25), Some(1.0)][rng.below(4)];
+            let mode = *rng.pick(&[QuantMode::F32, QuantMode::I8, QuantMode::Bit1]);
+            let (pkt, report) = graphlink_compress(&baseline, &current, epsilon, mode, keep)
+                .unwrap_or_else(|e| panic!("case {case}: {e}"));
+            assert!(report.kept_dims <= changed);
+            assert_eq!(graphlink_decompress(&baseline, &pkt).unwrap().len(), dims);
+        }
     }
 }

@@ -9,12 +9,12 @@ use axum::Json;
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
 use chrono::Utc;
-use octopai_bft::{compute_quorum, verify_chain, FaultMode, GENESIS_HASH, PROTOCOL_NAME};
+use octopai_bft::{compute_quorum, FaultMode, GENESIS_HASH, PROTOCOL_NAME};
 use octopai_codec::{
     context_delta, decode_toon, embed_text_local, encode_toon_report, graphlink_compress, QuantMode,
 };
 use octopai_crypto::{blake3_hex, Ed25519Identity};
-use octopai_fabric::{infer_capability, score_arms, validate_upstream_url, RoutingStrategy};
+use octopai_fabric::{score_arms, validate_upstream_url, RoutingStrategy};
 use octopai_memory::{
     binary_quantize, decode_f32_blob, encode_f32_blob, item_tokens, search_memories,
     select_evictions, try_pack_archival, MemoryItem, MemoryStats, MemoryTier,
@@ -272,13 +272,7 @@ pub async fn preview_route(
     Json(req): Json<PreviewRouteReq>,
 ) -> ApiResult<Json<Value>> {
     let _user = authenticate(&state, &headers, Role::Viewer, true)?;
-    let cap = req
-        .capability
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty() && *s != "auto")
-        .map(str::to_string)
-        .unwrap_or_else(|| infer_capability(&req.prompt));
+    let cap = crate::pipeline::resolve_capability(req.capability.as_deref(), &req.prompt)?;
     let strategy = req.strategy.unwrap_or_default();
     let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
     let arms = db::list_arms(&conn).map_err(|e| ApiError::internal("prev_arms", e))?;
@@ -410,8 +404,10 @@ pub async fn bft_propose(
         ));
     }
     let topic = req.topic.trim();
-    if topic.is_empty() || topic.len() > 120 {
-        return Err(ApiError::bad_request("Topic must be 1 to 120 characters."));
+    if topic.is_empty() || topic.len() > 120 || topic.chars().any(char::is_control) {
+        return Err(ApiError::bad_request(
+            "Topic must be 1 to 120 characters with no control characters.",
+        ));
     }
     if req.payload.is_empty() || req.payload.len() > 64_000 {
         return Err(ApiError::bad_request("Payload must be 1 to 64,000 bytes."));
@@ -454,20 +450,7 @@ pub async fn bft_verify(
     headers: HeaderMap,
 ) -> ApiResult<Json<Value>> {
     let _user = authenticate(&state, &headers, Role::Viewer, false)?;
-    let (blocks, known) = {
-        let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
-        let blocks =
-            db::list_bft_blocks(&conn, None).map_err(|e| ApiError::internal("bft_v", e))?;
-        let arms = db::list_arms(&conn).map_err(|e| ApiError::internal("bft_va", e))?;
-        let known: BTreeMap<String, String> =
-            arms.into_iter().map(|a| (a.id, a.public_key_hex)).collect();
-        (blocks, known)
-    };
-    let ed_pub = state.identity.ed25519.public_key_hex();
-    let pq_pub = state.identity.pq_public_key_b64();
-    let rep = tokio::task::spawn_blocking(move || verify_chain(&blocks, &known, &ed_pub, &pq_pub))
-        .await
-        .map_err(|e| ApiError::internal("bft_verify_join", e))?;
+    let rep = state.verify_bft_offloaded().await?;
     Ok(Json(serde_json::to_value(rep).unwrap_or(Value::Null)))
 }
 
@@ -698,15 +681,57 @@ pub fn load_workspace_memories(
     Ok(out)
 }
 
+/// A workspace's memory items without their embeddings, newest first.
+pub fn load_workspace_memory_items(
+    conn: &rusqlite::Connection,
+    workspace_id: &str,
+) -> anyhow::Result<Vec<MemoryItem>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, workspace_id, title, content, tier, tags_json, salience, token_count,
+                raw_bytes, stored_bytes, access_count, created_at, updated_at
+         FROM memories WHERE workspace_id = ?1 ORDER BY updated_at DESC LIMIT 2000",
+    )?;
+    let rows = stmt.query_map(params![workspace_id], |r| {
+        let tier_s: String = r.get(4)?;
+        let tags_s: String = r.get(5)?;
+        Ok(MemoryItem {
+            id: r.get(0)?,
+            workspace_id: r.get(1)?,
+            title: r.get(2)?,
+            content: r.get(3)?,
+            tier: MemoryTier::parse(&tier_s).unwrap_or(MemoryTier::Semantic),
+            tags: serde_json::from_str(&tags_s).unwrap_or_default(),
+            salience: r.get(6)?,
+            token_count: r.get::<_, i64>(7)? as usize,
+            raw_bytes: r.get::<_, i64>(8)? as usize,
+            stored_bytes: r.get::<_, i64>(9)? as usize,
+            access_count: r.get(10)?,
+            created_at: r.get(11)?,
+            updated_at: r.get(12)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
 pub async fn list_memory(
     State(state): State<SharedState>,
     headers: HeaderMap,
 ) -> ApiResult<Json<Value>> {
     let user = authenticate(&state, &headers, Role::Viewer, false)?;
-    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
-    let all = load_workspace_memories(&conn, &user.workspace_id, None)
-        .map_err(|e| ApiError::internal("mem_list", e))?;
-    let items: Vec<MemoryItem> = all.into_iter().map(|(i, _, _)| i).collect();
+    // Copy the rows (no embeddings) under the lock, then count and serialise after releasing it.
+    let (items, has_qdrant) = {
+        let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+        let items = load_workspace_memory_items(&conn, &user.workspace_id)
+            .map_err(|e| ApiError::internal("mem_list", e))?;
+        let has_qdrant: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM providers WHERE kind = 'qdrant'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap_or(0);
+        (items, has_qdrant)
+    };
     let working_count = items
         .iter()
         .filter(|i| i.tier == MemoryTier::Working)
@@ -729,13 +754,6 @@ pub async fn list_memory(
         .filter(|i| i.tier == MemoryTier::Archival)
         .map(|i| (i.raw_bytes as i64) - (i.stored_bytes as i64))
         .sum();
-    let has_qdrant: i64 = conn
-        .query_row(
-            "SELECT COUNT(*) FROM providers WHERE kind = 'qdrant'",
-            [],
-            |r| r.get(0),
-        )
-        .unwrap_or(0);
     let stats = MemoryStats {
         working_count,
         working_tokens,
@@ -804,6 +822,23 @@ pub fn insert_memory_inner(
     let id = format!("mem_{}", Uuid::new_v4().simple());
     let now = Utc::now().to_rfc3339();
     let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+    let (stored_items, stored_bytes_total): (i64, i64) = conn
+        .query_row(
+            "SELECT COUNT(*), COALESCE(SUM(raw_bytes), 0) FROM memories WHERE workspace_id = ?1",
+            params![workspace_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .map_err(|e| ApiError::internal("mem_quota", e))?;
+    if stored_items >= db::MAX_MEMORIES_PER_WORKSPACE {
+        return Err(ApiError::bad_request(
+            "This workspace has reached its limit of 2,000 memory items. Delete some first.",
+        ));
+    }
+    if stored_bytes_total.saturating_add(raw_bytes as i64) > db::MAX_MEMORY_BYTES_PER_WORKSPACE {
+        return Err(ApiError::bad_request(
+            "This workspace has reached its 16 MiB memory storage limit. Delete some items first.",
+        ));
+    }
     conn.execute(
         "INSERT INTO memories (id, workspace_id, title, content, tier, tags_json, salience, token_count,
                                raw_bytes, stored_bytes, embedding_blob, binary_code, archival_blob, created_at, updated_at)
@@ -893,19 +928,24 @@ pub async fn search_memory(
     if q.is_empty() {
         return Err(ApiError::bad_request("Query cannot be empty."));
     }
-    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
-    let items = load_workspace_memories(&conn, &user.workspace_id, req.tiers.as_deref())
-        .map_err(|e| ApiError::internal("mem_search", e))?;
+    // Copy the rows under the lock, score them after releasing it, then record the hits.
+    let items = {
+        let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+        load_workspace_memories(&conn, &user.workspace_id, req.tiers.as_deref())
+            .map_err(|e| ApiError::internal("mem_search", e))?
+    };
     let resp = search_memories(
         &items,
         q,
         req.top_k.unwrap_or(8),
         req.use_binary_prefilter.unwrap_or(true),
     );
+    drop(items);
+    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
     for hit in &resp.results {
         let _ = conn.execute(
-            "UPDATE memories SET access_count = access_count + 1 WHERE id = ?1",
-            params![hit.item.id],
+            "UPDATE memories SET access_count = access_count + 1 WHERE id = ?1 AND workspace_id = ?2",
+            params![hit.item.id, user.workspace_id],
         );
     }
     Ok(Json(serde_json::to_value(resp).unwrap_or(Value::Null)))
@@ -1171,6 +1211,18 @@ pub async fn sandbox_upload(
         created_at: now.clone(),
     };
     let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+    let uploaded: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM wasm_modules WHERE workspace_id = ?1 AND builtin = 0",
+            params![user.workspace_id],
+            |r| r.get(0),
+        )
+        .map_err(|e| ApiError::internal("wasm_cnt", e))?;
+    if uploaded >= db::MAX_WASM_MODULES_PER_WORKSPACE {
+        return Err(ApiError::bad_request(
+            "This workspace has reached its limit of 50 uploaded Wasm modules.",
+        ));
+    }
     conn.execute(
         "INSERT INTO wasm_modules (id, workspace_id, name, description, builtin, size_bytes, blake3, exports_json, wasm_bytes, created_at)
          VALUES (?1, ?2, ?3, ?4, 0, ?5, ?6, ?7, ?8, ?9)",

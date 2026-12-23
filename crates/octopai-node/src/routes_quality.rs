@@ -45,12 +45,18 @@ pub async fn get_arm_brief(
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> ApiResult<Json<Value>> {
-    let _user = authenticate(&state, &headers, Role::Viewer, false)?;
+    let user = authenticate(&state, &headers, Role::Viewer, false)?;
     let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
     arm_exists(&conn, &id)?;
     let history =
         db::list_arm_briefs(&conn, &id).map_err(|e| ApiError::internal("brief_list", e))?;
-    let model = db::arm_model_config(&conn, &id).map_err(|e| ApiError::internal("arm_model", e))?;
+    // Which provider and model an arm uses is operator configuration; other workspaces cannot use
+    // those providers and are not shown them.
+    let model = if user.workspace_id == db::DEFAULT_WORKSPACE {
+        db::arm_model_config(&conn, &id).map_err(|e| ApiError::internal("arm_model", e))?
+    } else {
+        db::ArmModelConfig::default()
+    };
     Ok(Json(json!({
         "arm_id": id,
         "current": history.first(),

@@ -1,4 +1,4 @@
-// OctopAI v1.1.0 — Interactive animated 8-arm SVG Cognitive Fabric
+// OctopAI v1.1.1 — Interactive animated 8-arm SVG Cognitive Fabric
 // Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
 
 import {
@@ -68,6 +68,12 @@ export function FabricMap({
     cozy: 'Quiet fabric',
   };
 
+  const centerLabel = quorum
+    ? `Otti · ${quorum.healthy}/${quorum.n} · ${moodLabel[mood]}`
+    : moodLabel[mood];
+  // Size the pill to its text (about 6 px per character at 10.5 px) so long labels stay inside.
+  const centerPillWidth = Math.max(128, Math.round(centerLabel.length * 6) + 24);
+
   return (
     <div className="relative w-full overflow-hidden rounded-2xl bg-[var(--bg-inset)] border border-[var(--border)]">
       <div
@@ -78,7 +84,7 @@ export function FabricMap({
         viewBox="0 0 720 536"
         className="relative z-10 block h-auto w-full select-none"
         role="group"
-        aria-label="Interactive eight-arm cognitive fabric map"
+        aria-label="Interactive cognitive fabric map"
       >
         <defs>
           <radialGradient id="fabric-core-glow" cx="50%" cy="50%" r="50%">
@@ -184,9 +190,9 @@ export function FabricMap({
           />
           <g transform="translate(0 74)">
             <rect
-              x={-64}
+              x={-centerPillWidth / 2}
               y={-12}
-              width={128}
+              width={centerPillWidth}
               height={24}
               rx={12}
               fill="var(--bg-surface)"
@@ -199,7 +205,7 @@ export function FabricMap({
               fontWeight="600"
               fill="var(--ink)"
             >
-              {quorum ? `Otti · ${quorum.healthy}/${quorum.n} · ${moodLabel[mood]}` : moodLabel[mood]}
+              {centerLabel}
             </text>
           </g>
         </g>

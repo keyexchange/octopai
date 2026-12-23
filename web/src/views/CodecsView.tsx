@@ -1,4 +1,4 @@
-// OctopAI v1.1.0 — TOON & Graphlink v2 Codecs Workbench
+// OctopAI v1.1.1 — TOON & Graphlink v2 Codecs Workbench
 // Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
 
 import { useCallback, useEffect, useState } from 'react';
@@ -8,6 +8,9 @@ import {
   EmptyState,
   ErrorBanner,
   StatusPill,
+  TabList,
+  tabPanelProps,
+  type TabDef,
 } from '../components/Primitives';
 import type { NotifyFn } from '../components/ToastHost';
 import { api, errorMessage } from '../lib/api';
@@ -40,6 +43,16 @@ interface CodecsViewProps {
   userRole: UserRole;
   notify: NotifyFn;
 }
+
+const CODEC_TABS: ReadonlyArray<TabDef<'toon' | 'graphlink'>> = [
+  { id: 'toon', label: 'TOON Studio' },
+  { id: 'graphlink', label: 'Graphlink v2' },
+];
+
+const GRAPHLINK_TABS: ReadonlyArray<TabDef<'context' | 'vector'>> = [
+  { id: 'context', label: 'Context Delta' },
+  { id: 'vector', label: 'Vector Delta' },
+];
 
 export function CodecsView({ userRole, notify }: CodecsViewProps) {
   const canOperate = hasRole(userRole, 'operator');
@@ -206,32 +219,16 @@ export function CodecsView({ userRole, notify }: CodecsViewProps) {
   return (
     <div className="space-y-5 octo-view-enter">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="octo-tabs" role="tablist">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'toon'}
-            className="octo-tab"
-            onClick={() => {
-              setTab('toon');
-              setErrMsg(null);
-            }}
-          >
-            TOON Studio
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'graphlink'}
-            className="octo-tab"
-            onClick={() => {
-              setTab('graphlink');
-              setErrMsg(null);
-            }}
-          >
-            Graphlink v2
-          </button>
-        </div>
+        <TabList
+          idBase="codecs"
+          label="Codec"
+          tabs={CODEC_TABS}
+          active={tab}
+          onChange={(next) => {
+            setTab(next);
+            setErrMsg(null);
+          }}
+        />
         <span className="text-xs text-muted">
           Starter fields are editable example inputs; metrics come strictly from live server runs.
         </span>
@@ -240,7 +237,7 @@ export function CodecsView({ userRole, notify }: CodecsViewProps) {
       {errMsg ? <ErrorBanner message={errMsg} /> : null}
 
       {tab === 'toon' ? (
-        <section className="octo-card p-5 space-y-4">
+        <section className="octo-card p-5 space-y-4" {...tabPanelProps('codecs', 'toon')}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-xs font-semibold text-muted">Example input:</span>
@@ -371,28 +368,15 @@ export function CodecsView({ userRole, notify }: CodecsViewProps) {
           ) : null}
         </section>
       ) : (
-        <section className="octo-card p-5 space-y-4">
+        <section className="octo-card p-5 space-y-4" {...tabPanelProps('codecs', 'graphlink')}>
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="octo-tabs" role="tablist">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={glSub === 'context'}
-                className="octo-tab"
-                onClick={() => setGlSub('context')}
-              >
-                Context Delta
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={glSub === 'vector'}
-                className="octo-tab"
-                onClick={() => setGlSub('vector')}
-              >
-                Vector Delta
-              </button>
-            </div>
+            <TabList
+              idBase="codecs-sub"
+              label="Graphlink input type"
+              tabs={GRAPHLINK_TABS}
+              active={glSub}
+              onChange={setGlSub}
+            />
 
             <div className="flex flex-wrap items-center gap-4 text-xs">
               <label className="flex items-center gap-2">
@@ -409,12 +393,13 @@ export function CodecsView({ userRole, notify }: CodecsViewProps) {
                 />
                 <span className="font-mono w-11 text-ink tabular">{epsilon.toFixed(3)}</span>
               </label>
-              <div className="flex items-center gap-1">
+              <div className="flex items-center gap-1" role="group" aria-label="Delta precision">
                 {GRAPHLINK_MODES.map((m) => (
                   <button
                     key={m.id}
                     type="button"
                     title={m.hint}
+                    aria-pressed={mode === m.id}
                     onClick={() => setMode(m.id)}
                     className={`octo-btn octo-btn-sm font-mono ${mode === m.id ? 'octo-btn-teal' : ''}`}
                   >
@@ -426,7 +411,7 @@ export function CodecsView({ userRole, notify }: CodecsViewProps) {
           </div>
 
           {glSub === 'context' ? (
-            <div className="space-y-4">
+            <div className="space-y-4" {...tabPanelProps('codecs-sub', 'context')}>
               <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                 <div>
                   <label htmlFor="gl-prev" className="octo-label">
@@ -525,7 +510,7 @@ export function CodecsView({ userRole, notify }: CodecsViewProps) {
               ) : null}
             </div>
           ) : (
-            <div className="space-y-4">
+            <div className="space-y-4" {...tabPanelProps('codecs-sub', 'vector')}>
               <div className="flex flex-wrap items-center gap-2 text-xs">
                 <span className="text-muted font-semibold">Example input:</span>
                 {[16, 64, 128].map((dims) => (

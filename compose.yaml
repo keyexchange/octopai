@@ -1,22 +1,32 @@
-# OctopAI v1.1.0 — Multi-Node Local & Optional Adapter Compose Stack
+# OctopAI v1.1.1 — Two-Node Local & Optional Adapter Compose Stack
 # Author: Prof Ash (ash@keyexchange.org)
 #
-# Primary (Podman: https://podman.io/docs/installation | Podman Compose: https://github.com/containers/podman-compose):
-#   podman compose up -d                         # 2-node OctopAI fabric (alpha + beta)
+# Primary (Podman: https://podman.io/docs/installation | Podman Compose: https://github.com/containers/podman-compose#installation):
+#   podman compose up -d                         # two independent nodes (alpha on 8080, beta on 8081)
 #   podman compose --profile adapters up -d      # + optional Qdrant & Ollama
 #
 # Backup / fallback (Docker: https://docs.docker.com/get-started/get-docker/ | Compose: https://docs.docker.com/compose/install/):
 #   docker compose up -d
 #   docker compose --profile adapters up -d
 #
+# The two nodes do not know about each other at start. To link them, sign in to one as admin
+# and register the other as a peer (for example http://octopai-beta:8080). Peer links are
+# status probes only; tasks and events are not forwarded between nodes.
+#
 # SELinux note: append `:Z` to any host bind mount you add under `volumes:` on SELinux-enforcing hosts.
+#
+# The adapter images are pinned as tag@digest. To move to a newer release, change the tag and
+# replace the digest with the "digest" field of
+#   https://hub.docker.com/v2/repositories/<namespace>/<name>/tags/<tag>
+# Qdrant supports upgrading one minor version at a time; an existing qdrant_data volume written
+# by an older release should be stepped through the minors in between or recreated.
 
 services:
   octopai-alpha:
     build:
       context: .
       dockerfile: Containerfile
-    image: octopai:1.1.0
+    image: octopai:1.1.1
     container_name: octopai-alpha
     restart: unless-stopped
     ports:
@@ -28,6 +38,9 @@ services:
       OCTOPAI_PUBLIC_URL: http://127.0.0.1:8080
       OCTOPAI_ALLOWED_ORIGINS: http://127.0.0.1:8080,http://localhost:8080
       OCTOPAI_ALLOW_PRIVATE_UPSTREAMS: "true"
+      # Self-service sign-up is off by default. To allow it (capped at 100 workspaces):
+      # OCTOPAI_ALLOW_PUBLIC_REGISTRATION: "true"
+      # OCTOPAI_MAX_REGISTERED_WORKSPACES: "100"
       OCTOPAI_MASTER_KEY: ${OCTOPAI_MASTER_KEY:-}
     volumes:
       - octopai_alpha_data:/var/lib/octopai
@@ -40,7 +53,7 @@ services:
       - ALL
 
   octopai-beta:
-    image: octopai:1.1.0
+    image: octopai:1.1.1
     container_name: octopai-beta
     restart: unless-stopped
     ports:
@@ -65,7 +78,7 @@ services:
 
   qdrant:
     profiles: ["adapters"]
-    image: docker.io/qdrant/qdrant:v1.13.4
+    image: docker.io/qdrant/qdrant:v1.20.4@sha256:82ffd84c4e2fff9634e7d2ef1e48c17f397585e0f96e6d90362b95c89d8e6439
     restart: unless-stopped
     ports:
       - "127.0.0.1:6333:6333"
@@ -76,7 +89,7 @@ services:
 
   ollama:
     profiles: ["adapters"]
-    image: docker.io/ollama/ollama:0.6.2
+    image: docker.io/ollama/ollama:0.40.25@sha256:d77166071334b4e4f1047054cbf9492e444b2d34dcd4b4dea571ef3aeeed896d
     restart: unless-stopped
     ports:
       - "127.0.0.1:11434:11434"

@@ -1,7 +1,7 @@
-// OctopAI v1.1.0 — Settings View: Providers, API Keys, Account, Users, Audit & About
+// OctopAI v1.1.1 — Settings View: Providers, API Keys, Account, Users, Audit & About
 // Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
 
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { BookOpen, KeyRound, Plus, Shield, Trash2, UserX } from 'lucide-react';
 import { ConfirmModal } from '../components/Modal';
 import {
@@ -10,6 +10,9 @@ import {
   ErrorBanner,
   PasswordMeter,
   StatusPill,
+  TabList,
+  tabPanelProps,
+  type TabDef,
 } from '../components/Primitives';
 import type { NotifyFn } from '../components/ToastHost';
 import { api, errorMessage } from '../lib/api';
@@ -39,11 +42,37 @@ interface SettingsViewProps {
 
 type SettingsTab = 'providers' | 'keys' | 'account' | 'admin' | 'about';
 
+const SETTINGS_TABS: ReadonlyArray<TabDef<SettingsTab>> = [
+  { id: 'providers', label: 'Providers' },
+  { id: 'keys', label: 'API Keys' },
+  { id: 'account', label: 'Account & Arms' },
+  { id: 'admin', label: 'Users & Audit' },
+  { id: 'about', label: 'About' },
+];
+
+const DEFAULT_WORKSPACE_ID = 'ws_default';
+
 export function SettingsView({ user, status, onRefreshAll, notify }: SettingsViewProps) {
   const [tab, setTab] = useState<SettingsTab>('providers');
   const [errMsg, setErrMsg] = useState<string | null>(null);
 
   const isAdmin = hasRole(user.role, 'admin');
+  const isDefaultWorkspace = user.workspace_id === DEFAULT_WORKSPACE_ID;
+
+  // One write at a time: a second click or Enter while a request is in flight is ignored, so a
+  // double-click cannot create two API keys or send a delete twice.
+  const busyRef = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const beginBusy = (): boolean => {
+    if (busyRef.current) return false;
+    busyRef.current = true;
+    setBusy(true);
+    return true;
+  };
+  const endBusy = () => {
+    busyRef.current = false;
+    setBusy(false);
+  };
 
   // Providers
   const [providers, setProviders] = useState<ProviderRecord[]>([]);
@@ -125,6 +154,7 @@ export function SettingsView({ user, status, onRefreshAll, notify }: SettingsVie
     if (!pName.trim() || !pUrl.trim()) return;
     setErrMsg(null);
     const hasKey = pKey.trim().length > 0;
+    if (!beginBusy()) return;
     try {
       await api.addProvider({
         name: pName.trim(),
@@ -145,6 +175,8 @@ export function SettingsView({ user, status, onRefreshAll, notify }: SettingsVie
       await loadProviders();
     } catch (err) {
       setErrMsg(errorMessage(err));
+    } finally {
+      endBusy();
     }
   };
 
@@ -152,6 +184,7 @@ export function SettingsView({ user, status, onRefreshAll, notify }: SettingsVie
     e.preventDefault();
     if (!kLabel.trim()) return;
     setErrMsg(null);
+    if (!beginBusy()) return;
     try {
       const created = await api.createApiKey({ label: kLabel.trim(), role: kRole });
       setKLabel('');
@@ -160,6 +193,8 @@ export function SettingsView({ user, status, onRefreshAll, notify }: SettingsVie
       await loadKeys();
     } catch (err) {
       setErrMsg(errorMessage(err));
+    } finally {
+      endBusy();
     }
   };
 
@@ -170,13 +205,21 @@ export function SettingsView({ user, status, onRefreshAll, notify }: SettingsVie
       return;
     }
     setErrMsg(null);
+    if (!beginBusy()) return;
     try {
       await api.changePassword({ current_password: currPw, new_password: newPw });
       setCurrPw('');
       setNewPw('');
-      notify({ title: 'Password updated', message: 'Other active sessions were invalidated.', tone: 'good' });
+      notify({
+        title: 'Password updated',
+        message: 'Other sessions were signed out and your API keys were revoked. Create new keys for anything that used them.',
+        tone: 'good',
+      });
+      void loadKeys();
     } catch (err) {
       setErrMsg(errorMessage(err));
+    } finally {
+      endBusy();
     }
   };
 
@@ -188,6 +231,7 @@ export function SettingsView({ user, status, onRefreshAll, notify }: SettingsVie
       return;
     }
     setErrMsg(null);
+    if (!beginBusy()) return;
     try {
       await api.createArm({
         name: armName.trim(),
@@ -205,6 +249,8 @@ export function SettingsView({ user, status, onRefreshAll, notify }: SettingsVie
       await onRefreshAll();
     } catch (err) {
       setErrMsg(errorMessage(err));
+    } finally {
+      endBusy();
     }
   };
 
@@ -215,6 +261,7 @@ export function SettingsView({ user, status, onRefreshAll, notify }: SettingsVie
       return;
     }
     setErrMsg(null);
+    if (!beginBusy()) return;
     try {
       await api.createUser({
         username: uName.trim(),
@@ -229,6 +276,8 @@ export function SettingsView({ user, status, onRefreshAll, notify }: SettingsVie
       await loadAdmin();
     } catch (err) {
       setErrMsg(errorMessage(err));
+    } finally {
+      endBusy();
     }
   };
 
@@ -236,38 +285,32 @@ export function SettingsView({ user, status, onRefreshAll, notify }: SettingsVie
 
   return (
     <div className="space-y-5 octo-view-enter">
-      <div className="octo-tabs" role="tablist">
-        <button type="button" role="tab" aria-selected={tab === 'providers'} className="octo-tab" onClick={() => setTab('providers')}>
-          Providers
-        </button>
-        <button type="button" role="tab" aria-selected={tab === 'keys'} className="octo-tab" onClick={() => setTab('keys')}>
-          API Keys
-        </button>
-        <button type="button" role="tab" aria-selected={tab === 'account'} className="octo-tab" onClick={() => setTab('account')}>
-          Account & Arms
-        </button>
-        {isAdmin ? (
-          <button type="button" role="tab" aria-selected={tab === 'admin'} className="octo-tab" onClick={() => setTab('admin')}>
-            Users & Audit
-          </button>
-        ) : null}
-        <button type="button" role="tab" aria-selected={tab === 'about'} className="octo-tab" onClick={() => setTab('about')}>
-          About
-        </button>
-      </div>
+      <TabList
+        idBase="settings"
+        label="Settings sections"
+        tabs={isAdmin ? SETTINGS_TABS : SETTINGS_TABS.filter((t) => t.id !== 'admin')}
+        active={tab}
+        onChange={setTab}
+      />
 
       {errMsg ? <ErrorBanner message={errMsg} /> : null}
 
       {/* Providers */}
       {tab === 'providers' ? (
-        <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+        <div className="grid grid-cols-1 gap-5 xl:grid-cols-12" {...tabPanelProps('settings', 'providers')}>
           <section className="octo-card p-5 xl:col-span-7 space-y-3">
             <h2 className="text-base font-bold text-ink">Model & storage providers</h2>
             <p className="text-xs text-muted">
               API keys are encrypted at rest with AES-256-GCM and are never returned by the server —
               only a masked suffix hint is shown.
             </p>
-            {providers.length === 0 ? (
+            {!isDefaultWorkspace ? (
+              <p role="note" className="octo-inset p-3 text-xs text-secondary">
+                Providers added by the node admin can only be used from the default workspace, so
+                none are listed here. Tasks you route from this workspace run on the built-in
+                local kernel.
+              </p>
+            ) : providers.length === 0 ? (
               <EmptyState
                 compact
                 title="Not configured"
@@ -342,14 +385,18 @@ export function SettingsView({ user, status, onRefreshAll, notify }: SettingsVie
               <input id="prov-url" className="octo-input font-mono text-xs" disabled={!isAdmin} value={pUrl} onChange={(e) => setPUrl(e.target.value)} />
             </div>
             <div>
-              <label htmlFor="prov-model" className="octo-label">Model or collection (optional)</label>
+              <label htmlFor="prov-model" className="octo-label">
+                {pKind === 'openai_compat' || pKind === 'anthropic' || pKind === 'gemini'
+                  ? 'Model (needed to run tasks)'
+                  : 'Collection (optional)'}
+              </label>
               <input id="prov-model" className="octo-input font-mono text-xs" disabled={!isAdmin} value={pModel} onChange={(e) => setPModel(e.target.value)} />
             </div>
             <div>
               <label htmlFor="prov-key" className="octo-label">API key (optional, stored encrypted)</label>
               <input id="prov-key" type="password" autoComplete="off" className="octo-input font-mono text-xs" disabled={!isAdmin} value={pKey} onChange={(e) => setPKey(e.target.value)} />
             </div>
-            <button type="submit" className="octo-btn octo-btn-primary w-full" disabled={!isAdmin}>
+            <button type="submit" className="octo-btn octo-btn-primary w-full" disabled={!isAdmin || busy}>
               <Plus className="h-4 w-4" />
               Save Provider
             </button>
@@ -360,7 +407,7 @@ export function SettingsView({ user, status, onRefreshAll, notify }: SettingsVie
 
       {/* API Keys */}
       {tab === 'keys' ? (
-        <div className="space-y-4">
+        <div className="space-y-4" {...tabPanelProps('settings', 'keys')}>
           {freshKey ? (
             <div className="octo-card p-4 border-[var(--teal)] space-y-2 text-xs">
               <div className="font-bold text-ink">Copy your new API key now (shown once)</div>
@@ -387,7 +434,7 @@ export function SettingsView({ user, status, onRefreshAll, notify }: SettingsVie
                 ))}
               </select>
             </div>
-            <button type="submit" className="octo-btn octo-btn-primary">
+            <button type="submit" className="octo-btn octo-btn-primary" disabled={busy}>
               <KeyRound className="h-4 w-4" />
               Create API Key
             </button>
@@ -440,7 +487,7 @@ export function SettingsView({ user, status, onRefreshAll, notify }: SettingsVie
 
       {/* Account & Custom Arm */}
       {tab === 'account' ? (
-        <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+        <div className="grid grid-cols-1 gap-5 xl:grid-cols-12" {...tabPanelProps('settings', 'account')}>
           <div className="xl:col-span-6 space-y-4">
             <section className="octo-card p-5 space-y-2 text-xs">
               <h2 className="text-base font-bold text-ink">Profile & workspace</h2>
@@ -475,7 +522,10 @@ export function SettingsView({ user, status, onRefreshAll, notify }: SettingsVie
                 <input id="pw-new" type="password" autoComplete="new-password" maxLength={256} className="octo-input" value={newPw} onChange={(e) => setNewPw(e.target.value)} />
                 <PasswordMeter password={newPw} />
               </div>
-              <button type="submit" className="octo-btn octo-btn-primary">Update Password</button>
+              <p className="text-xs text-muted">
+                Changing your password signs out your other sessions and revokes all of your API keys.
+              </p>
+              <button type="submit" className="octo-btn octo-btn-primary" disabled={busy}>Update Password</button>
             </form>
           </div>
 
@@ -525,7 +575,7 @@ export function SettingsView({ user, status, onRefreshAll, notify }: SettingsVie
                   <input id="arm-accent" type="color" className="octo-input h-10 !p-1" value={armAccent} onChange={(e) => setArmAccent(e.target.value)} />
                 </div>
               </div>
-              <button type="submit" className="octo-btn octo-btn-teal w-full">
+              <button type="submit" className="octo-btn octo-btn-teal w-full" disabled={busy}>
                 <Plus className="h-4 w-4" />
                 Register Arm
               </button>
@@ -536,7 +586,7 @@ export function SettingsView({ user, status, onRefreshAll, notify }: SettingsVie
 
       {/* Admin: Users & Audit */}
       {tab === 'admin' && isAdmin ? (
-        <div className="space-y-5">
+        <div className="space-y-5" {...tabPanelProps('settings', 'admin')}>
           <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
             <form onSubmit={handleCreateUser} className="octo-card p-5 xl:col-span-4 space-y-3 h-fit">
               <h2 className="text-base font-bold text-ink">Create user</h2>
@@ -549,11 +599,11 @@ export function SettingsView({ user, status, onRefreshAll, notify }: SettingsVie
                 <option value="operator">operator</option>
                 <option value="admin">admin</option>
               </select>
-              <button type="submit" className="octo-btn octo-btn-primary w-full">Create User</button>
+              <button type="submit" className="octo-btn octo-btn-primary w-full" disabled={busy}>Create User</button>
             </form>
 
             <section className="octo-card p-5 xl:col-span-8 space-y-3">
-              <h2 className="text-base font-bold text-ink">Workspace users</h2>
+              <h2 className="text-base font-bold text-ink">Users on this node</h2>
               <div className="octo-table-wrap">
                 <table className="octo-table">
                   <thead>
@@ -649,12 +699,12 @@ export function SettingsView({ user, status, onRefreshAll, notify }: SettingsVie
 
       {/* About */}
       {tab === 'about' ? (
-        <section className="octo-card p-6 max-w-2xl space-y-4">
+        <section className="octo-card p-6 max-w-2xl space-y-4" {...tabPanelProps('settings', 'about')}>
           <div className="flex items-center gap-4">
             <img src="/brand/svg/logo-mark.svg" alt="OctopAI" className="h-16 w-16" />
             <div>
               <h2 className="font-display text-2xl font-bold text-ink">
-                OctopAI v{status?.version ?? '1.1.0'}
+                {status ? `OctopAI v${status.version}` : 'OctopAI'}
               </h2>
               <p className="text-xs text-muted">
                 Distributed Cognitive Fabric · Author: Prof Ash (ash@keyexchange.org)
@@ -683,8 +733,9 @@ export function SettingsView({ user, status, onRefreshAll, notify }: SettingsVie
         description={deleteProv ? `Delete "${deleteProv.name}" and its encrypted API key?` : ''}
         confirmLabel="Remove"
         danger
+        busy={busy}
         onConfirm={async () => {
-          if (!deleteProv) return;
+          if (!deleteProv || !beginBusy()) return;
           try {
             await api.deleteProvider(deleteProv.id);
             notify({ title: 'Provider removed', tone: 'neutral' });
@@ -692,6 +743,8 @@ export function SettingsView({ user, status, onRefreshAll, notify }: SettingsVie
             await loadProviders();
           } catch (err) {
             notify({ title: 'Remove failed', message: errorMessage(err), tone: 'bad' });
+          } finally {
+            endBusy();
           }
         }}
         onCancel={() => setDeleteProv(null)}
@@ -703,8 +756,9 @@ export function SettingsView({ user, status, onRefreshAll, notify }: SettingsVie
         description={revokeKey ? `Immediately revoke "${revokeKey.label}" (${revokeKey.prefix}…)?` : ''}
         confirmLabel="Revoke key"
         danger
+        busy={busy}
         onConfirm={async () => {
-          if (!revokeKey) return;
+          if (!revokeKey || !beginBusy()) return;
           try {
             await api.revokeApiKey(revokeKey.id);
             notify({ title: 'API key revoked', tone: 'warn' });
@@ -712,6 +766,8 @@ export function SettingsView({ user, status, onRefreshAll, notify }: SettingsVie
             await loadKeys();
           } catch (err) {
             notify({ title: 'Revoke failed', message: errorMessage(err), tone: 'bad' });
+          } finally {
+            endBusy();
           }
         }}
         onCancel={() => setRevokeKey(null)}
@@ -727,8 +783,9 @@ export function SettingsView({ user, status, onRefreshAll, notify }: SettingsVie
         }
         confirmLabel="Deactivate"
         danger
+        busy={busy}
         onConfirm={async () => {
-          if (!deactivateUser) return;
+          if (!deactivateUser || !beginBusy()) return;
           try {
             await api.deactivateUser(deactivateUser.id);
             notify({ title: 'User deactivated', tone: 'warn' });
@@ -736,6 +793,8 @@ export function SettingsView({ user, status, onRefreshAll, notify }: SettingsVie
             await loadAdmin();
           } catch (err) {
             notify({ title: 'Deactivate failed', message: errorMessage(err), tone: 'bad' });
+          } finally {
+            endBusy();
           }
         }}
         onCancel={() => setDeactivateUser(null)}

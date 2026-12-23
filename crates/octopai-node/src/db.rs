@@ -27,6 +27,40 @@ pub const ACCT_OPERATOR: &str = "acct:operator";
 pub const ACCT_ESCROW: &str = "acct:escrow";
 pub const ACCT_SLASH_POOL: &str = "acct:slash-pool";
 
+/// Value of the `data_format` row in `node_meta`. Databases written by 1.0.x have no such row.
+pub const DATA_FORMAT: &str = "2";
+
+/// Most memory items one workspace may store.
+pub const MAX_MEMORIES_PER_WORKSPACE: i64 = 2_000;
+/// Most memory content one workspace may store, in bytes (title, content, and tags).
+pub const MAX_MEMORY_BYTES_PER_WORKSPACE: i64 = 16 * 1024 * 1024;
+/// Most uploaded Wasm modules one workspace may keep.
+pub const MAX_WASM_MODULES_PER_WORKSPACE: i64 = 50;
+/// Most active spending mandates one workspace may hold.
+pub const MAX_ACTIVE_MANDATES_PER_WORKSPACE: i64 = 100;
+/// Most marketplace products one workspace may publish.
+pub const MAX_PRODUCTS_PER_WORKSPACE: i64 = 200;
+
+/// A stored row that should be valid JSON for its table but cannot be read back.
+#[derive(Debug)]
+pub struct UnreadableRow {
+    pub table: &'static str,
+    pub key: String,
+    pub reason: String,
+}
+
+impl std::fmt::Display for UnreadableRow {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "stored {} row {} cannot be read: {}",
+            self.table, self.key, self.reason
+        )
+    }
+}
+
+impl std::error::Error for UnreadableRow {}
+
 /// Open (or create) the node database, migrate it, and run startup recovery.
 ///
 /// Recovery refunds every escrow still `pending`, so call this only at node start, and never run
@@ -82,7 +116,9 @@ fn init_conn(conn: Connection, secret_box: &SecretBox) -> Result<(Connection, Hy
          PRAGMA busy_timeout = 5000;
          PRAGMA trusted_schema = OFF;",
     )?;
+    refuse_unmigrated_1_0_database(&conn)?;
     migrate(&conn)?;
+    stamp_data_format(&conn)?;
     let identity = load_or_create_node_identity(&conn, secret_box)?;
     bootstrap_genesis(&conn, secret_box, &identity)?;
     bootstrap_wasm(&conn)?;
@@ -398,13 +434,74 @@ fn migrate(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
-fn add_column_if_missing(conn: &Connection, table: &str, column: &str, decl: &str) -> Result<()> {
-    let exists: bool = conn
+fn table_exists(conn: &Connection, table: &str) -> Result<bool> {
+    let n: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?1",
+        params![table],
+        |r| r.get(0),
+    )?;
+    Ok(n > 0)
+}
+
+fn column_exists(conn: &Connection, table: &str, column: &str) -> Result<bool> {
+    Ok(conn
         .prepare(&format!("PRAGMA table_info({table})"))?
         .query_map([], |r| r.get::<_, String>(1))?
         .filter_map(std::result::Result::ok)
-        .any(|c| c == column);
-    if !exists {
+        .any(|c| c == column))
+}
+
+/// Stop before touching a database that OctopAI 1.0.x wrote and 1.1 has never opened.
+///
+/// 1.1.0 changed how BFT blocks and spending mandates are signed, so 1.0.x blocks and mandates
+/// fail verification for good. Such a database is recognised, before any migration runs, by
+/// having no `data_format` row and a `mesh_events` table without the `workspace_id` column that
+/// 1.1.0 added on first open. A database 1.1.0 created or already opened has that column and is
+/// accepted (and stamped by [`stamp_data_format`]). A 1.0.x database with no blocks and no
+/// mandates has nothing that would fail, so it is accepted too.
+fn refuse_unmigrated_1_0_database(conn: &Connection) -> Result<()> {
+    if !table_exists(conn, "node_meta")? || !table_exists(conn, "mesh_events")? {
+        return Ok(()); // new, empty database
+    }
+    let stamped: Option<String> = conn
+        .query_row(
+            "SELECT value FROM node_meta WHERE key = 'data_format'",
+            [],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if stamped.is_some() || column_exists(conn, "mesh_events", "workspace_id")? {
+        return Ok(());
+    }
+    let count = |table: &str| -> Result<i64> {
+        if !table_exists(conn, table)? {
+            return Ok(0);
+        }
+        Ok(conn.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0))?)
+    };
+    let (blocks, mandates) = (count("bft_blocks")?, count("mandates")?);
+    if blocks == 0 && mandates == 0 {
+        return Ok(());
+    }
+    anyhow::bail!(
+        "this database was written by OctopAI 1.0.x and holds {blocks} BFT block(s) and {mandates} spending \
+         mandate(s) signed in a format that 1.1 does not accept, so they would fail verification from now on. \
+         Nothing was changed. Either keep running 1.0.x on it, or move the data directory aside and start \
+         1.1 with an empty one (see the 1.1.0 upgrade note in CHANGELOG.md)."
+    )
+}
+
+/// Record the data format in `node_meta` so later releases can tell which release wrote the data.
+fn stamp_data_format(conn: &Connection) -> Result<()> {
+    conn.execute(
+        "INSERT OR IGNORE INTO node_meta (key, value) VALUES ('data_format', ?1)",
+        params![DATA_FORMAT],
+    )?;
+    Ok(())
+}
+
+fn add_column_if_missing(conn: &Connection, table: &str, column: &str, decl: &str) -> Result<()> {
+    if !column_exists(conn, table, column)? {
         conn.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} {decl};"))?;
     }
     Ok(())
@@ -529,6 +626,10 @@ fn migrate_v1_1(conn: &Connection) -> Result<()> {
         BEGIN SELECT RAISE(ABORT, 'model_calls rows are final once completed, failed, or interrupted'); END;
         CREATE TRIGGER IF NOT EXISTS model_calls_no_delete BEFORE DELETE ON model_calls
         BEGIN SELECT RAISE(ABORT, 'model_calls is append-only'); END;
+        CREATE TRIGGER IF NOT EXISTS audit_log_no_update BEFORE UPDATE ON audit_log
+        BEGIN SELECT RAISE(ABORT, 'audit_log is append-only'); END;
+        CREATE TRIGGER IF NOT EXISTS audit_log_no_delete BEFORE DELETE ON audit_log
+        BEGIN SELECT RAISE(ABORT, 'audit_log is append-only'); END;
         ",
     )?;
     Ok(())
@@ -1060,34 +1161,50 @@ fn map_mandate(r: &rusqlite::Row<'_>) -> rusqlite::Result<Mandate> {
 
 pub fn list_bft_blocks(conn: &Connection, limit_desc: Option<usize>) -> Result<Vec<BftBlock>> {
     let sql = if limit_desc.is_some() {
-        "SELECT block_json FROM bft_blocks ORDER BY height DESC LIMIT ?1"
+        "SELECT height, block_json FROM bft_blocks ORDER BY height DESC LIMIT ?1"
     } else {
-        "SELECT block_json FROM bft_blocks ORDER BY height ASC"
+        "SELECT height, block_json FROM bft_blocks ORDER BY height ASC"
     };
     let mut stmt = conn.prepare(sql)?;
-    let raw: Vec<String> = if let Some(lim) = limit_desc {
-        stmt.query_map(params![lim as i64], |r| r.get(0))?
+    let map = |r: &rusqlite::Row<'_>| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?));
+    let raw: Vec<(i64, String)> = if let Some(lim) = limit_desc {
+        stmt.query_map(params![lim as i64], map)?
             .collect::<rusqlite::Result<Vec<_>>>()?
     } else {
-        stmt.query_map([], |r| r.get(0))?
+        stmt.query_map([], map)?
             .collect::<rusqlite::Result<Vec<_>>>()?
     };
-    Ok(raw
-        .into_iter()
-        .filter_map(|s| serde_json::from_str(&s).ok())
-        .collect())
+    // A block that cannot be parsed is an error, never a silently shorter chain.
+    raw.into_iter()
+        .map(|(height, s)| {
+            serde_json::from_str(&s).map_err(|e| {
+                anyhow::Error::new(UnreadableRow {
+                    table: "bft_blocks",
+                    key: format!("at height {height}"),
+                    reason: e.to_string(),
+                })
+            })
+        })
+        .collect()
 }
 
 pub fn list_slashes(conn: &Connection, limit: usize) -> Result<Vec<SlashEvent>> {
     let mut stmt =
-        conn.prepare("SELECT slash_json FROM bft_slashes ORDER BY created_at DESC LIMIT ?1")?;
-    let raw: Vec<String> = stmt
-        .query_map(params![limit as i64], |r| r.get(0))?
+        conn.prepare("SELECT id, slash_json FROM bft_slashes ORDER BY created_at DESC LIMIT ?1")?;
+    let raw: Vec<(String, String)> = stmt
+        .query_map(params![limit as i64], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    Ok(raw
-        .into_iter()
-        .filter_map(|s| serde_json::from_str(&s).ok())
-        .collect())
+    raw.into_iter()
+        .map(|(id, s)| {
+            serde_json::from_str(&s).map_err(|e| {
+                anyhow::Error::new(UnreadableRow {
+                    table: "bft_slashes",
+                    key: id,
+                    reason: e.to_string(),
+                })
+            })
+        })
+        .collect()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1101,7 +1218,7 @@ pub fn record_audit(
     outcome: &str,
     detail: &str,
 ) {
-    let _ = conn.execute(
+    if let Err(e) = conn.execute(
         "INSERT INTO audit_log (id, actor, role, workspace_id, action, target, outcome, detail, created_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
         params![
@@ -1115,7 +1232,13 @@ pub fn record_audit(
             detail,
             Utc::now().to_rfc3339(),
         ],
-    );
+    ) {
+        // The audited action has already happened; make the missing record loud in the node log.
+        tracing::error!(
+            actor, action, target, outcome, error = %e,
+            "audit log entry could not be written"
+        );
+    }
 }
 
 // ---------------------------------------------------------------------------

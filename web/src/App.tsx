@@ -1,7 +1,7 @@
-// OctopAI v1.1.0 — Main Studio Application Shell
+// OctopAI v1.1.1 — Main Studio Application Shell
 // Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   Activity,
   BookOpen,
@@ -18,7 +18,7 @@ import {
 import { ArmInspectorDrawer } from './components/ArmInspectorDrawer';
 import { AuthScreen } from './components/AuthScreen';
 import { CommandPalette } from './components/CommandPalette';
-import { Drawer } from './components/Modal';
+import { Drawer, hasOpenDialog, useDialogFocusTrap } from './components/Modal';
 import { EmptyState, LoadingBlock, NavIcon, StatusPill } from './components/Primitives';
 import { ToastHost, type NotifyFn, type ToastItem } from './components/ToastHost';
 import { api, clearCsrfToken, errorMessage, setUnauthorizedHandler } from './lib/api';
@@ -51,6 +51,35 @@ function isTypingTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   const tag = target.tagName;
   return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
+}
+
+/**
+ * Slide-in navigation for small screens. It is a modal dialog: focus moves into it when it
+ * opens, Tab stays inside it, Escape closes it, and focus returns to the menu button.
+ */
+function MobileNavOverlay({ onClose, children }: { onClose: () => void; children: ReactNode }) {
+  const panelRef = useRef<HTMLElement | null>(null);
+  useDialogFocusTrap(true, panelRef, onClose);
+  return (
+    <div
+      className="fixed inset-0 z-50 flex lg:hidden bg-black/50"
+      role="presentation"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <aside
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Navigation menu"
+        tabIndex={-1}
+        className="h-full w-64 bg-[var(--bg-surface)] border-r border-[var(--border)]"
+      >
+        {children}
+      </aside>
+    </div>
+  );
 }
 
 export function App() {
@@ -215,11 +244,26 @@ export function App() {
     clearCsrfToken();
   }, []);
 
-  // Clear local session cleanly on unexpected 401
+  // When the server says the session is gone, return to sign-in and say why (once).
+  const userRef = useRef<UserProfile | null>(null);
+  userRef.current = user;
+  const expireSession = useCallback(() => {
+    const wasSignedIn = userRef.current !== null;
+    userRef.current = null;
+    clearSessionState();
+    if (wasSignedIn) {
+      notify({
+        title: 'Session expired',
+        message: 'Sign in again to continue.',
+        tone: 'warn',
+      });
+    }
+  }, [clearSessionState, notify]);
+
   useEffect(() => {
-    setUnauthorizedHandler(clearSessionState);
+    setUnauthorizedHandler(expireSession);
     return () => setUnauthorizedHandler(null);
-  }, [clearSessionState]);
+  }, [expireSession]);
 
   // Load arms & subscribe to live SSE stream when authenticated (with exponential backoff if closed)
   useEffect(() => {
@@ -276,7 +320,7 @@ export function App() {
             .then((me) => {
               if (cancelled) return;
               if (!me.authenticated) {
-                clearSessionState();
+                expireSession();
                 return;
               }
               scheduleReconnect();
@@ -312,20 +356,24 @@ export function App() {
       if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
       teardownEs();
     };
-  }, [user, refreshAll, pulseArm, clearSessionState]);
+  }, [user, refreshAll, pulseArm, expireSession]);
 
-  // Close transient menus/mobile nav on Escape
+  // However the mobile navigation closes (Escape, backdrop, Close button, or choosing an item),
+  // the user menu inside it closes too, so it is not found open the next time.
   useEffect(() => {
-    if (!userMenuOpen && !mobileNavOpen) return undefined;
+    if (!mobileNavOpen) setUserMenuOpen(false);
+  }, [mobileNavOpen]);
+
+  // Close the user menu on Escape. Dialogs (mobile navigation, drawers, the command palette)
+  // close themselves one layer at a time, so this handler does nothing while one is open.
+  useEffect(() => {
+    if (!userMenuOpen) return undefined;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setUserMenuOpen(false);
-        setMobileNavOpen(false);
-      }
+      if (e.key === 'Escape' && !hasOpenDialog()) setUserMenuOpen(false);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [userMenuOpen, mobileNavOpen]);
+  }, [userMenuOpen]);
 
   // Global keyboard shortcuts: Cmd/Ctrl+K and 1-9
   useEffect(() => {
@@ -409,9 +457,7 @@ export function App() {
             setUser(authedUser);
             setSetupRequired(false);
             const wsLabel =
-              authedUser.workspace_id === 'ws_default'
-                ? 'Default workspace'
-                : authedUser.workspace_id;
+              authedUser.workspace_id === 'ws_default' ? 'Default workspace' : 'Your own workspace';
             notify({
               title: `Welcome, ${authedUser.display_name}`,
               message: `Signed in as ${authedUser.role} · ${wsLabel}`,
@@ -449,7 +495,8 @@ export function App() {
                   Octop<span className="text-teal">AI</span>
                 </div>
                 <div className="mt-0.5 text-[10.5px] font-mono text-muted truncate">
-                  v{status?.version ?? '1.1.0'} · {mood}
+                  {status ? `v${status.version} · ` : ''}
+                  {mood}
                 </div>
               </div>
             ) : null}
@@ -576,6 +623,7 @@ export function App() {
                 onClick={() => {
                   setView('settings');
                   setUserMenuOpen(false);
+                  if (isMobile) setMobileNavOpen(false);
                 }}
               >
                 Account & settings
@@ -597,6 +645,16 @@ export function App() {
 
   return (
     <div className="min-h-screen flex">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[60] octo-btn octo-btn-primary octo-btn-sm"
+        onClick={(e) => {
+          e.preventDefault();
+          document.getElementById('main-content')?.focus();
+        }}
+      >
+        Skip to main content
+      </a>
       {/* Desktop sidebar */}
       <aside
         className={`hidden lg:block sticky top-0 h-screen shrink-0 border-r border-[var(--border)] octo-glass transition-[width] duration-200 ${
@@ -608,22 +666,7 @@ export function App() {
 
       {/* Mobile sidebar */}
       {mobileNavOpen ? (
-        <div
-          className="fixed inset-0 z-50 flex lg:hidden bg-black/50"
-          role="presentation"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setMobileNavOpen(false);
-          }}
-        >
-          <aside
-            role="dialog"
-            aria-modal="true"
-            aria-label="Navigation menu"
-            className="h-full w-64 bg-[var(--bg-surface)] border-r border-[var(--border)]"
-          >
-            {renderNav(true)}
-          </aside>
-        </div>
+        <MobileNavOverlay onClose={() => setMobileNavOpen(false)}>{renderNav(true)}</MobileNavOverlay>
       ) : null}
 
       {/* Main content */}
@@ -688,7 +731,11 @@ export function App() {
           </div>
         </header>
 
-        <main className="flex-1 p-4 sm:p-6 max-w-[1440px] w-full mx-auto">
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="flex-1 p-4 sm:p-6 max-w-[1440px] w-full mx-auto focus:outline-none"
+        >
           {view === 'fabric' ? (
             <FabricView
               status={status}
@@ -712,6 +759,7 @@ export function App() {
           {view === 'router' ? (
             <RouterView
               userRole={user.role}
+              workspaceId={user.workspace_id}
               initialCapability={routerCap}
               onPulseArm={pulseArm}
               onMoodFlash={flashMood}

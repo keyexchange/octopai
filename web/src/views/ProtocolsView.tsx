@@ -1,4 +1,4 @@
-// OctopAI v1.1.0 — Protocols View: MCP 2026-07-28, A2A 1.0, Mesh Pub/Sub & 300 ms Voice Loop
+// OctopAI v1.1.1 — Protocols View: MCP 2026-07-28, A2A 1.0, Mesh Pub/Sub & 300 ms Voice Loop
 // Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
@@ -8,6 +8,9 @@ import {
   ErrorBanner,
   JsonBlock,
   StatusPill,
+  TabList,
+  tabPanelProps,
+  type TabDef,
 } from '../components/Primitives';
 import type { NotifyFn } from '../components/ToastHost';
 import { api, buildVoiceWsUrl, errorMessage, MCP_PROTOCOL_VERSION } from '../lib/api';
@@ -38,6 +41,13 @@ interface ProtocolsViewProps {
 }
 
 type ProtoTab = 'mcp' | 'a2a' | 'mesh' | 'voice';
+
+const PROTOCOL_TABS: ReadonlyArray<TabDef<ProtoTab>> = [
+  { id: 'mcp', label: `MCP ${MCP_PROTOCOL_VERSION}` },
+  { id: 'a2a', label: 'A2A 1.0 & Peers' },
+  { id: 'mesh', label: 'Mesh Pub/Sub' },
+  { id: 'voice', label: 'Voice Loop (300 ms)' },
+];
 
 interface SpeechRecognitionLike {
   lang: string;
@@ -79,6 +89,7 @@ export function ProtocolsView({ userRole, notify }: ProtocolsViewProps) {
   const [a2aText, setA2aText] = useState('Summarize current BFT quorum safety guarantees.');
   const [a2aOut, setA2aOut] = useState<unknown>(null);
   const [peers, setPeers] = useState<PeerNode[]>([]);
+  const [peersError, setPeersError] = useState<string | null>(null);
   const [peerName, setPeerName] = useState('');
   const [peerUrl, setPeerUrl] = useState('');
 
@@ -119,7 +130,13 @@ export function ProtocolsView({ userRole, notify }: ProtocolsViewProps) {
   const loadA2a = useCallback(async () => {
     const [card, peerList] = await Promise.allSettled([api.getAgentCard(), api.listPeers()]);
     if (card.status === 'fulfilled') setAgentCard(card.value);
-    if (peerList.status === 'fulfilled') setPeers(peerList.value);
+    if (peerList.status === 'fulfilled') {
+      setPeers(peerList.value);
+      setPeersError(null);
+    } else {
+      // Do not show "no peers configured" when the list simply failed to load.
+      setPeersError(errorMessage(peerList.reason, 'Could not load federated peers.'));
+    }
   }, []);
 
   const loadMesh = useCallback(async (expr: string) => {
@@ -382,7 +399,14 @@ export function ProtocolsView({ userRole, notify }: ProtocolsViewProps) {
       setListening(false);
     };
     setListening(true);
-    rec.start();
+    try {
+      rec.start();
+    } catch {
+      // start() throws when the microphone is blocked or recognition is already running.
+      if (speechRef.current === rec) speechRef.current = null;
+      setListening(false);
+      setErrMsg('Speech input could not start. Check microphone permission and try again.');
+    }
   };
 
   const ringR = 78;
@@ -400,33 +424,19 @@ export function ProtocolsView({ userRole, notify }: ProtocolsViewProps) {
 
   return (
     <div className="space-y-5 octo-view-enter">
-      <div className="octo-tabs" role="tablist">
-        {(
-          [
-            ['mcp', `MCP ${MCP_PROTOCOL_VERSION}`],
-            ['a2a', 'A2A 1.0 & Peers'],
-            ['mesh', 'Mesh Pub/Sub'],
-            ['voice', 'Voice Loop (300 ms)'],
-          ] as const
-        ).map(([id, label]) => (
-          <button
-            key={id}
-            type="button"
-            role="tab"
-            aria-selected={tab === id}
-            className="octo-tab"
-            onClick={() => setTab(id)}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      <TabList
+        idBase="protocols"
+        label="Protocols"
+        tabs={PROTOCOL_TABS}
+        active={tab}
+        onChange={setTab}
+      />
 
       {errMsg ? <ErrorBanner message={errMsg} /> : null}
 
       {/* MCP */}
       {tab === 'mcp' ? (
-        <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+        <div className="grid grid-cols-1 gap-5 xl:grid-cols-12" {...tabPanelProps('protocols', 'mcp')}>
           <form onSubmit={handleInvokeMcp} className="octo-card p-5 xl:col-span-6 space-y-3.5">
             <h2 className="text-base font-bold text-ink">Invoke MCP tool</h2>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -519,7 +529,7 @@ export function ProtocolsView({ userRole, notify }: ProtocolsViewProps) {
 
       {/* A2A & Peers */}
       {tab === 'a2a' ? (
-        <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+        <div className="grid grid-cols-1 gap-5 xl:grid-cols-12" {...tabPanelProps('protocols', 'a2a')}>
           <div className="xl:col-span-6 space-y-4">
             <form onSubmit={handleSendA2a} className="octo-card p-5 space-y-3">
               <h2 className="text-base font-bold text-ink">Send A2A message</h2>
@@ -549,7 +559,13 @@ export function ProtocolsView({ userRole, notify }: ProtocolsViewProps) {
                   <button type="submit" className="octo-btn octo-btn-teal">Add</button>
                 </form>
               ) : null}
-              {peers.length === 0 ? (
+              {peersError ? (
+                <ErrorBanner
+                  title="Could not load peers"
+                  message={peersError}
+                  onRetry={() => void loadA2a()}
+                />
+              ) : peers.length === 0 ? (
                 <p className="text-xs text-muted">No federated peers configured yet.</p>
               ) : (
                 <div className="space-y-2">
@@ -602,7 +618,7 @@ export function ProtocolsView({ userRole, notify }: ProtocolsViewProps) {
 
       {/* Mesh Pub/Sub */}
       {tab === 'mesh' ? (
-        <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+        <div className="grid grid-cols-1 gap-5 xl:grid-cols-12" {...tabPanelProps('protocols', 'mesh')}>
           <form onSubmit={handlePublishMesh} className="octo-card p-5 xl:col-span-5 space-y-3 h-fit">
             <h2 className="text-base font-bold text-ink">Publish mesh event</h2>
             <div>
@@ -668,7 +684,7 @@ export function ProtocolsView({ userRole, notify }: ProtocolsViewProps) {
 
       {/* Voice Loop */}
       {tab === 'voice' ? (
-        <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+        <div className="grid grid-cols-1 gap-5 xl:grid-cols-12" {...tabPanelProps('protocols', 'voice')}>
           <section className="octo-card p-5 xl:col-span-5 flex flex-col items-center justify-center gap-4">
             <h2 className="text-base font-bold text-ink self-start">300 ms stopwatch budget</h2>
             <svg viewBox="0 0 200 200" className="w-52 h-52" role="img" aria-label="300 millisecond voice loop budget ring">

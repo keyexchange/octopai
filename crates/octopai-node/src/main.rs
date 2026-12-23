@@ -161,7 +161,17 @@ async fn main() -> Result<()> {
     let pq_fp = identity.pq_public_key_fingerprint();
 
     let state = AppState::new(cfg, conn, secret_box, identity)?;
-    let app = build_router(state);
+    // Longest a routed task can still need after the listener stops: one execute call plus one
+    // round of reviews, plus a little for settlement.
+    let task_drain = Duration::from_secs(
+        state
+            .config
+            .providers
+            .execute_timeout_secs
+            .saturating_add(state.config.review.timeout_secs)
+            .saturating_add(2),
+    );
+    let app = build_router(state.clone());
     let listener = TcpListener::bind(addr)
         .await
         .with_context(|| format!("failed to bind {addr}"))?;
@@ -220,6 +230,8 @@ async fn main() -> Result<()> {
                 }
             }
         }
+        // Ask event streams and voice sockets to close so their connections can finish.
+        state.begin_shutdown();
         let _ = tokio::time::timeout(Duration::from_secs(10), async {
             while conns.join_next().await.is_some() {}
         })
@@ -233,12 +245,25 @@ async fn main() -> Result<()> {
             addr = %addr,
             "OctopAI node listening over HTTP"
         );
+        let st = state.clone();
         axum::serve(
             listener,
             app.into_make_service_with_connect_info::<SocketAddr>(),
         )
-        .with_graceful_shutdown(shutdown_signal())
+        .with_graceful_shutdown(async move {
+            shutdown_signal().await;
+            // Event streams and voice sockets never finish on their own; ask them to close so
+            // the graceful shutdown below can complete.
+            st.begin_shutdown();
+        })
         .await?;
+    }
+    let unfinished = state.drain_tasks(task_drain).await;
+    if unfinished > 0 {
+        tracing::warn!(
+            unfinished,
+            "shutdown wait ended with routed tasks still running; their held fees are refunded at next start"
+        );
     }
     Ok(())
 }
