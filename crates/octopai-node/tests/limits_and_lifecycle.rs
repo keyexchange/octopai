@@ -319,17 +319,48 @@ async fn registration_stops_at_the_workspace_cap_and_mints_nothing_more() {
     );
 }
 
+#[derive(Default)]
+struct EnvGuard(Vec<(&'static str, Option<String>)>);
+
+impl EnvGuard {
+    fn set(&mut self, name: &'static str, value: &str) {
+        if !self.0.iter().any(|(k, _)| *k == name) {
+            self.0.push((name, std::env::var(name).ok()));
+        }
+        std::env::set_var(name, value);
+    }
+
+    fn remove(&mut self, name: &'static str) {
+        if !self.0.iter().any(|(k, _)| *k == name) {
+            self.0.push((name, std::env::var(name).ok()));
+        }
+        std::env::remove_var(name);
+    }
+}
+
+impl Drop for EnvGuard {
+    fn drop(&mut self) {
+        for (name, prev) in self.0.drain(..).rev() {
+            match prev {
+                Some(v) => std::env::set_var(name, v),
+                None => std::env::remove_var(name),
+            }
+        }
+    }
+}
+
 #[test]
 fn numeric_environment_overrides_are_applied_or_stop_startup() {
     // Environment variables are process-wide, so every check that sets one lives in this one test.
-    std::env::set_var("OCTOPAI_MAX_REGISTERED_WORKSPACES", "7");
+    let mut env = EnvGuard::default();
+    env.set("OCTOPAI_MAX_REGISTERED_WORKSPACES", "7");
     let mut cfg = AppConfig::default();
     cfg.apply_env().unwrap();
     assert_eq!(cfg.security.max_registered_workspaces, 7);
-    std::env::set_var("OCTOPAI_MAX_REGISTERED_WORKSPACES", "seven");
+    env.set("OCTOPAI_MAX_REGISTERED_WORKSPACES", "seven");
     let err = AppConfig::default().apply_env().unwrap_err().to_string();
     assert!(err.contains("OCTOPAI_MAX_REGISTERED_WORKSPACES"), "{err}");
-    std::env::remove_var("OCTOPAI_MAX_REGISTERED_WORKSPACES");
+    env.remove("OCTOPAI_MAX_REGISTERED_WORKSPACES");
 
     for name in [
         "OCTOPAI_RATE_LIMIT_PER_MINUTE",
@@ -337,13 +368,13 @@ fn numeric_environment_overrides_are_applied_or_stop_startup() {
         "OCTOPAI_MAX_STREAMS_TOTAL",
         "OCTOPAI_MAX_STREAMS_PER_USER",
     ] {
-        std::env::set_var(name, "12O"); // letter O, a typo for 120
+        env.set(name, "12O"); // letter O, a typo for 120
         let err = AppConfig::default().apply_env().unwrap_err().to_string();
         assert!(err.contains(name), "{name}: {err}");
-        std::env::set_var(name, "60");
+        env.set(name, "60");
         let mut ok = AppConfig::default();
         ok.apply_env().unwrap();
-        std::env::remove_var(name);
+        env.remove(name);
         let got = match name {
             "OCTOPAI_RATE_LIMIT_PER_MINUTE" => ok.security.rate_limit_per_minute,
             "OCTOPAI_AUTH_RATE_LIMIT_PER_MINUTE" => ok.security.auth_rate_limit_per_minute,
@@ -354,27 +385,65 @@ fn numeric_environment_overrides_are_applied_or_stop_startup() {
     }
 
     type Read = fn(&AppConfig) -> f64;
-    let trust: [(&str, Read); 7] = [
-        ("OCTOPAI_TRUST_COMPLETED_DELTA", |c| c.trust.completed_delta),
-        ("OCTOPAI_TRUST_APPROVED_DELTA", |c| c.trust.approved_delta),
-        ("OCTOPAI_TRUST_REJECTED_DELTA", |c| c.trust.rejected_delta),
-        ("OCTOPAI_TRUST_SLASH_DELTA", |c| c.trust.slash_delta),
-        ("OCTOPAI_TRUST_MIN", |c| c.trust.min),
-        ("OCTOPAI_TRUST_MAX", |c| c.trust.max),
-        ("OCTOPAI_TRUST_REHABILITATE_FLOOR", |c| {
+    let trust: [(&'static str, &str, f64, Read); 7] = [
+        ("OCTOPAI_TRUST_COMPLETED_DELTA", "0.12", 0.12, |c| {
+            c.trust.completed_delta
+        }),
+        ("OCTOPAI_TRUST_APPROVED_DELTA", "0.25", 0.25, |c| {
+            c.trust.approved_delta
+        }),
+        ("OCTOPAI_TRUST_REJECTED_DELTA", "-0.25", -0.25, |c| {
+            c.trust.rejected_delta
+        }),
+        ("OCTOPAI_TRUST_SLASH_DELTA", "-0.40", -0.40, |c| {
+            c.trust.slash_delta
+        }),
+        ("OCTOPAI_TRUST_MIN", "0.15", 0.15, |c| c.trust.min),
+        ("OCTOPAI_TRUST_MAX", "0.85", 0.85, |c| c.trust.max),
+        ("OCTOPAI_TRUST_REHABILITATE_FLOOR", "0.55", 0.55, |c| {
             c.trust.rehabilitate_floor
         }),
     ];
-    for (name, read) in trust {
-        std::env::set_var(name, "0,5"); // decimal comma
+    for (name, sample, expected, read) in trust {
+        env.set(name, "0,5"); // decimal comma
         let err = AppConfig::default().apply_env().unwrap_err().to_string();
         assert!(err.contains(name), "{name}: {err}");
-        std::env::set_var(name, "0.4321");
+
+        for non_finite in ["NaN", "inf", "-inf"] {
+            env.set(name, non_finite);
+            let mut bad = AppConfig::default();
+            if bad.apply_env().is_ok() {
+                assert!(
+                    bad.validate().is_err(),
+                    "{name}={non_finite} must fail validation"
+                );
+            }
+        }
+
+        env.set(name, sample);
         let mut ok = AppConfig::default();
         ok.apply_env().unwrap();
-        std::env::remove_var(name);
-        assert_eq!(read(&ok), 0.4321, "{name}");
+        ok.validate().unwrap();
+        env.remove(name);
+        assert_eq!(read(&ok), expected, "{name}");
     }
+
+    // Environment variables override values loaded from TOML while leaving other TOML keys intact.
+    let toml_path = std::env::temp_dir().join(format!(
+        "octopai-trust-precedence-{}.toml",
+        std::process::id()
+    ));
+    std::fs::write(
+        &toml_path,
+        "[trust]\napproved_delta = 0.02\nrejected_delta = -0.10\n",
+    )
+    .unwrap();
+    env.set("OCTOPAI_TRUST_REJECTED_DELTA", "-0.30");
+    let loaded = AppConfig::load(Some(&toml_path)).unwrap();
+    let _ = std::fs::remove_file(&toml_path);
+    loaded.validate().unwrap();
+    assert_eq!(loaded.trust.approved_delta, 0.02);
+    assert_eq!(loaded.trust.rejected_delta, -0.30);
 }
 
 #[test]

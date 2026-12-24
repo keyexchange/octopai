@@ -347,11 +347,11 @@ describe('1.1.1 regression suite', () => {
       if (url === '/api/v1/providers') return jsonResponse({ providers: [] });
       if (url === '/api/v1/auth/api-keys') {
         keyListCalls += 1;
-        return jsonResponse({ api_keys: [] });
+        return jsonResponse({ keys: [] });
       }
       if (url === '/api/v1/auth/password' && init?.method === 'POST') {
         passwordBody = JSON.parse(String(init.body));
-        return jsonResponse({ ok: true });
+        return jsonResponse({ user: TEST_USER, csrf_token: 'c'.repeat(64) });
       }
       return jsonResponse({});
     });

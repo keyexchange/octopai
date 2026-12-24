@@ -1571,16 +1571,274 @@ async fn review_stats_flag_reviewers_that_always_reject() {
         add("arm-vega", "reject", 25);
         add("arm-vega", "approve", 1);
         add("arm-tide", "abstain", 25);
+        add("arm-coral", "approve", 20);
     }
     let (st, stats) = req(&app, Method::GET, "/api/v1/reviews/stats", &h, None).await;
     assert_eq!(st, StatusCode::OK);
+    assert_eq!(stats["never_rejects_threshold"], 20);
     assert_eq!(stats["always_rejects_threshold"], 20);
     for r in stats["reviewers"].as_array().unwrap() {
-        assert_eq!(
-            r["always_rejects"],
-            r["reviewer_arm_id"] == "arm-kuro",
-            "{r}"
-        );
+        let arm = r["reviewer_arm_id"].as_str().unwrap();
+        assert_eq!(r["always_rejects"], arm == "arm-kuro", "{r}");
+        assert_eq!(r["never_rejects"], arm == "arm-coral", "{r}");
     }
-    assert_eq!(stats["reviewers"].as_array().unwrap().len(), 4);
+    assert_eq!(stats["reviewers"].as_array().unwrap().len(), 5);
+}
+
+async fn session_headers_from(resp: axum::response::Response) -> Vec<(String, String)> {
+    let ck = cookies_of(resp.headers());
+    let v: Value =
+        serde_json::from_slice(&resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    vec![
+        ("cookie".into(), ck),
+        (
+            "x-csrf-token".into(),
+            v["csrf_token"].as_str().unwrap().to_string(),
+        ),
+    ]
+}
+
+async fn csrf_headers(app: &Router) -> (String, String) {
+    let r = app
+        .clone()
+        .oneshot(
+            Request::get("/api/v1/auth/csrf")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let ck = cookies_of(r.headers());
+    let v: Value =
+        serde_json::from_slice(&r.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    (ck, v["csrf_token"].as_str().unwrap().to_string())
+}
+
+#[tokio::test]
+async fn trust_isolation_and_bounds_hold_across_tenants_agents_and_slashes() {
+    let fake = verdict_provider().await;
+
+    // 1. Seeded, newly created, and rehabilitated arms are clamped to [trust.min, trust.max].
+    let mut cfg = base_cfg();
+    cfg.security.allow_public_registration = true;
+    cfg.trust.min = 0.25;
+    cfg.trust.max = 0.70;
+    cfg.trust.rehabilitate_floor = 0.60;
+    cfg.validate().unwrap();
+    let (app, state) = app_with(cfg);
+    let h = admin(&app).await;
+    assert_eq!(
+        count(
+            &state,
+            "SELECT COUNT(*) FROM arms WHERE trust_score < 0.25 OR trust_score > 0.70"
+        ),
+        0,
+        "seeded arms must be clamped on startup"
+    );
+    assert_close(trust_of(&state, "arm-coral"), 0.70, "seeded arm clamped");
+
+    let (st, created) = req(
+        &app,
+        Method::POST,
+        "/api/v1/arms",
+        &h,
+        Some(json!({
+            "name": "Kelp",
+            "role": "specialist",
+            "specialty": "summarization",
+            "tier": "edge",
+            "capabilities": ["summarize"],
+            "base_cost_ukex": 500
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED, "{created}");
+    let kelp_id = created["arm"]["id"].as_str().unwrap().to_string();
+    assert_close(trust_of(&state, &kelp_id), 0.70, "new arm clamped to max");
+
+    // 2. Non-default workspace tasks leave shared global arm trust scores untouched.
+    let (ck, csrf) = csrf_headers(&app).await;
+    let reg_resp = app
+        .clone()
+        .oneshot(
+            Request::post("/api/v1/auth/register")
+                .header("cookie", ck)
+                .header("x-csrf-token", &csrf)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({
+                        "username": "tenantone",
+                        "display_name": "Tenant One",
+                        "password": "cobalt-kelp-harbor-2026!"
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(reg_resp.status(), StatusCode::CREATED);
+    let tenant_h = session_headers_from(reg_resp).await;
+    set_arms(&state, "UPDATE arms SET trust_score = 0.50");
+    let (st, tv) = req(
+        &app,
+        Method::POST,
+        "/api/v1/tasks/route",
+        &tenant_h,
+        Some(json!({"prompt": "local tenant task", "capability": "reason", "review": false})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED, "{tv}");
+    assert_eq!(tv["task"]["status"], "completed", "{tv}");
+    assert_eq!(
+        count(
+            &state,
+            "SELECT COUNT(*) FROM arms WHERE trust_score <> 0.50"
+        ),
+        0,
+        "non-default tenant must not mutate shared arm trust"
+    );
+
+    // 3. A default-workspace Agent cannot drain trust on refunded rejected tasks (0 net KEX).
+    let pid = add_provider(&app, &h, &fake.base, "fake-model").await;
+    let (st, uv) = req(
+        &app,
+        Method::POST,
+        "/api/v1/admin/users",
+        &h,
+        Some(json!({
+            "username": "agentone",
+            "display_name": "Agent One",
+            "password": "amber-current-reef-2026!",
+            "role": "agent"
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED, "{uv}");
+    let agent_wallet = uv["user"]["wallet_id"].as_str().unwrap().to_string();
+    state
+        .db
+        .lock()
+        .unwrap()
+        .execute(
+            "UPDATE accounts SET balance_ukex = 50000 WHERE id = ?1",
+            params![agent_wallet],
+        )
+        .unwrap();
+    let (ck, csrf) = csrf_headers(&app).await;
+    let login_resp = app
+        .clone()
+        .oneshot(
+            Request::post("/api/v1/auth/login")
+                .header("cookie", ck)
+                .header("x-csrf-token", &csrf)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({"username": "agentone", "password": "amber-current-reef-2026!"})
+                        .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(login_resp.status(), StatusCode::OK);
+    let agent_h = session_headers_from(login_resp).await;
+    set_arms(&state, "UPDATE arms SET trust_score = 0.50");
+    let v = run_reason_task(&app, &agent_h, &pid, "BAD", true).await;
+    assert_eq!(v["task"]["status"], "rejected", "{v}");
+    assert_close(
+        trust_of(&state, "arm-coral"),
+        0.50,
+        "refunded rejection from agent must not lower trust",
+    );
+
+    // 4. An arm slashed for equivocation on its own task does not also receive a positive bump.
+    set_arms(
+        &state,
+        "UPDATE arms SET trust_score = 0.65, fault_mode = 'equivocate' WHERE id = 'arm-coral'",
+    );
+    let v = run_reason_task(&app, &h, &pid, "GOOD", true).await;
+    assert_eq!(v["task"]["status"], "completed", "{v}");
+    assert_close(
+        trust_of(&state, "arm-coral"),
+        0.30,
+        "slashed answering arm must not receive approved_delta",
+    );
+
+    // 5. Rehabilitating an arm whose stored score is somehow above trust.max clamps it down.
+    set_arms(
+        &state,
+        "UPDATE arms SET trust_score = 0.95 WHERE id = 'arm-coral'",
+    );
+    let (st, _) = req(
+        &app,
+        Method::POST,
+        "/api/v1/arms/arm-coral/fault",
+        &h,
+        Some(json!({"rehabilitate": true})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_close(
+        trust_of(&state, "arm-coral"),
+        0.70,
+        "rehabilitate clamps above trust.max",
+    );
+
+    // 6. When refund_on_reject is false, a paid Agent rejection still lowers trust.
+    let mut cfg_no_refund = base_cfg();
+    cfg_no_refund.review.refund_on_reject = false;
+    let (app2, state2) = app_with(cfg_no_refund);
+    let h2 = admin(&app2).await;
+    let pid2 = add_provider(&app2, &h2, &fake.base, "fake-model").await;
+    let (st, uv2) = req(
+        &app2,
+        Method::POST,
+        "/api/v1/admin/users",
+        &h2,
+        Some(json!({
+            "username": "agenttwo",
+            "display_name": "Agent Two",
+            "password": "amber-current-reef-2026!",
+            "role": "agent"
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED, "{uv2}");
+    let w2 = uv2["user"]["wallet_id"].as_str().unwrap().to_string();
+    state2
+        .db
+        .lock()
+        .unwrap()
+        .execute(
+            "UPDATE accounts SET balance_ukex = 50000 WHERE id = ?1",
+            params![w2],
+        )
+        .unwrap();
+    let (ck, csrf) = csrf_headers(&app2).await;
+    let login_resp2 = app2
+        .clone()
+        .oneshot(
+            Request::post("/api/v1/auth/login")
+                .header("cookie", ck)
+                .header("x-csrf-token", &csrf)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({"username": "agenttwo", "password": "amber-current-reef-2026!"})
+                        .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(login_resp2.status(), StatusCode::OK);
+    let agent_h2 = session_headers_from(login_resp2).await;
+    set_arms(&state2, "UPDATE arms SET trust_score = 0.50");
+    let v2 = run_reason_task(&app2, &agent_h2, &pid2, "BAD", true).await;
+    assert_eq!(v2["task"]["status"], "rejected", "{v2}");
+    assert_close(
+        trust_of(&state2, "arm-coral"),
+        0.45,
+        "non-refunded agent rejection lowers trust",
+    );
 }

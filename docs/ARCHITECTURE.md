@@ -76,7 +76,7 @@ At node start, `recover_interrupted_tasks` refunds every escrow still `pending`,
 - Without a connected model the review status is `not_reviewed`, never `approved`.
 - A rejected answer has `status: "rejected"`. With `review.refund_on_reject = true` (default) the fee is refunded; the provider cost of the extra calls is still recorded in `model_calls`.
 - Reviews are signed by the reviewer arm key, stored append-only in `task_reviews`, and their digest is included in the BFT payload. `GET /api/v1/reviews/stats` shows each reviewer's reject rate and flags reviewers that never reject or always reject.
-- Reviews move the answering arm's trust score: an approval raises it slightly, a rejection lowers it (see `trust_component` below).
+- Reviews move the answering arm's trust score for default-workspace tasks: an approval raises it slightly, a rejection lowers it (see `trust_component` below). Non-default workspaces do not mutate shared arm trust, an arm slashed on its own task does not receive a positive bump, and refunded rejections from `agent`-role callers do not lower trust.
 
 The task record keeps these separate: `integrity.signed` / `integrity.bft_committed` (record integrity) versus `review.status` / `integrity.reviewed` (answer quality).
 

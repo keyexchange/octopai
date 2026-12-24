@@ -378,6 +378,7 @@ impl AppState {
         secret_box: SecretBox,
         identity: HybridIdentity,
     ) -> anyhow::Result<SharedState> {
+        crate::db::clamp_arm_trust_scores(&conn, &config.trust)?;
         let (events_tx, _) = broadcast::channel(512);
         let (shutdown_tx, _) = watch::channel(false);
         Ok(Arc::new(Self {

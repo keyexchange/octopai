@@ -1288,6 +1288,22 @@ pub fn adjust_arm_trust_in_tx(
     )
 }
 
+/// Clamp any existing arm trust scores that fall outside `[trust.min, trust.max]` (for example
+/// after seeding with a lowered `trust.max` or changing bounds in configuration).
+pub fn clamp_arm_trust_scores(
+    conn: &Connection,
+    trust: &crate::config::TrustConfig,
+) -> rusqlite::Result<usize> {
+    if !trust.min.is_finite() || !trust.max.is_finite() || trust.min >= trust.max {
+        return Ok(0);
+    }
+    conn.execute(
+        "UPDATE arms SET trust_score = MAX(?1, MIN(?2, trust_score))
+         WHERE trust_score < ?1 OR trust_score > ?2",
+        params![trust.min, trust.max],
+    )
+}
+
 /// Close any model calls for `task_id` that are still `started` (used when aborting a task after
 /// an unexpected post-reservation failure).
 pub fn close_started_model_calls_in_tx(

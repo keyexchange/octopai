@@ -211,6 +211,27 @@ describe('functional: API client contract for arm briefs, models, prices, calls,
         body: typeof init?.body === 'string' ? JSON.parse(init.body) : null,
         csrf: headers.get('X-CSRF-Token'),
       });
+      if (String(input) === '/api/v1/reviews/stats') {
+        return jsonResponse({
+          reviewers: [
+            {
+              reviewer_arm_id: 'arm-kuro',
+              reviewer_arm_name: 'Kuro',
+              reviews: 22,
+              approve: 0,
+              reject: 20,
+              abstain: 2,
+              reject_rate: 1,
+              same_model_as_executor: 0,
+              never_rejects: false,
+              always_rejects: true,
+            },
+          ],
+          never_rejects_threshold: 20,
+          always_rejects_threshold: 20,
+          note: 'Reviewers are flagged after 20 decided verdicts.',
+        });
+      }
       return jsonResponse({ ok: true, prices: [], model_calls: [], reviewers: [] });
     });
     vi.stubGlobal('fetch', spy);
@@ -223,7 +244,12 @@ describe('functional: API client contract for arm briefs, models, prices, calls,
     await api.addModelPrice({ model: 'llama3.2', provider_kind: 'openai_compat', input_usd_per_mtok: 0.5, output_usd_per_mtok: 1.5 });
     await api.listModelCalls();
     await api.listModelCalls({ task_id: 'task 1&x', limit: 5 });
-    await api.getReviewStats();
+    const reviewStats = await api.getReviewStats();
+    expect(reviewStats.never_rejects_threshold).toBe(20);
+    expect(reviewStats.always_rejects_threshold).toBe(20);
+    expect(reviewStats.note).toBe('Reviewers are flagged after 20 decided verdicts.');
+    expect(reviewStats.reviewers[0].never_rejects).toBe(false);
+    expect(reviewStats.reviewers[0].always_rejects).toBe(true);
 
     expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([
       'GET /api/v1/arms/arm%20coral%2F1/brief',

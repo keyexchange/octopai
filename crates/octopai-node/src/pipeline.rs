@@ -1477,6 +1477,7 @@ async fn run_task(state: &SharedState, user: &AuthUser, req: RouteTaskReq) -> Ap
 
         let t_bft = Instant::now();
         let mut pending_bft_events = Vec::new();
+        let mut chosen_arm_slashed = false;
         let (bft_round, bft_height, bft_commit_hash, bft_committed) = if require_bft {
             let payload = match review_digest.as_deref() {
                 Some(d) => format!("{task_id}:{provenance_hash}:{d}"),
@@ -1489,6 +1490,10 @@ async fn run_task(state: &SharedState, user: &AuthUser, req: RouteTaskReq) -> Ap
                 None,
             )?;
             pending_bft_events = events;
+            chosen_arm_slashed = out
+                .new_slashes
+                .iter()
+                .any(|s| s.validator_id == chosen_arm.id);
             if !out.committed {
                 status = "quorum_failed".into();
             }
@@ -1552,16 +1557,26 @@ async fn run_task(state: &SharedState, user: &AuthUser, req: RouteTaskReq) -> Ap
         .map_err(|e| ApiError::internal("arm_stats", e))?;
         // Only a judgement of the answer lowers trust here. A missed quorum or a provider failure
         // says nothing about the arm's answer, so neither changes it.
-        let trust = &state.config.trust;
-        let trust_delta = match (status.as_str(), review_status.as_str()) {
-            ("completed", "approved") => Some(trust.approved_delta),
-            ("completed", _) => Some(trust.completed_delta),
-            ("rejected", _) => Some(trust.rejected_delta),
-            _ => None,
-        };
-        if let Some(delta) = trust_delta {
-            db::adjust_arm_trust_in_tx(&tx, &chosen_arm.id, delta, trust)
-                .map_err(|e| ApiError::internal("arm_trust", e))?;
+        // Guardrails:
+        // - Non-default workspaces cannot mutate the shared global arm trust scores.
+        // - When a rejected task is refunded, Agent-role callers cannot drain trust for zero KEX.
+        // - An arm slashed during this task's BFT round never receives a positive trust bump.
+        if user.workspace_id == db::DEFAULT_WORKSPACE {
+            let trust = &state.config.trust;
+            let trust_delta = match (status.as_str(), review_status.as_str()) {
+                ("completed", "approved") => Some(trust.approved_delta),
+                ("completed", _) => Some(trust.completed_delta),
+                ("rejected", _) if pay || user.role >= crate::state::Role::Operator => {
+                    Some(trust.rejected_delta)
+                }
+                _ => None,
+            };
+            if let Some(delta) = trust_delta {
+                if !(chosen_arm_slashed && delta > 0.0) {
+                    db::adjust_arm_trust_in_tx(&tx, &chosen_arm.id, delta, trust)
+                        .map_err(|e| ApiError::internal("arm_trust", e))?;
+                }
+            }
         }
 
         let mut task = base_record.clone();
