@@ -100,6 +100,27 @@ pub fn can_see_mesh_event(
 /// Longest BFT block topic accepted for persistence, in bytes.
 pub const MAX_BFT_TOPIC_BYTES: usize = 128;
 
+/// Longest memory search query accepted by REST and MCP handlers, in bytes.
+pub const MAX_MEMORY_QUERY_BYTES: usize = 8_192;
+
+/// Validate a non-empty model identifier for `kind`. Gemini embeds the model name in the
+/// request URL path, so it uses the strict path-safe identifier rule; other providers send the
+/// model in JSON and allow tags or slashes (such as `llama3.2:latest`) up to 128 bytes with no
+/// whitespace or control characters (matching model pricing limits).
+pub fn check_model_name(kind: &str, model: &str) -> ApiResult<()> {
+    if kind == "gemini" {
+        octopai_fabric::validate_model_id(model)
+            .map(|_| ())
+            .map_err(|e| ApiError::bad_request(e.to_string()))
+    } else if model.len() > 128 || model.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        Err(ApiError::bad_request(
+            "Model identifier must be 1 to 128 bytes with no whitespace or control characters.",
+        ))
+    } else {
+        Ok(())
+    }
+}
+
 const MAX_RATE_LIMIT_BUCKETS: usize = 10_000;
 const RATE_LIMIT_PRUNE_INTERVAL: Duration = Duration::from_secs(5);
 
@@ -113,9 +134,21 @@ struct Bucket {
 }
 
 impl Bucket {
-    /// Whether this key has used up its allowance (counting hits not yet aged out).
-    fn is_limited(&self) -> bool {
-        self.hits.len() >= self.limit as usize
+    /// Whether this key still has at least one hit inside the active window at `now`.
+    fn has_live_hit(&self, now: Instant, window: Duration) -> bool {
+        self.hits
+            .back()
+            .is_some_and(|&t| now.duration_since(t) < window)
+    }
+
+    /// Whether this key has used up its allowance inside the active window at `now`, in O(1).
+    /// `hits` is stored oldest-first, so the `limit`-th most recent hit determines whether at
+    /// least `limit` hits remain unexpired.
+    fn is_limited_at(&self, now: Instant, window: Duration) -> bool {
+        let limit = self.limit as usize;
+        limit > 0
+            && self.hits.len() >= limit
+            && now.duration_since(self.hits[self.hits.len() - limit]) < window
     }
 }
 
@@ -175,24 +208,36 @@ impl RateLimiter {
         if inner.buckets.len() < MAX_RATE_LIMIT_BUCKETS {
             return;
         }
-        // Every key is live. Drop a tenth of them, quietest first, so the cost of this scan is
-        // spread over the next thousand new keys.
+        // Drop a tenth of the entries so the scan is amortized across the next batch of new keys.
+        // Expired buckets go first (even inside `RATE_LIMIT_PRUNE_INTERVAL`), then live buckets
+        // with allowance remaining, and live buckets at their limit last, quietest first within
+        // each tier.
         let evict = (MAX_RATE_LIMIT_BUCKETS / 10).max(1);
-        // Keys that have used up their allowance sort last, so dropping an entry never hands a
-        // limited client a fresh allowance while any other entry can go instead.
-        let mut by_last_seen: Vec<((bool, Instant), String)> = inner
+        let mut by_priority: Vec<((bool, bool, Instant), String)> = inner
             .buckets
             .iter()
-            .map(|(k, b)| ((b.is_limited(), b.last_seen), k.clone()))
+            .map(|(k, b)| {
+                (
+                    (
+                        b.has_live_hit(now, window),
+                        b.is_limited_at(now, window),
+                        b.last_seen,
+                    ),
+                    k.clone(),
+                )
+            })
             .collect();
-        by_last_seen.select_nth_unstable_by_key(evict - 1, |(t, _)| *t);
-        for (_, k) in by_last_seen.into_iter().take(evict) {
+        by_priority.select_nth_unstable_by_key(evict - 1, |(t, _)| *t);
+        for (_, k) in by_priority.into_iter().take(evict) {
             inner.buckets.remove(&k);
         }
     }
 
     pub fn allow(&self, key: &str, max_per_minute: u32) -> bool {
-        let now = Instant::now();
+        self.allow_at(key, max_per_minute, Instant::now())
+    }
+
+    fn allow_at(&self, key: &str, max_per_minute: u32, now: Instant) -> bool {
         let window = Duration::from_secs(60);
         let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         if guard.buckets.len() >= MAX_RATE_LIMIT_BUCKETS && !guard.buckets.contains_key(key) {
@@ -1233,7 +1278,8 @@ fn ip_matches_cidr(ip: IpAddr, entry: &str) -> bool {
         };
         (u128::from(a) & mask) == (u128::from(b) & mask)
     };
-    // `net` is already normalised by `parse_trusted_proxy`; the peer is normalised here.
+    // `net` is already normalised by `parse_trusted_proxy` (including IPv4-mapped `::ffff:`
+    // entries with prefix >= 96); non-mapped IPv6 ranges match IPv6 peers only.
     match (canonical_ip(ip), net) {
         (IpAddr::V4(a), IpAddr::V4(b)) if prefix <= 32 => {
             let mask = if prefix == 0 {
@@ -1244,8 +1290,6 @@ fn ip_matches_cidr(ip: IpAddr, entry: &str) -> bool {
             (u32::from(a) & mask) == (u32::from(b) & mask)
         }
         (IpAddr::V6(a), IpAddr::V6(b)) => v6_match(a, b),
-        // A range wider than the IPv4-mapped block (for example `::/0`) also covers IPv4 peers.
-        (IpAddr::V4(a), IpAddr::V6(b)) => v6_match(a.to_ipv6_mapped(), b),
         _ => false,
     }
 }
@@ -1516,5 +1560,62 @@ fn apply_security_headers(state: &AppState, path: &str, origin: Option<&str>, re
                 h.insert(header::VARY, HeaderValue::from_static("Origin"));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rate_limiter_evicts_expired_buckets_before_live_ones_within_prune_interval() {
+        let rl = RateLimiter::new();
+        let t0 = Instant::now();
+        // Fill 9,000 buckets that exhaust their limit of 1 at t0 (they expire at t0 + 60s).
+        for i in 0..9_000 {
+            assert!(rl.allow_at(&format!("old-{i}"), 1, t0));
+        }
+        // Add a fresh prune-triggering timestamp at t0 + 58s (within 5s of t0 + 61s) and 1,000
+        // live buckets at t0 + 58s (still below or at their limit at t0 + 61s).
+        let t1 = t0 + Duration::from_secs(58);
+        assert!(rl.allow_at("live-under", 10, t1));
+        assert!(rl.allow_at("live-limited", 1, t1));
+        assert!(!rl.allow_at("live-limited", 1, t1));
+        for i in 0..998 {
+            assert!(rl.allow_at(&format!("live-{i}"), 10, t1));
+        }
+        // Force `last_prune` to t1 so t2 (t1 + 3s) sits inside RATE_LIMIT_PRUNE_INTERVAL (5s).
+        rl.inner.lock().unwrap().last_prune = Some(t1);
+        assert_eq!(rl.tracked_keys(), MAX_RATE_LIMIT_BUCKETS);
+
+        let t2 = t1 + Duration::from_secs(3); // t0 + 61s: all `old-*` buckets are now expired.
+        assert!(rl.allow_at("newcomer", 10, t2));
+        // Both live buckets survived because expired `old-*` buckets (even though their VecDeque
+        // still holds 1 hit == limit) were ranked ahead of live ones.
+        assert!(!rl.allow_at("live-limited", 1, t2));
+        let guard = rl.inner.lock().unwrap();
+        assert!(guard.buckets.contains_key("live-under"));
+        let remaining_old = guard
+            .buckets
+            .keys()
+            .filter(|k| k.starts_with("old-"))
+            .count();
+        assert_eq!(remaining_old, 8_000);
+    }
+
+    #[test]
+    fn bucket_is_limited_at_respects_sliding_window() {
+        let t0 = Instant::now();
+        let window = Duration::from_secs(60);
+        let b = Bucket {
+            hits: VecDeque::from([t0, t0 + Duration::from_secs(30)]),
+            last_seen: t0 + Duration::from_secs(30),
+            limit: 2,
+        };
+        assert!(b.is_limited_at(t0 + Duration::from_secs(59), window));
+        // Once the older hit ages out at t0 + 60s, only 1 of 2 hits remains inside the window.
+        assert!(!b.is_limited_at(t0 + Duration::from_secs(60), window));
+        assert!(b.has_live_hit(t0 + Duration::from_secs(89), window));
+        assert!(!b.has_live_hit(t0 + Duration::from_secs(90), window));
     }
 }

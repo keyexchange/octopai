@@ -2049,10 +2049,19 @@ mod reviewer_verdicts {
             "approve"
         );
         assert_eq!(
+            verdict("```\n{\"verdict\":\"approve\",\"reason\":\"ok\"}\n```"),
+            "approve"
+        );
+        assert_eq!(
+            verdict("```JSON\n{\"verdict\":\"approve\",\"reason\":\"ok\"}\n```"),
+            "approve"
+        );
+        assert_eq!(
             verdict("<think>hmm</think>{\"verdict\":\"approve\",\"reason\":\"ok\"}"),
             "approve"
         );
-        // Anything around the object, or a second object, and it is no longer an approval.
+        // Anything around the object, a second object, an unclosed or non-json fence, or a
+        // mid-reply / trailing think block is no longer an approval.
         for reply in [
             r#"Sure: {"verdict":"approve","reason":"ok"}"#,
             r#"{"verdict":"approve","reason":"ok"} thanks"#,
@@ -2062,6 +2071,14 @@ mod reviewer_verdicts {
             r#"{"verdict":["approve"]}"#,
             r#"{"result":{"verdict":"approve"}}"#,
             "```json\n{\"verdict\":\"approve\"}\n```\nmore",
+            "```json\n{\"verdict\":\"approve\"}",
+            "```reject\n{\"verdict\":\"approve\"}\n```",
+            "```text\n{\"verdict\":\"approve\"}\n```",
+            r#"{"ver<think>x</think>dict":"approve"}"#,
+            r#"{"verdict":"app<think>x</think>rove"}"#,
+            r#"{<think>x</think>"verdict":"approve"}"#,
+            r#"{"verdict":"approve"}<think>x</think>"#,
+            r#"{"ver<think>x</think>dict":"reject"}"#,
         ] {
             assert_eq!(verdict(reply), "abstain", "{reply}");
         }
@@ -2265,7 +2282,7 @@ fn ipv4_mapped_trusted_proxy_entries_match_and_malformed_prefixes_stop_startup()
         ("::ffff:10.0.0.0/8", "10.0.0.0/8"),
         ("::ffff:10.0.0.0/88", "10.0.0.0/N"),
         ("::ffff:10.0.0.0/95", "10.0.0.0/N"),
-        ("::1/64", "::/64"),
+        ("::1/64", "::1"),
         ("10.0.0.1/8", "10.0.0.0/8"),
         ("::ffff:10.0.0.1/104", "10.0.0.0/8"),
         ("2001:db8::1/32", "2001:db8::/32"),
@@ -2294,6 +2311,39 @@ fn ipv4_mapped_trusted_proxy_entries_match_and_malformed_prefixes_stop_startup()
         cfg.security.trusted_proxies = vec![good.to_string()];
         cfg.validate().unwrap_or_else(|e| panic!("'{good}': {e}"));
     }
+
+    // Non-mapped IPv6 ranges (including ::/0, ::/64, ::/80, and ::fffe:0:0/95) must NOT match
+    // IPv4 peers (direct or IPv4-mapped) and must not let an IPv4 peer spoof X-Forwarded-For.
+    let mut ipv6_fwd = HeaderMap::new();
+    ipv6_fwd.insert("x-forwarded-for", "2001:db8:cafe::1".parse().unwrap());
+    for v6_range in ["::/0", "::/64", "::/80", "::fffe:0:0/95"] {
+        let entries = vec![v6_range.to_string()];
+        for peer in ["192.0.2.99", "::ffff:192.0.2.99"] {
+            assert_eq!(
+                client_key(Some(ip(peer)), &ipv6_fwd, &entries),
+                "192.0.2.99",
+                "IPv6 range {v6_range} must not trust IPv4 peer {peer}"
+            );
+        }
+    }
+    // ::/0 still trusts genuine IPv6 peers (without treating an IPv4 XFF entry as trusted), and
+    // ::ffff:0:0/96 trusts IPv4 peers (without treating an IPv6 XFF entry as trusted).
+    assert_eq!(
+        client_key(Some(ip("2001:db8::9")), &fwd, &["::/0".to_string()]),
+        "203.0.113.5"
+    );
+    assert_eq!(
+        client_key(Some(ip("fd00::1")), &ipv6_fwd, &["fd00::/8".to_string()]),
+        "2001:db8:cafe::/64"
+    );
+    assert_eq!(
+        client_key(
+            Some(ip("192.0.2.99")),
+            &ipv6_fwd,
+            &["::ffff:0:0/96".to_string()]
+        ),
+        "2001:db8:cafe::/64"
+    );
 }
 
 #[tokio::test]

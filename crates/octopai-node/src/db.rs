@@ -15,7 +15,7 @@ use octopai_ledger::{
     Mandate, LEDGER_GENESIS_HASH,
 };
 use octopai_sandbox::builtin_modules;
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::path::Path;
@@ -80,13 +80,19 @@ pub fn open_and_init(
             }
         }
     }
+    // Inspect an existing file read-only before opening read-write or changing mode bits so a
+    // refused 1.0.x database is left untouched on disk (no WAL checkpoint or chmod).
+    if db_path.exists() {
+        if let Ok(ro) = Connection::open_with_flags(
+            db_path,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        ) {
+            let _ = ro.execute_batch("PRAGMA busy_timeout = 5000; PRAGMA trusted_schema = OFF;");
+            refuse_unmigrated_1_0_database(&ro)?;
+        }
+    }
     let conn =
         Connection::open(db_path).with_context(|| format!("open sqlite {}", db_path.display()))?;
-    #[cfg(unix)]
-    if db_path.exists() {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(db_path, std::fs::Permissions::from_mode(0o600));
-    }
     let res = init_conn(conn, secret_box)?;
     #[cfg(unix)]
     {
@@ -110,13 +116,16 @@ pub fn open_memory(secret_box: &SecretBox) -> Result<(Connection, HybridIdentity
 
 fn init_conn(conn: Connection, secret_box: &SecretBox) -> Result<(Connection, HybridIdentity)> {
     conn.execute_batch(
-        "PRAGMA journal_mode = WAL;
-         PRAGMA synchronous = NORMAL;
-         PRAGMA foreign_keys = ON;
-         PRAGMA busy_timeout = 5000;
+        "PRAGMA busy_timeout = 5000;
          PRAGMA trusted_schema = OFF;",
     )?;
+    // Check before enabling WAL so a refused 1.0 database file is not modified on disk.
     refuse_unmigrated_1_0_database(&conn)?;
+    conn.execute_batch(
+        "PRAGMA journal_mode = WAL;
+         PRAGMA synchronous = NORMAL;
+         PRAGMA foreign_keys = ON;",
+    )?;
     migrate(&conn)?;
     stamp_data_format(&conn)?;
     let identity = load_or_create_node_identity(&conn, secret_box)?;
@@ -763,8 +772,17 @@ fn bootstrap_wasm(conn: &Connection) -> Result<()> {
     for (info, bytes) in builtin_modules() {
         let exports_json = serde_json::to_string(&info.exports)?;
         conn.execute(
-            "INSERT OR IGNORE INTO wasm_modules (id, workspace_id, name, description, builtin, size_bytes, blake3, exports_json, wasm_bytes, created_at)
-             VALUES (?1, 'global', ?2, ?3, 1, ?4, ?5, ?6, ?7, ?8)",
+            "INSERT INTO wasm_modules (id, workspace_id, name, description, builtin, size_bytes, blake3, exports_json, wasm_bytes, created_at)
+             VALUES (?1, 'global', ?2, ?3, 1, ?4, ?5, ?6, ?7, ?8)
+             ON CONFLICT(id) DO UPDATE SET
+                 workspace_id = 'global',
+                 name = excluded.name,
+                 description = excluded.description,
+                 size_bytes = excluded.size_bytes,
+                 blake3 = excluded.blake3,
+                 exports_json = excluded.exports_json,
+                 wasm_bytes = excluded.wasm_bytes
+             WHERE wasm_modules.builtin = 1 AND wasm_modules.blake3 != excluded.blake3",
             params![
                 info.id,
                 info.name,

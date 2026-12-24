@@ -3,12 +3,12 @@
 
 use crate::db;
 use crate::error::{ApiError, ApiResult};
-use crate::state::{authenticate, Role, SharedState};
+use crate::state::{authenticate, check_model_name, Role, SharedState};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::Json;
 use chrono::{DateTime, Utc};
-use octopai_fabric::{is_inference_provider_kind, validate_model_id};
+use octopai_fabric::is_inference_provider_kind;
 use rusqlite::{params, OptionalExtension};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -123,17 +123,10 @@ pub async fn set_arm_model(
         .model
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty());
-    if let Some(m) = model.as_deref() {
-        if m.len() > 128 || m.chars().any(|c| c.is_whitespace() || c.is_control()) {
-            return Err(ApiError::bad_request(
-                "model must be 1 to 128 characters with no spaces or control characters.",
-            ));
-        }
-        if provider_id.is_none() {
-            return Err(ApiError::bad_request(
-                "A model override needs a provider_id: the model name is sent to that provider.",
-            ));
-        }
+    if model.is_some() && provider_id.is_none() {
+        return Err(ApiError::bad_request(
+            "A model override needs a provider_id: the model name is sent to that provider.",
+        ));
     }
     let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
     arm_exists(&conn, &id)?;
@@ -160,9 +153,7 @@ pub async fn set_arm_model(
                 "Effective model is empty; pass a non-empty \"model\" override or update the provider's model.",
             ));
         }
-        if kind == "gemini" {
-            validate_model_id(effective_model).map_err(|e| ApiError::bad_request(e.to_string()))?;
-        }
+        check_model_name(&kind, effective_model)?;
     }
     conn.execute(
         "UPDATE arms SET default_provider_id = ?1, default_model = ?2 WHERE id = ?3",

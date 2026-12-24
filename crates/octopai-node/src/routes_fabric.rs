@@ -2,7 +2,7 @@
 
 use crate::db;
 use crate::error::{ApiError, ApiResult};
-use crate::state::{authenticate, Role, SharedState};
+use crate::state::{authenticate, Role, SharedState, MAX_MEMORY_QUERY_BYTES};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::Json;
@@ -928,19 +928,25 @@ pub async fn search_memory(
     if q.is_empty() {
         return Err(ApiError::bad_request("Query cannot be empty."));
     }
-    // Copy the rows under the lock, score them after releasing it, then record the hits.
+    if q.len() > MAX_MEMORY_QUERY_BYTES {
+        return Err(ApiError::bad_request(format!(
+            "Query must be at most {MAX_MEMORY_QUERY_BYTES} bytes."
+        )));
+    }
+    // Copy the rows under the lock, score them off the request thread after releasing it,
+    // then record the hits.
     let items = {
         let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
         load_workspace_memories(&conn, &user.workspace_id, req.tiers.as_deref())
             .map_err(|e| ApiError::internal("mem_search", e))?
     };
-    let resp = search_memories(
-        &items,
-        q,
-        req.top_k.unwrap_or(8),
-        req.use_binary_prefilter.unwrap_or(true),
-    );
-    drop(items);
+    let q_owned = q.to_string();
+    let top_k = req.top_k.unwrap_or(8);
+    let prefilter = req.use_binary_prefilter.unwrap_or(true);
+    let resp =
+        tokio::task::spawn_blocking(move || search_memories(&items, &q_owned, top_k, prefilter))
+            .await
+            .map_err(|e| ApiError::internal("mem_search_join", e))?;
     let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
     for hit in &resp.results {
         let _ = conn.execute(

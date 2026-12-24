@@ -709,9 +709,9 @@ Merkle Anchor (GET /api/v1/ledger/anchor):
     ["OCTOPAI_ALLOW_PUBLIC_REGISTRATION", "false", "false", "Overrides security.allow_public_registration in TOML (self-service sign-up is off unless turned on)"],
     ["OCTOPAI_MAX_REGISTERED_WORKSPACES", "100", "100", "Overrides security.max_registered_workspaces: registration returns 403 at this many self-registered workspaces"],
     ["OCTOPAI_FORCE_SECURE_COOKIES", "false", "true", "Forces __Host- + Secure cookies and HSTS behind a TLS-terminating proxy (always forced when OCTOPAI_ENV=production)"],
-    ["OCTOPAI_TRUSTED_PROXIES", "Unset", "127.0.0.1,::1", "Comma-separated trusted reverse-proxy IPs allowed to supply X-Forwarded-For for rate limiting"],
-    ["OCTOPAI_RATE_LIMIT_PER_MINUTE", "240", "180", "Overrides security.rate_limit_per_minute in TOML"],
-    ["OCTOPAI_AUTH_RATE_LIMIT_PER_MINUTE", "30", "15", "Overrides security.auth_rate_limit_per_minute in TOML"],
+    ["OCTOPAI_TRUSTED_PROXIES", "Unset", "127.0.0.1,::1", "Comma-separated trusted reverse-proxy IPs or network-address CIDRs for X-Forwarded-For. Non-mapped IPv6 ranges match IPv6 only; IPv4-mapped ranges require /96 or longer; invalid entries stop startup"],
+    ["OCTOPAI_RATE_LIMIT_PER_MINUTE", "240", "180", "Overrides security.rate_limit_per_minute in TOML (0 or non-integer stops startup)"],
+    ["OCTOPAI_AUTH_RATE_LIMIT_PER_MINUTE", "30", "15", "Overrides security.auth_rate_limit_per_minute in TOML (0 or non-integer stops startup)"],
     ["OCTOPAI_MAX_STREAMS_TOTAL", "256", "256", "Overrides security.max_streams_total: most live event streams and voice sockets on the node"],
     ["OCTOPAI_MAX_STREAMS_PER_USER", "8", "8", "Overrides security.max_streams_per_user: most live event streams and voice sockets for one user"],
     ["OCTOPAI_MEMORY_SHARING", "local_only", "local_only", "Who may receive workspace memories: none, local_only, or all"],
@@ -740,7 +740,14 @@ Merkle Anchor (GET /api/v1/ledger/anchor):
     ["security.max_streams_total", "256", "256", "Most live event streams and voice sockets on the node"],
     ["security.max_streams_per_user", "8", "8", "Most live event streams and voice sockets for one user"],
     ["security.stream_recheck_seconds", "30", "30", "How often an open stream re-checks its session or API key"],
-    ["memory.working_budget_tokens", "4096", "8192", "Working-tier token budget before eviction to Semantic"]
+    ["memory.working_budget_tokens", "4096", "8192", "Working-tier token budget before eviction to Semantic"],
+    ["trust.completed_delta", "0.002", "0.002", "TOML trust increment on task completion without approval (0..=1)"],
+    ["trust.approved_delta", "0.005", "0.005", "TOML trust increment on reviewer approval (0..=1)"],
+    ["trust.rejected_delta", "-0.05", "-0.05", "TOML trust change on reviewer rejection (-1..=0)"],
+    ["trust.slash_delta", "-0.35", "-0.35", "TOML trust change when slashed for equivocation (-1..=0)"],
+    ["trust.min", "0.10", "0.10", "TOML lower bound for arm trust scores (0..=1, below trust.max)"],
+    ["trust.max", "0.999", "0.999", "TOML upper bound for arm trust scores (0..=1)"],
+    ["trust.rehabilitate_floor", "0.80", "0.80", "TOML minimum trust score restored on rehabilitation (within min..=max)"]
   ];
 
   const MATRIX = [

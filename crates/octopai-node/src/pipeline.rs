@@ -304,11 +304,13 @@ pub const REVIEW_JOBS: &[(&str, &str)] = &[
 /// everything after it, and a stray `</think>` is removed. Runs in one pass over the input.
 ///
 /// The second value is `true` when the reply has at most one reasoning block and that block is
-/// well formed and plain: one opener, its closer, no closer without an opener, and nothing
-/// inside it that looks like a verdict (no braces, and neither "verdict" nor "reject"). Only
-/// then can the text that remains be trusted to be the whole of the reviewer's own answer; a
-/// reviewer that quotes a closing tag from the answer under review could otherwise end its own
-/// block early and leave a quoted approval standing alone.
+/// well formed and plain: one opener at the start of the trimmed reply, its closer, no closer
+/// without an opener, and nothing inside it that looks like a verdict (no braces, and neither
+/// "verdict" nor "reject"). Only then can the text that remains be trusted to be the whole of the
+/// reviewer's own answer; a reviewer that quotes a closing tag from the answer under review could
+/// otherwise end its own block early and leave a quoted approval standing alone. Removed tags are
+/// replaced with a space separator when adjacent to non-whitespace so mid-token tags cannot splice
+/// two fragments into one identifier or string.
 fn strip_think_blocks(input: &str) -> (String, bool) {
     const OPEN: &str = "<think>";
     const CLOSE: &str = "</think>";
@@ -318,8 +320,14 @@ fn strip_think_blocks(input: &str) -> (String, bool) {
     if opens.is_empty() && closes.is_empty() {
         return (input.to_string(), true);
     }
-    let mut plain = opens.len() <= 1;
+    let leading_ws = input.len() - input.trim_start().len();
+    let mut plain = opens.len() == 1 && closes.len() == 1 && opens[0] == leading_ws;
     let mut out = String::with_capacity(input.len());
+    let push_sep = |buf: &mut String| {
+        if !buf.is_empty() && !buf.ends_with(char::is_whitespace) {
+            buf.push(' ');
+        }
+    };
     let (mut oi, mut ci, mut pos) = (0usize, 0usize, 0usize);
     loop {
         while opens.get(oi).is_some_and(|&o| o < pos) {
@@ -333,6 +341,7 @@ fn strip_think_blocks(input: &str) -> (String, bool) {
             (open, Some(c)) if open.is_none_or(|o| c < o) => {
                 plain = false;
                 out.push_str(&input[pos..c]);
+                push_sep(&mut out);
                 pos = c + CLOSE.len();
             }
             // An opening tag: drop through its closing tag, or to the end if it never closes.
@@ -347,6 +356,7 @@ fn strip_think_blocks(input: &str) -> (String, bool) {
                         {
                             plain = false;
                         }
+                        push_sep(&mut out);
                         pos = c + CLOSE.len();
                     }
                     None => return (out, false),
@@ -439,11 +449,11 @@ impl<'de> Deserialize<'de> for VerdictObject {
 
 /// Parse a reviewer reply into `(verdict, reason)`. The parser fails closed:
 ///
-/// * `approve` comes only from a clean reply. After at most one plain `<think>` block (see
-///   [`strip_think_blocks`]), surrounding whitespace, and one optional code fence whose opening
-///   line holds at most a language word are removed, the whole reply must be exactly one JSON
-///   object with exactly one `verdict` key (lowercase, not repeated, no look-alike key such as
-///   `Verdict` or `"verdict "`) whose value is an approval.
+/// * `approve` comes only from a clean reply. After at most one plain `<think>` block at the start
+///   of the trimmed reply (see [`strip_think_blocks`]), surrounding whitespace, and one optional
+///   closed code fence whose opening line is empty or `json` are removed, the whole reply must be
+///   exactly one JSON object with exactly one `verdict` key (lowercase, not repeated, no look-alike
+///   key such as `Verdict` or `"verdict "`) whose value is an approval.
 /// * Any other reply never yields `approve`. It yields `reject` only if every top-level `{` in it
 ///   parses as a complete JSON object, at least one of those objects says reject, and none says
 ///   approve or carries an ambiguous `verdict` (repeated key, other letter case, non-string).
@@ -456,7 +466,8 @@ impl<'de> Deserialize<'de> for VerdictObject {
 pub fn parse_review_verdict(text: &str) -> (&'static str, String) {
     let (cleaned, plain_reasoning) = strip_think_blocks(text);
     let trimmed = cleaned.trim();
-    // The opening fence line may carry one language word (letters only) and nothing else.
+    // A clean fence must have an empty or `json` info string (ASCII case-insensitive) and a
+    // matching closing ``` fence.
     let mut plain_fence = true;
     let reply = if let Some(rest) = trimmed.strip_prefix("```") {
         let (info, body) = match rest.find('\n') {
@@ -464,8 +475,13 @@ pub fn parse_review_verdict(text: &str) -> (&'static str, String) {
             None => (rest, ""),
         };
         let info = info.trim();
-        plain_fence = info.len() <= 16 && info.bytes().all(|b| b.is_ascii_alphabetic());
-        body.trim().strip_suffix("```").unwrap_or(body).trim()
+        let allowed_info = info.is_empty() || info.eq_ignore_ascii_case("json");
+        let (inner, closed) = match body.trim_end().strip_suffix("```") {
+            Some(stripped) => (stripped.trim(), true),
+            None => (body.trim(), false),
+        };
+        plain_fence = allowed_info && closed;
+        inner
     } else {
         trimmed
     };
@@ -802,9 +818,11 @@ async fn run_task(state: &SharedState, user: &AuthUser, req: RouteTaskReq) -> Ap
     let recalled = if indexed.is_empty() {
         Vec::new()
     } else {
-        search_memories(&indexed, &prompt, 3, true).results
+        let q = prompt.clone();
+        tokio::task::spawn_blocking(move || search_memories(&indexed, &q, 3, true).results)
+            .await
+            .map_err(|e| ApiError::internal("rt_mem_search", e))?
     };
-    drop(indexed);
     let memory_ms = t_mem.elapsed().as_secs_f64() * 1000.0;
 
     // ---- 1. Route, reserve, and record (one transaction) -----------------------------------
