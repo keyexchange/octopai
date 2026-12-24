@@ -44,7 +44,7 @@ bs58 = "0.5"
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde", "std"] }
 clap = { version = "4", features = ["derive", "env"] }
 ed25519-dalek = { version = "2.1", features = ["rand_core", "serde"] }
-fips204 = "0.4"
+fips204 = "0.5.2"
 futures-util = "0.3"
 hex = "0.4"
 http-body-util = "0.1"
@@ -52,9 +52,8 @@ hyper-util = { version = "0.1", features = ["tokio", "server-auto", "service"] }
 lz4_flex = "0.11.7"
 rand = "0.8"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
-rusqlite = { version = "0.32", features = ["bundled"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
-rustls-pemfile = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 subtle = "2.6"

@@ -468,7 +468,7 @@ sqlite3 /var/lib/octopai/octopai.db ".backup '/var/backups/octopai-snap.db'"`
       name: "octopai-crypto",
       path: "crates/octopai-crypto",
       tier: "Tier 1",
-      deps: ["ed25519-dalek 2.1", "fips204 0.4", "blake3 1.5", "argon2 0.5", "aes-gcm 0.10", "subtle 2.6", "zeroize 1.8", "bs58 0.5"],
+      deps: ["ed25519-dalek 2.1", "fips204 0.5.2", "blake3 1.5", "argon2 0.5", "aes-gcm 0.10", "subtle 2.6", "zeroize 1.8", "bs58 0.5"],
       summary: "Hybrid Ed25519 + FIPS 204 ML-DSA-65 signatures, did:key encoding, BLAKE3 hashing & Merkle trees, Argon2id, AES-256-GCM sealing, capability tokens, and constant-time checks.",
       invariants: ["#![forbid(unsafe_code)]", "Strict Ed25519 verification (verify_strict)", "Unique 16-byte OS-CSPRNG salt per Argon2id hash", "Unique nonce per AES-256-GCM seal", "Constant-time comparison for API keys & sessions"]
     },
@@ -524,7 +524,7 @@ sqlite3 /var/lib/octopai/octopai.db ".backup '/var/backups/octopai-snap.db'"`
       name: "octopai-node",
       path: "crates/octopai-node",
       tier: "Tier 5",
-      deps: ["axum 0.8", "tokio 1", "rustls 0.23", "rusqlite 0.32 (bundled)", "tower-http 0.6", "clap 4", "toml 0.8"],
+      deps: ["axum 0.8", "tokio 1", "rustls 0.23", "rusqlite 0.44 (bundled)", "tower-http 0.6", "clap 4", "toml 0.8"],
       summary: "Ships octopai-node (HTTP/TLS 1.3 / 1.2, SQLite WAL, auth/RBAC/CSRF/rate-limit/CSP, SSE, 16 kHz PCM WebSocket, static serving) and octopai-cli.",
       invariants: ["Method allow-list: GET, HEAD, POST, OPTIONS", "100% parameterized SQL", "Canonical path-boundary check; dotfiles blocked", "Fails closed in production without OCTOPAI_MASTER_KEY"]
     }
