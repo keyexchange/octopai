@@ -57,3 +57,13 @@ execute_timeout_secs = 30
 refund_on_reject = true
 default_reviewers = 2
 timeout_secs = 20
+
+[trust]
+# How an arm's trust score (one input to routing) moves after each event.
+completed_delta = 0.002     # completed, not reviewed or review inconclusive
+approved_delta = 0.005      # completed, reviewers approved
+rejected_delta = -0.05      # reviewers rejected the answer
+slash_delta = -0.35         # slashed for equivocation
+min = 0.10
+max = 0.999
+rehabilitate_floor = 0.80   # an admin rehabilitating an arm raises it to at least this

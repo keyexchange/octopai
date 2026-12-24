@@ -15,6 +15,9 @@ use serde_json::{json, Value};
 
 /// A reviewer with at least this many reviews and zero rejections is flagged.
 pub const NEVER_REJECTS_MIN_REVIEWS: i64 = 20;
+/// Approve/reject verdicts needed before a reviewer that has never approved is flagged. Abstentions
+/// are not counted: they do not lower an arm's trust.
+pub const ALWAYS_REJECTS_MIN_VERDICTS: i64 = 20;
 
 fn arm_exists(conn: &rusqlite::Connection, id: &str) -> ApiResult<()> {
     let n: i64 = conn
@@ -345,6 +348,7 @@ pub async fn review_stats(
                 "reject_rate": if decided > 0 { Some(((reject as f64 / decided as f64) * 1000.0).round() / 1000.0) } else { None },
                 "same_model_as_executor": same,
                 "never_rejects": total >= NEVER_REJECTS_MIN_REVIEWS && reject == 0,
+                "always_rejects": decided >= ALWAYS_REJECTS_MIN_VERDICTS && approve == 0,
             }))
         })
         .map_err(|e| ApiError::internal("rv_stats_q", e))?
@@ -353,6 +357,7 @@ pub async fn review_stats(
     Ok(Json(json!({
         "reviewers": rows,
         "never_rejects_threshold": NEVER_REJECTS_MIN_REVIEWS,
-        "note": "A reviewer that never rejects after many reviews is probably not checking.",
+        "always_rejects_threshold": ALWAYS_REJECTS_MIN_VERDICTS,
+        "note": "A reviewer that never rejects after many reviews is probably not checking. One that rejects everything lowers the trust of arms that may be doing good work.",
     })))
 }

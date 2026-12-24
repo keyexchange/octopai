@@ -15,6 +15,7 @@ pub struct AppConfig {
     pub voice: VoiceConfig,
     pub providers: ProvidersConfig,
     pub review: ReviewConfig,
+    pub trust: TrustConfig,
 }
 
 /// Who may receive workspace memories as reference material.
@@ -91,6 +92,82 @@ impl Default for ReviewConfig {
             default_reviewers: 2,
             timeout_secs: 20,
         }
+    }
+}
+
+/// How an arm's trust score moves. Trust is one of the inputs to routing (see
+/// `RoutingStrategy::weights`) and is kept between `min` and `max`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TrustConfig {
+    /// Added when a task completes without an approving review (not reviewed, or inconclusive).
+    pub completed_delta: f64,
+    /// Added when a task completes and its reviewers approved the answer.
+    pub approved_delta: f64,
+    /// Added (so zero or negative) when reviewers reject the answer.
+    pub rejected_delta: f64,
+    /// Added (so zero or negative) when the arm is slashed for equivocation.
+    pub slash_delta: f64,
+    /// Lowest score an adjustment can leave.
+    pub min: f64,
+    /// Highest score an adjustment can leave.
+    pub max: f64,
+    /// Rehabilitating a quarantined arm raises its score to at least this value.
+    pub rehabilitate_floor: f64,
+}
+
+impl Default for TrustConfig {
+    fn default() -> Self {
+        Self {
+            completed_delta: 0.002,
+            approved_delta: 0.005,
+            rejected_delta: -0.05,
+            slash_delta: -0.35,
+            min: 0.10,
+            max: 0.999,
+            rehabilitate_floor: 0.80,
+        }
+    }
+}
+
+impl TrustConfig {
+    fn validate(&self) -> Result<()> {
+        // Range checks are false for NaN, so a non-number is refused too.
+        for (name, v) in [
+            ("completed_delta", self.completed_delta),
+            ("approved_delta", self.approved_delta),
+        ] {
+            if !(0.0..=1.0).contains(&v) {
+                bail!("trust.{name} ({v}) must be between 0 and 1");
+            }
+        }
+        for (name, v) in [
+            ("rejected_delta", self.rejected_delta),
+            ("slash_delta", self.slash_delta),
+        ] {
+            if !(-1.0..=0.0).contains(&v) {
+                bail!("trust.{name} ({v}) must be between -1 and 0; write it as a negative number");
+            }
+        }
+        if !(0.0..=1.0).contains(&self.min)
+            || !(0.0..=1.0).contains(&self.max)
+            || self.min >= self.max
+        {
+            bail!(
+                "trust.min ({}) and trust.max ({}) must be between 0 and 1, with min below max",
+                self.min,
+                self.max
+            );
+        }
+        if !(self.min..=self.max).contains(&self.rehabilitate_floor) {
+            bail!(
+                "trust.rehabilitate_floor ({}) must be between trust.min ({}) and trust.max ({})",
+                self.rehabilitate_floor,
+                self.min,
+                self.max
+            );
+        }
+        Ok(())
     }
 }
 
@@ -396,6 +473,36 @@ impl AppConfig {
                 })?;
             }
         }
+        for (name, slot) in [
+            (
+                "OCTOPAI_TRUST_COMPLETED_DELTA",
+                &mut self.trust.completed_delta,
+            ),
+            (
+                "OCTOPAI_TRUST_APPROVED_DELTA",
+                &mut self.trust.approved_delta,
+            ),
+            (
+                "OCTOPAI_TRUST_REJECTED_DELTA",
+                &mut self.trust.rejected_delta,
+            ),
+            ("OCTOPAI_TRUST_SLASH_DELTA", &mut self.trust.slash_delta),
+            ("OCTOPAI_TRUST_MIN", &mut self.trust.min),
+            ("OCTOPAI_TRUST_MAX", &mut self.trust.max),
+            (
+                "OCTOPAI_TRUST_REHABILITATE_FLOOR",
+                &mut self.trust.rehabilitate_floor,
+            ),
+        ] {
+            if let Ok(v) = std::env::var(name) {
+                if !v.trim().is_empty() {
+                    *slot = v
+                        .trim()
+                        .parse::<f64>()
+                        .with_context(|| format!("invalid {name}; set a decimal number"))?;
+                }
+            }
+        }
         Ok(())
     }
 
@@ -449,6 +556,7 @@ impl AppConfig {
                  answers within the 60 s request timeout; lower one of them"
             );
         }
+        self.trust.validate()?;
         Ok(())
     }
 
@@ -701,6 +809,24 @@ working_budget_tokens = 2048
         bad_timeout.providers.execute_timeout_secs = 40;
         bad_timeout.review.timeout_secs = 25;
         assert!(bad_timeout.validate().is_err());
+
+        type Change = fn(&mut TrustConfig);
+        let set: [(&str, Change); 8] = [
+            ("completed_delta", |t| t.completed_delta = -0.1),
+            ("approved_delta", |t| t.approved_delta = f64::NAN),
+            ("rejected_delta", |t| t.rejected_delta = 0.05),
+            ("slash_delta", |t| t.slash_delta = -1.5),
+            ("trust.min", |t| t.min = 0.999),
+            ("trust.max", |t| t.max = 1.1),
+            ("rehabilitate_floor", |t| t.rehabilitate_floor = 0.05),
+            ("rehabilitate_floor", |t| t.max = 0.7),
+        ];
+        for (name, change) in set {
+            let mut bad = AppConfig::default();
+            change(&mut bad.trust);
+            let err = bad.validate().unwrap_err().to_string();
+            assert!(err.contains(name), "{name}: {err}");
+        }
         assert_eq!(
             MemorySharing::parse("local_only"),
             Some(MemorySharing::LocalOnly)
@@ -727,10 +853,14 @@ working_budget_tokens = 2048
         // Production config file in repo parses cleanly
         let prod = AppConfig::load(Some(Path::new("../../config/production.toml")));
         assert!(prod.is_ok(), "production.toml must parse: {prod:?}");
-        assert!(prod.unwrap().validate().is_ok());
+        let prod = prod.unwrap();
+        assert!(prod.validate().is_ok());
+        assert_eq!(prod.trust, TrustConfig::default());
         let local = AppConfig::load(Some(Path::new("../../config/local_mesh.toml")));
         assert!(local.is_ok(), "local_mesh.toml must parse: {local:?}");
-        assert!(local.unwrap().validate().is_ok());
+        let local = local.unwrap();
+        assert!(local.validate().is_ok());
+        assert_eq!(local.trust, TrustConfig::default());
 
         let _ = std::fs::remove_dir_all(&dir);
     }

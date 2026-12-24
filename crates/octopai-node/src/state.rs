@@ -733,13 +733,15 @@ impl AppState {
             tx.execute(
                 "UPDATE arms SET status = 'quarantined',
                                  circuit_state = 'open',
-                                 trust_score = MAX(0.10, trust_score - 0.35),
                                  stake_ukex = MAX(0, stake_ukex - ?1),
                                  fault_mode = 'none'
                  WHERE id = ?2",
                 params![moved, slash.validator_id],
             )
             .map_err(|e| ApiError::internal("quarantine_arm", e))?;
+            let trust = &self.config.trust;
+            db::adjust_arm_trust_in_tx(tx, &slash.validator_id, trust.slash_delta, trust)
+                .map_err(|e| ApiError::internal("slash_trust", e))?;
 
             if moved > 0 {
                 db::post_ledger_entry_in_tx(

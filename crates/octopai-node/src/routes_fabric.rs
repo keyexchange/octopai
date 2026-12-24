@@ -74,9 +74,9 @@ pub async fn set_arm_fault(
     let changed = if rehab {
         conn.execute(
             "UPDATE arms SET status = 'healthy', circuit_state = 'closed', fault_mode = 'none',
-                             trust_score = MAX(trust_score, 0.80)
+                             trust_score = MAX(trust_score, ?2)
              WHERE id = ?1",
-            params![id],
+            params![id, state.config.trust.rehabilitate_floor],
         )
     } else {
         conn.execute(

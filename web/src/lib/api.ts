@@ -371,9 +371,12 @@ export const api = {
     return requestGet<{ model_calls: ModelCallRecord[] }>(`/api/v1/model-calls${qs ? `?${qs}` : ''}`);
   },
   getReviewStats: () =>
-    requestGet<{ reviewers: ReviewerStat[]; never_rejects_threshold: number; note: string }>(
-      '/api/v1/reviews/stats',
-    ),
+    requestGet<{
+      reviewers: ReviewerStat[];
+      never_rejects_threshold: number;
+      always_rejects_threshold: number;
+      note: string;
+    }>('/api/v1/reviews/stats'),
 
   // BFT consensus
   getBftStatus: () => requestGet<BftStatusResponse>('/api/v1/bft/status'),

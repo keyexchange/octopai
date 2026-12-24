@@ -13,6 +13,16 @@ All notable changes to **OctopAI** are recorded in this file. The format follows
 
 ---
 
+## [Unreleased]
+
+### Added
+
+- **Rejected answers lower an arm's trust:** when reviewers reject an answer, the answering arm's trust score drops by `0.05`; when they approve it, it rises by `0.005`. Previously a rejection left trust unchanged, so an arm that was often rejected kept its routing score. Tasks completed without an approving review still add `0.002`. Provider failures and missed quorums do not change trust.
+- **Trust settings:** the amounts, bounds, slash penalty, and rehabilitation floor were fixed in the code and are now in a `[trust]` config section with `OCTOPAI_TRUST_*` overrides. Apart from the review changes above, the defaults match the old values. Out-of-range values stop the node at startup.
+- **Reviewers that always reject:** `GET /api/v1/reviews/stats` flags a reviewer with at least 20 approve or reject verdicts and no approvals (`always_rejects`), since such a reviewer now lowers other arms' trust.
+
+---
+
 ## [1.1.1] - 2026-12-23
 
 Security and bug-fix release. No new features.

@@ -1539,7 +1539,6 @@ async fn run_task(state: &SharedState, user: &AuthUser, req: RouteTaskReq) -> Ap
             tx.execute(
                 "UPDATE arms SET tasks_completed = tasks_completed + 1,
                                  total_latency_ms = total_latency_ms + ?1,
-                                 trust_score = MIN(0.999, trust_score + 0.002),
                                  last_active_at = ?2
                  WHERE id = ?3",
                 params![total_ms, now, chosen_arm.id],
@@ -1551,6 +1550,19 @@ async fn run_task(state: &SharedState, user: &AuthUser, req: RouteTaskReq) -> Ap
             )
         }
         .map_err(|e| ApiError::internal("arm_stats", e))?;
+        // Only a judgement of the answer lowers trust here. A missed quorum or a provider failure
+        // says nothing about the arm's answer, so neither changes it.
+        let trust = &state.config.trust;
+        let trust_delta = match (status.as_str(), review_status.as_str()) {
+            ("completed", "approved") => Some(trust.approved_delta),
+            ("completed", _) => Some(trust.completed_delta),
+            ("rejected", _) => Some(trust.rejected_delta),
+            _ => None,
+        };
+        if let Some(delta) = trust_delta {
+            db::adjust_arm_trust_in_tx(&tx, &chosen_arm.id, delta, trust)
+                .map_err(|e| ApiError::internal("arm_trust", e))?;
+        }
 
         let mut task = base_record.clone();
         let fields = json!({

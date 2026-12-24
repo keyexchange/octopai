@@ -185,7 +185,7 @@ curl -sf -X POST http://127.0.0.1:8080/api/v1/arms/arm-vega/fault \
 | `GET` | `/api/v1/model-calls?task_id=&limit=100` | `viewer+` | External model calls in the caller's workspace with tokens, cost, status, and errors |
 | `GET` | `/api/v1/model-prices` | `viewer+` | Dated price list (integer micro-USD per million tokens) |
 | `POST` | `/api/v1/model-prices` | `admin` | Add a dated price `{ model, provider_kind?, input_usd_per_mtok, output_usd_per_mtok, effective_from?, note? }` (append-only) |
-| `GET` | `/api/v1/reviews/stats` | `viewer+` | Per-reviewer approve/reject/abstain counts, `reject_rate`, and `never_rejects` flag |
+| `GET` | `/api/v1/reviews/stats` | `viewer+` | Per-reviewer approve/reject/abstain counts, `reject_rate`, and `never_rejects` and `always_rejects` flags |
 
 Valid `strategy` values: `balanced`, `lowest_latency`, `lowest_cost`, `highest_trust`, `privacy_first`.
 

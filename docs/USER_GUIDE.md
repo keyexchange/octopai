@@ -68,7 +68,7 @@ Send a prompt or structured JSON context through the multi-objective router:
    - `balanced` — blends capability match, trust, latency, cost, and locality.
    - `lowest_latency` — favors the fastest responsive arm.
    - `lowest_cost` — favors the lowest `base_cost_ukex` (for example Pearl at `350` ukex or Vega at `400` ukex).
-   - `highest_trust` — favors arms with the strongest trust score and clean BFT record.
+   - `highest_trust` — favors arms with the strongest trust score: few rejected answers and a clean BFT record.
    - `privacy_first` — favors local `edge` and `enclave` arms over `cloud` tiers.
 3. Click **Preview Route** to inspect every arm's `CandidateScore` (and any `exclusion_reason`) with **zero ledger charge**.
 4. Toggle **Require BFT** (runs a signed consensus round over the task provenance record before finalizing), **Compress Payload** (encodes `context_json` or the task envelope with TOON), and optional **Review answer before the vote** (asks other arms to approve or reject the answer with signed reasons; requires an LLM provider), set `max_budget_ukex`, and optionally attach an **AP2 mandate** or **preferred provider**.

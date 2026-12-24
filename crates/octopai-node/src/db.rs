@@ -1275,6 +1275,19 @@ pub fn reserve_mandate_in_tx(
     Ok(changed == 1)
 }
 
+/// Move an arm's trust score by `delta`, keeping it between the configured bounds.
+pub fn adjust_arm_trust_in_tx(
+    tx: &Connection,
+    arm_id: &str,
+    delta: f64,
+    trust: &crate::config::TrustConfig,
+) -> rusqlite::Result<usize> {
+    tx.execute(
+        "UPDATE arms SET trust_score = MAX(?1, MIN(?2, trust_score + ?3)) WHERE id = ?4",
+        params![trust.min, trust.max, delta, arm_id],
+    )
+}
+
 /// Close any model calls for `task_id` that are still `started` (used when aborting a task after
 /// an unexpected post-reservation failure).
 pub fn close_started_model_calls_in_tx(

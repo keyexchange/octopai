@@ -75,7 +75,8 @@ At node start, `recover_interrupted_tasks` refunds every escrow still `pending`,
 - Policy is `any_reject`: one rejection rejects the answer; all-approve approves; anything else (unparseable or failed reviewer calls) is `inconclusive`. Output that cannot be parsed is never treated as approval.
 - Without a connected model the review status is `not_reviewed`, never `approved`.
 - A rejected answer has `status: "rejected"`. With `review.refund_on_reject = true` (default) the fee is refunded; the provider cost of the extra calls is still recorded in `model_calls`.
-- Reviews are signed by the reviewer arm key, stored append-only in `task_reviews`, and their digest is included in the BFT payload. `GET /api/v1/reviews/stats` shows each reviewer's reject rate and flags reviewers that never reject.
+- Reviews are signed by the reviewer arm key, stored append-only in `task_reviews`, and their digest is included in the BFT payload. `GET /api/v1/reviews/stats` shows each reviewer's reject rate and flags reviewers that never reject or always reject.
+- Reviews move the answering arm's trust score: an approval raises it slightly, a rejection lowers it (see `trust_component` below).
 
 The task record keeps these separate: `integrity.signed` / `integrity.bft_committed` (record integrity) versus `review.status` / `integrity.reviewed` (answer quality).
 
@@ -86,7 +87,7 @@ The task record keeps these separate: `integrity.signed` / `integrity.bft_commit
 Each candidate arm receives a `CandidateScore` combining five normalized components weighted by the chosen `strategy` (`balanced`, `lowest_latency`, `lowest_cost`, `highest_trust`, `privacy_first`):
 
 - `capability_component` — match against requested or inferred capability.
-- `trust_component` — arm `trust_score` in `[0, 1]`, lowered by faults and slashing.
+- `trust_component` — arm `trust_score` in `[0, 1]`. It rises a little when a task completes (more when reviewers approved the answer) and falls when reviewers reject an answer or the arm is slashed. Provider failures and missed quorums do not change it. The amounts and bounds are set in the `[trust]` config section. Trust is one of five components, so a few rejections rarely outweigh a strong capability match; `highest_trust` reacts the most.
 - `latency_component` — observed arm responsiveness (neutral when no prior runs exist).
 - `cost_component` — inverse of `base_cost_ukex` relative to budget.
 - `locality_component` — tier preference (`edge` / `enclave` / `core` / `cloud`).

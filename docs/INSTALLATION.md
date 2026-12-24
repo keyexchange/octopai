@@ -254,8 +254,15 @@ In production, issue certificates from ACME / [Let's Encrypt](https://letsencryp
 | `[review] refund_on_reject` | `true` | `true` |
 | `[review] default_reviewers` | `2` | `2` (`1..=3`) |
 | `[review] timeout_secs` | `20` | `20` |
+| `[trust] completed_delta` | `0.002` | `0.002` |
+| `[trust] approved_delta` | `0.005` | `0.005` |
+| `[trust] rejected_delta` | `-0.05` | `-0.05` |
+| `[trust] slash_delta` | `-0.35` | `-0.35` |
+| `[trust] min` | `0.10` | `0.10` |
+| `[trust] max` | `0.999` | `0.999` |
+| `[trust] rehabilitate_floor` | `0.80` | `0.80` |
 
-Both `config/local_mesh.toml` and `config/production.toml` expose the `[providers]` and `[review]` sections:
+Both `config/local_mesh.toml` and `config/production.toml` expose the `[providers]`, `[review]`, and `[trust]` sections:
 
 ```toml
 [providers]
@@ -268,6 +275,16 @@ execute_timeout_secs = 30
 refund_on_reject = true
 default_reviewers = 2           # 1..=3
 timeout_secs = 20               # execute_timeout_secs + timeout_secs <= 58
+
+[trust]
+# How an arm's trust score (one input to routing) moves after each event.
+completed_delta = 0.002     # completed, not reviewed or review inconclusive
+approved_delta = 0.005      # completed, reviewers approved
+rejected_delta = -0.05      # reviewers rejected the answer
+slash_delta = -0.35         # slashed for equivocation
+min = 0.10
+max = 0.999
+rehabilitate_floor = 0.80   # an admin rehabilitating an arm raises it to at least this
 ```
 
 ### Environment Variable Reference
@@ -303,6 +320,13 @@ Environment variables override matching values from the TOML config file (invali
 | `OCTOPAI_REVIEW_REFUND_ON_REJECT` | No | `true` | Refund held KEX escrow when reviewers reject an answer |
 | `OCTOPAI_REVIEW_DEFAULT_REVIEWERS` | No | `2` | Default reviewer arm count (`1..=3`) when `review: true` |
 | `OCTOPAI_REVIEW_TIMEOUT_SECS` | No | `20` | Parallel reviewer LLM timeout in seconds |
+| `OCTOPAI_TRUST_COMPLETED_DELTA` | No | `0.002` | Trust added when a task completes without an approving review (`0..=1`) |
+| `OCTOPAI_TRUST_APPROVED_DELTA` | No | `0.005` | Trust added when reviewers approve the answer (`0..=1`) |
+| `OCTOPAI_TRUST_REJECTED_DELTA` | No | `-0.05` | Trust change when reviewers reject the answer (`-1..=0`) |
+| `OCTOPAI_TRUST_SLASH_DELTA` | No | `-0.35` | Trust change when an arm is slashed for equivocation (`-1..=0`) |
+| `OCTOPAI_TRUST_MIN` | No | `0.10` | Lowest trust score an adjustment can leave (`0..=1`, below the maximum) |
+| `OCTOPAI_TRUST_MAX` | No | `0.999` | Highest trust score an adjustment can leave (`0..=1`) |
+| `OCTOPAI_TRUST_REHABILITATE_FLOOR` | No | `0.80` | Rehabilitating an arm raises its trust to at least this (between the minimum and maximum) |
 | `OCTOPAI_WEB_DIR` | No | `web/dist` | Path to compiled Studio UI static files |
 | `OCTOPAI_DOCS_DIR` | No | `docs/site` | Path to interactive Docs SPA |
 | `OCTOPAI_BRAND_DIR` | No | `assets/brand` | Path to brand assets served under `/brand/*` |
