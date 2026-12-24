@@ -1134,9 +1134,15 @@ pub fn authenticate(
     // 2. Session cookie
     let token = get_cookie(headers, state.session_cookie_name())
         .ok_or_else(|| ApiError::unauthorized("Please sign in to continue."))?;
-    if require_csrf_for_cookie {
+    let csrf_header = if require_csrf_for_cookie {
         verify_csrf(state, headers)?;
-    }
+        headers
+            .get("x-csrf-token")
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_string)
+    } else {
+        None
+    };
     let token_hash = blake3_hex(token.as_bytes());
     let now = Utc::now().timestamp();
     let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
@@ -1151,16 +1157,31 @@ pub fn authenticate(
         i64,
         i64,
         i64,
+        String,
     );
     let row: Option<SessionRow> = conn
         .query_row(
             "SELECT u.id, u.username, u.display_name, u.role, u.workspace_id, u.wallet_id, u.created_at,
-                    u.active, s.last_seen_unix, s.expires_at_unix
+                    u.active, s.last_seen_unix, s.expires_at_unix, s.csrf_hash
              FROM sessions s
              JOIN users u ON u.id = s.user_id
              WHERE s.token_hash = ?1",
             params![token_hash],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?, r.get(9)?)),
+            |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                    r.get(6)?,
+                    r.get(7)?,
+                    r.get(8)?,
+                    r.get(9)?,
+                    r.get(10)?,
+                ))
+            },
         )
         .optional()
         .map_err(|e| ApiError::internal("auth_sess", e))?;
@@ -1175,6 +1196,7 @@ pub fn authenticate(
         active,
         last_seen,
         expires_at,
+        csrf_hash,
     )) = row
     else {
         return Err(ApiError::unauthorized(
@@ -1190,6 +1212,12 @@ pub fn authenticate(
         return Err(ApiError::unauthorized(
             "Session expired. Please sign in again.",
         ));
+    }
+    if let Some(header_tok) = csrf_header {
+        let presented_hash = blake3_hex(header_tok.as_bytes());
+        if csrf_hash.is_empty() || !ct_eq(csrf_hash.as_bytes(), presented_hash.as_bytes()) {
+            return Err(ApiError::csrf());
+        }
     }
     let _ = conn.execute(
         "UPDATE sessions SET last_seen_unix = ?1 WHERE token_hash = ?2",

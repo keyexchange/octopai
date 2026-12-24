@@ -522,6 +522,7 @@ fn migrate_v1_1(conn: &Connection) -> Result<()> {
         "workspace_id",
         "TEXT NOT NULL DEFAULT ''",
     )?;
+    add_column_if_missing(conn, "sessions", "csrf_hash", "TEXT NOT NULL DEFAULT ''")?;
     conn.execute_batch(
         "
         UPDATE tasks SET status = COALESCE(json_extract(record_json, '$.status'), 'completed')
