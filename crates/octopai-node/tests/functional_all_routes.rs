@@ -52,6 +52,12 @@ fn cookies_of(h: &axum::http::HeaderMap) -> String {
         .join("; ")
 }
 
+/// A path for a quoted TOML string. Windows accepts forward slashes, and a backslash would start an
+/// escape sequence.
+fn toml_path(p: &std::path::Path) -> String {
+    p.display().to_string().replace('\\', "/")
+}
+
 #[tokio::test]
 async fn functional_all_routes_mcp_a2a_static_and_config() {
     let tmp = std::env::temp_dir().join(format!("octopai_fn_{}", uuid::Uuid::new_v4().simple()));
@@ -78,10 +84,10 @@ async fn functional_all_routes_mcp_a2a_static_and_config() {
         &cfg_path,
         format!(
             "[node]\nid = \"fn-node\"\nfabric_name = \"fn-fab\"\ndata_dir = \"{}\"\nweb_dir = \"{}\"\ndocs_dir = \"{}\"\nbrand_dir = \"{}\"\n[security]\nallow_private_upstreams = true\nrate_limit_per_minute = 1000\n",
-            data_dir.display(),
-            web_dir.display(),
-            docs_dir.display(),
-            brand_dir.display()
+            toml_path(&data_dir),
+            toml_path(&web_dir),
+            toml_path(&docs_dir),
+            toml_path(&brand_dir)
         ),
     )
     .unwrap();
