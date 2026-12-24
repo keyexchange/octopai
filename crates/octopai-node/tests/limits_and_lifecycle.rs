@@ -352,6 +352,29 @@ fn numeric_environment_overrides_are_applied_or_stop_startup() {
         };
         assert_eq!(got, 60, "{name}");
     }
+
+    type Read = fn(&AppConfig) -> f64;
+    let trust: [(&str, Read); 7] = [
+        ("OCTOPAI_TRUST_COMPLETED_DELTA", |c| c.trust.completed_delta),
+        ("OCTOPAI_TRUST_APPROVED_DELTA", |c| c.trust.approved_delta),
+        ("OCTOPAI_TRUST_REJECTED_DELTA", |c| c.trust.rejected_delta),
+        ("OCTOPAI_TRUST_SLASH_DELTA", |c| c.trust.slash_delta),
+        ("OCTOPAI_TRUST_MIN", |c| c.trust.min),
+        ("OCTOPAI_TRUST_MAX", |c| c.trust.max),
+        ("OCTOPAI_TRUST_REHABILITATE_FLOOR", |c| {
+            c.trust.rehabilitate_floor
+        }),
+    ];
+    for (name, read) in trust {
+        std::env::set_var(name, "0,5"); // decimal comma
+        let err = AppConfig::default().apply_env().unwrap_err().to_string();
+        assert!(err.contains(name), "{name}: {err}");
+        std::env::set_var(name, "0.4321");
+        let mut ok = AppConfig::default();
+        ok.apply_env().unwrap();
+        std::env::remove_var(name);
+        assert_eq!(read(&ok), 0.4321, "{name}");
+    }
 }
 
 #[test]

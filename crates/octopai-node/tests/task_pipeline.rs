@@ -1366,3 +1366,221 @@ fn reviewer_message_notes_when_reference_material_is_withheld() {
         Some("<reference_material>\nx\n</reference_material>")
     );
 }
+
+// ---------------------------------------------------------------------------
+// Trust score
+// ---------------------------------------------------------------------------
+
+fn trust_of(state: &SharedState, arm: &str) -> f64 {
+    let conn = state.db.lock().unwrap();
+    conn.query_row(
+        "SELECT trust_score FROM arms WHERE id = ?1",
+        params![arm],
+        |r| r.get(0),
+    )
+    .unwrap()
+}
+
+fn set_arms(state: &SharedState, sql: &str) {
+    state.db.lock().unwrap().execute(sql, []).unwrap();
+}
+
+fn assert_close(got: f64, want: f64, what: &str) {
+    assert!((got - want).abs() < 1e-9, "{what}: got {got}, want {want}");
+}
+
+/// The reviewer's verdict and any provider failure are chosen by words in the prompt.
+async fn verdict_provider() -> Fake {
+    fake_provider(Arc::new(|b: &Value| {
+        let user = user_of(b);
+        if !is_review(b) {
+            let status = if user.contains("BREAK") { 500 } else { 200 };
+            return (status, completion("An answer.", None), 0);
+        }
+        let reply = if user.contains("GOOD") {
+            r#"{"verdict":"approve","reason":"ok"}"#
+        } else if user.contains("BAD") {
+            r#"{"verdict":"reject","reason":"wrong"}"#
+        } else {
+            "no verdict here"
+        };
+        (200, completion(reply, None), 0)
+    }))
+    .await
+}
+
+async fn run_reason_task(
+    app: &Router,
+    h: &[(String, String)],
+    pid: &str,
+    prompt: &str,
+    review: bool,
+) -> Value {
+    let (_, v) = req(
+        app,
+        Method::POST,
+        "/api/v1/tasks/route",
+        h,
+        Some(
+            json!({"prompt": prompt, "capability": "reason", "preferred_provider_id": pid,
+                    "review": review}),
+        ),
+    )
+    .await;
+    v
+}
+
+#[tokio::test]
+async fn trust_follows_review_outcomes_and_ignores_failures_that_do_not_judge_the_answer() {
+    let fake = verdict_provider().await;
+    let (app, state) = app_with(base_cfg());
+    let h = admin(&app).await;
+    let pid = add_provider(&app, &h, &fake.base, "fake-model").await;
+
+    for (prompt, review, status, change) in [
+        ("plain", false, "completed", 0.002),
+        ("GOOD", true, "completed", 0.005),
+        ("unclear", true, "completed", 0.002),
+        ("BAD", true, "rejected", -0.05),
+    ] {
+        set_arms(&state, "UPDATE arms SET trust_score = 0.5");
+        let v = run_reason_task(&app, &h, &pid, prompt, review).await;
+        assert_eq!(v["task"]["status"], status, "{prompt}: {v}");
+        assert_eq!(v["task"]["selected_arm_id"], "arm-coral");
+        assert_close(trust_of(&state, "arm-coral"), 0.5 + change, prompt);
+        assert_eq!(
+            count(
+                &state,
+                "SELECT COUNT(*) FROM arms WHERE id <> 'arm-coral' AND trust_score <> 0.5"
+            ),
+            0,
+            "{prompt}: only the answering arm changes"
+        );
+    }
+
+    // A provider failure and a missed quorum leave trust alone, even when reviewers rejected.
+    set_arms(&state, "UPDATE arms SET trust_score = 0.5");
+    let v = run_reason_task(&app, &h, &pid, "BREAK", true).await;
+    assert!(v["error"].is_object(), "{v}");
+    assert_close(trust_of(&state, "arm-coral"), 0.5, "provider failure");
+    set_arms(
+        &state,
+        "UPDATE arms SET fault_mode = 'silent' WHERE id IN ('arm-vega','arm-pearl','arm-tide')",
+    );
+    let v = run_reason_task(&app, &h, &pid, "BAD", true).await;
+    assert_eq!(v["task"]["status"], "quorum_failed", "{v}");
+    assert_close(trust_of(&state, "arm-coral"), 0.5, "quorum failure");
+}
+
+#[tokio::test]
+async fn trust_settings_and_bounds_are_applied() {
+    let fake = verdict_provider().await;
+    let mut cfg = base_cfg();
+    cfg.trust.approved_delta = 0.2;
+    cfg.trust.rejected_delta = -0.3;
+    cfg.trust.slash_delta = -0.1;
+    cfg.trust.min = 0.2;
+    cfg.trust.max = 0.9;
+    cfg.trust.rehabilitate_floor = 0.6;
+    cfg.validate().unwrap();
+    let (app, state) = app_with(cfg);
+    let h = admin(&app).await;
+    let pid = add_provider(&app, &h, &fake.base, "fake-model").await;
+
+    set_arms(&state, "UPDATE arms SET trust_score = 0.8");
+    run_reason_task(&app, &h, &pid, "GOOD", true).await;
+    assert_close(trust_of(&state, "arm-coral"), 0.9, "capped at max");
+    run_reason_task(&app, &h, &pid, "BAD", true).await;
+    assert_close(trust_of(&state, "arm-coral"), 0.6, "custom rejection");
+    // Level the field first, or the lower trust would route the task to another arm.
+    set_arms(&state, "UPDATE arms SET trust_score = 0.3");
+    run_reason_task(&app, &h, &pid, "BAD", true).await;
+    assert_close(trust_of(&state, "arm-coral"), 0.2, "held at min");
+
+    // Slashing and rehabilitation use the same settings.
+    set_arms(
+        &state,
+        "UPDATE arms SET trust_score = 0.5, fault_mode = 'equivocate' WHERE id = 'arm-vega'",
+    );
+    run_reason_task(&app, &h, &pid, "plain", false).await;
+    assert_eq!(
+        count(
+            &state,
+            "SELECT COUNT(*) FROM arms WHERE id = 'arm-vega' AND status = 'quarantined'"
+        ),
+        1
+    );
+    assert_close(trust_of(&state, "arm-vega"), 0.4, "slash");
+    let (st, _) = req(
+        &app,
+        Method::POST,
+        "/api/v1/arms/arm-vega/fault",
+        &h,
+        Some(json!({"rehabilitate": true})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_close(trust_of(&state, "arm-vega"), 0.6, "rehabilitated");
+}
+
+#[tokio::test]
+async fn a_rejected_answer_lowers_the_arms_routing_score() {
+    let fake = verdict_provider().await;
+    let (app, state) = app_with(base_cfg());
+    let h = admin(&app).await;
+    let pid = add_provider(&app, &h, &fake.base, "fake-model").await;
+    let trust_component = || {
+        let conn = state.db.lock().unwrap();
+        let arms = db::list_arms(&conn).unwrap();
+        octopai_fabric::score_arms(
+            &arms,
+            "reason",
+            octopai_fabric::RoutingStrategy::HighestTrust,
+            None,
+        )
+        .into_iter()
+        .find(|c| c.arm_id == "arm-coral")
+        .unwrap()
+        .trust_component
+    };
+    let before = trust_component();
+    run_reason_task(&app, &h, &pid, "BAD", true).await;
+    assert_close(before - trust_component(), 0.024, "0.05 x 0.48 weight");
+}
+
+#[tokio::test]
+async fn review_stats_flag_reviewers_that_always_reject() {
+    let (app, state) = app_with(base_cfg());
+    let h = admin(&app).await;
+    {
+        let conn = state.db.lock().unwrap();
+        let add = |arm: &str, verdict: &str, n: usize| {
+            for i in 0..n {
+                conn.execute(
+                    "INSERT INTO task_reviews (id, task_id, workspace_id, reviewer_arm_id, job, verdict, reason,
+                                               same_model_as_executor, review_hash, signature_hex, created_at)
+                     VALUES (?1, 't', ?2, ?3, 'fact_check', ?4, 'r', 0, 'h', 's', '2026-01-01T00:00:00Z')",
+                    params![format!("{arm}-{verdict}-{i}"), db::DEFAULT_WORKSPACE, arm, verdict],
+                )
+                .unwrap();
+            }
+        };
+        add("arm-kuro", "reject", 20);
+        add("arm-nori", "reject", 19); // one short
+        add("arm-nori", "abstain", 5); // abstentions do not count
+        add("arm-vega", "reject", 25);
+        add("arm-vega", "approve", 1);
+        add("arm-tide", "abstain", 25);
+    }
+    let (st, stats) = req(&app, Method::GET, "/api/v1/reviews/stats", &h, None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(stats["always_rejects_threshold"], 20);
+    for r in stats["reviewers"].as_array().unwrap() {
+        assert_eq!(
+            r["always_rejects"],
+            r["reviewer_arm_id"] == "arm-kuro",
+            "{r}"
+        );
+    }
+    assert_eq!(stats["reviewers"].as_array().unwrap().len(), 4);
+}

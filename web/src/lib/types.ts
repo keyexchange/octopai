@@ -297,6 +297,7 @@ export interface ReviewerStat {
   reject_rate: number | null;
   same_model_as_executor: number;
   never_rejects: boolean;
+  always_rejects: boolean;
 }
 
 export interface CandidateScore {
