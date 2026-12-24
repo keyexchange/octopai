@@ -375,7 +375,7 @@ EnvironmentFile=-/etc/octopai/octopai.env
 ExecStart=/usr/local/bin/octopai-node --config /etc/octopai/production.toml
 Restart=on-failure
 RestartSec=3
-TimeoutStopSec=65
+TimeoutStopSec=75
 LimitNOFILE=65536
 WorkingDirectory=/var/lib/octopai
 
@@ -427,7 +427,7 @@ Because each node owns a SQLite WAL database, signing keys, and a distinct `node
 kubectl create secret generic octopai-secrets \
   --from-literal=master-key="$(openssl rand -hex 32)"
 
-# 2. Create the TLS Secret mounted at /etc/octopai/tls (mode 0400)
+# 2. Create the TLS Secret mounted at /etc/octopai/tls (mode 0440 / decimal 288)
 kubectl create secret tls octopai-tls \
   --cert=/path/to/tls.crt \
   --key=/path/to/tls.key
@@ -438,7 +438,7 @@ kubectl rollout status statefulset/octopai
 ```
 
 Key highlights in `deploy/kubernetes.yaml`:
-- `terminationGracePeriodSeconds: 65` (exceeds the 60 s HTTP request timeout).
+- `terminationGracePeriodSeconds: 75` (exceeds the 10 s TLS connection drain plus 60 s task drain).
 - `args: ["--config", "/etc/octopai/production.toml"]`, `OCTOPAI_NODE_ID` from `metadata.name`, `OCTOPAI_ALLOW_PUBLIC_REGISTRATION: "false"`.
 - `startupProbe`, `livenessProbe` (`GET /healthz`), and `readinessProbe` (`GET /readyz`) with `timeoutSeconds: 3`, `failureThreshold: 3`.
 - Headless `Service` (`clusterIP: None`) for StatefulSet `serviceName: octopai`, a separate `ClusterIP` `Service` (`octopai-api`), and a starter `NetworkPolicy` allowing ingress on TCP `8443` and egress.

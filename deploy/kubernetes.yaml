@@ -17,7 +17,7 @@ spec:
         app.kubernetes.io/name: octopai
     spec:
       automountServiceAccountToken: false
-      terminationGracePeriodSeconds: 65
+      terminationGracePeriodSeconds: 75
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
@@ -109,7 +109,7 @@ spec:
         - name: tls
           secret:
             secretName: octopai-tls
-            defaultMode: 0400
+            defaultMode: 288 # 0440 octal: readable by root and fsGroup 10001
         - name: tmp
           emptyDir:
             sizeLimit: 64Mi
