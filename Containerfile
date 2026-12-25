@@ -12,7 +12,8 @@
 # the same image. To move to a newer one, change the tag, look up its digest, and replace
 # both parts of the FROM line:
 #   curl -s https://hub.docker.com/v2/repositories/library/<name>/tags/<tag>   # "digest" field
-# Keep RUST_IMAGE in the Makefile on the same Rust image as stage 2.
+# Keep RUST_IMAGE in the Makefile on the same Rust image as stage 2, and the toolchain version in
+# .github/workflows/ci.yml on the same Rust version.
 
 # Stage 1: Build React 19 Studio UI
 FROM docker.io/library/node:22.24.0-alpine3.24@sha256:c61d3350ca158f233d0089b94230c2225bbad04cf25d7c7b9f7dd1a113ff8a75 AS web-builder

@@ -326,7 +326,7 @@ EnvironmentFile=-/etc/octopai/octopai.env
 ExecStart=/usr/local/bin/octopai-node --config /etc/octopai/production.toml
 Restart=on-failure
 RestartSec=3
-TimeoutStopSec=65
+TimeoutStopSec=75
 LimitNOFILE=65536
 WorkingDirectory=/var/lib/octopai
 
@@ -364,7 +364,7 @@ WantedBy=multi-user.target`
     },
     k8s: {
       title: "Kubernetes StatefulSet & Backup",
-      note: "Use a StatefulSet with one ReadWriteOnce PVC per node. deploy/kubernetes.yaml includes a headless Service, ClusterIP octopai-api Service, starter NetworkPolicy, terminationGracePeriodSeconds: 65, startupProbe, and defaultMode: 0400 TLS Secret mount. Never share SQLite WAL across pods or NFS.",
+      note: "Use a StatefulSet with one ReadWriteOnce PVC per node. deploy/kubernetes.yaml includes a headless Service, ClusterIP octopai-api Service, starter NetworkPolicy, terminationGracePeriodSeconds: 75, startupProbe, and defaultMode: 288 (0440 octal) TLS Secret mount. Never share SQLite WAL across pods or NFS.",
       code: `kubectl create secret generic octopai-secrets \\
   --from-literal=master-key="$(openssl rand -hex 32)"
 kubectl create secret tls octopai-tls \\
