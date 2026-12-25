@@ -44,8 +44,8 @@ An octopus keeps most of its neurons in its eight arms so each arm can sense, de
 > - **Local-first execution:** Without an external LLM configured, tasks run on deterministic local arm kernels tagged `local-kernel:<arm>`. OctopAI never fabricates model responses, ships LLM weights, or invents idle metrics.
 > - **Trust and settlement:** Hybrid Ed25519 + FIPS 204 ML-DSA-65 signatures, BFT consensus (`n = 8, f = 2, quorum = 6`) with equivocation slashing, AP2 spending mandates, and HTTP `402` (`x402`) settlement in micro-KEX.
 > - **What consensus does and does not mean:** The BFT vote proves a task record has not been altered; it does not judge whether the answer is right. Answer quality comes from the optional review step (`"review": true`), where other arms, ideally on different models, approve or reject the answer with signed reasons. Reviews reduce bad answers; they do not eliminate them.
-> - **Real cost, not just fees:** Every external model call is recorded with provider-reported token usage and, when the operator has entered a dated price, its real USD cost, shown next to (and separate from) the KEX fee the arm charged.
-> - **Author:** Prof Ash (ash@keyexchange.org) · **Repository:** https://github.com/keyexchange/octopai
+> - **Real cost, not just fees:** Every external model call is recorded with provider-reported token usage and, when the operator has entered a dated price, its real USD cost, shown next to (and separate from) the KEX fee the arm charged. An optional daily limit caps the real cost of model calls in any 24 hours.
+> - **Authors:** Ash Mozano and [Lars Mæhlum](https://github.com/maehluml) · **Repository:** https://github.com/keyexchange/octopai
 
 ---
 
@@ -109,6 +109,21 @@ flowchart TB
 ```
 
 The conversational voice loop follows the Blueprint's **300 ms design budget**: `150 ms` speech-to-text, `50 ms` routing and reasoning, and `100 ms` text-to-speech. That figure is a target budget, not a promised benchmark; your node reports real per-turn timings once you send traffic and returns `null` when zero samples exist.
+
+### How a Task Runs
+
+1. **Route:** the router scores every arm on capability, trust, latency, cost, and locality, and picks the best one that is available and within budget.
+2. **Hold the fee:** the arm's fee moves to escrow, and the task is recorded before any model is called.
+3. **Execute:** the arm answers with a connected model or, without one, its local kernel. Relevant memories are recalled; by default they are sent only to models on this machine or a private network.
+4. **Review (optional):** with `"review": true`, one to three other arms approve or reject the answer. This needs a connected model.
+5. **Sign and vote:** the node signs the record, and the arms vote on it with BFT consensus (on by default; a request can skip the vote).
+6. **Settle:** a completed task pays the arm. By default the fee is refunded if the answer is rejected. It is always refunded if the answer is cut off at the output limit, the task fails or is cancelled, or the vote misses its quorum.
+
+**Two ways to call it.** `POST /api/v1/tasks/route` waits for the answer. For longer work, `POST /api/v1/tasks` returns a task ID at once and runs in the background; read the result from `GET /api/v1/tasks/{id}`. An `Idempotency-Key` header makes retries safe, and `POST /api/v1/tasks/{id}/cancel` stops a running task and refunds its fee.
+
+**Trust follows results.** In the default workspace, an arm's trust score rises a little when a task completes, a little more when reviewers approve the answer, and falls when they reject it. Slashing for equivocation lowers it much more. Refunded rejections by `agent` callers count only up to a daily limit, so nobody can sink an arm's score for free. The amounts are set in the `[trust]` config section; see [Architecture](docs/ARCHITECTURE.md).
+
+Background tasks, cancelling, the daily spend limit, and trust changes from reviews are on `main` and not yet in a numbered release; see `[Unreleased]` in the [changelog](CHANGELOG.md).
 
 ---
 
@@ -184,13 +199,14 @@ OctopAI separates what ships inside `octopai-node` `v1.1.1` from what runs as an
 
 | Capability | Category | Status | Notes |
 |---|---|---|---|
-| 8-arm router, circuit breakers, 5 routing strategies | Built-in (`octopai-fabric`) | `IMPLEMENTED` | Deterministic local kernels tagged `local-kernel:<arm>` |
+| 8-arm router, circuit breakers, 5 routing strategies, trust scores | Built-in (`octopai-fabric`) | `IMPLEMENTED` | Deterministic local kernels tagged `local-kernel:<arm>` |
+| Waiting and background tasks, cancel, safe retries, optional answer review | Built-in (`octopai-node`) | `IMPLEMENTED` | 32 slots for callers that wait, 16 for background tasks by default; interrupted tasks are refunded |
 | BFT consensus, equivocation proofs, stake slashing | Built-in (`octopai-bft`) | `IMPLEMENTED` | Tendermint/Simplex-inspired, Ed25519 votes + ML-DSA-65 block checkpoints |
 | TOON 1.0 & Graphlink v2 codecs (`f32`, `i8`, `bit1`) | Built-in (`octopai-codec`) | `IMPLEMENTED` | Lossless TOON + delta/pruning/quantization + `lz4_flex` + BLAKE3 |
 | 3-tier OS-paged memory (Working / Semantic / Archival) | Built-in (`octopai-memory`) | `IMPLEMENTED` | 256-d local encoder, 1-bit binary prefilter, lexical scoring, TOON+LZ4 archival |
 | Fuel-metered WebAssembly sandbox | Built-in (`octopai-sandbox`) | `IMPLEMENTED` | [`wasmi`](https://github.com/wasmi-labs/wasmi) interpreter, 4 built-in modules, custom `.wasm` upload (max 256 KiB, zero host imports) |
 | KeyExchange double-entry ledger, escrow, AP2, `x402` | Built-in (`octopai-ledger`) | `IMPLEMENTED` | `i128` micro-KEX arithmetic, BLAKE3 hash chain, 5% parent royalty split |
-| MCP `2026-07-28`, A2A `1.0`, SSE, 16 kHz PCM WS | Built-in (`octopai-node`) | `IMPLEMENTED` | Stateless JSON-RPC 2.0, `MCP-Thread-Id` echo, RMS/ZCR VAD & 300 ms budgeter |
+| MCP `2026-07-28`, A2A `1.0`, SSE, 16 kHz PCM WS | Built-in (`octopai-node`) | `IMPLEMENTED` | Stateless JSON-RPC 2.0, `server/discover`, `MCP-Thread-Id` echo, RMS/ZCR VAD & 300 ms budgeter |
 | Hybrid crypto, auth, RBAC, CSRF, TLS 1.3 / 1.2, [SQLite](https://www.sqlite.org/download.html) WAL | Built-in (`octopai-crypto`, `octopai-node`) | `IMPLEMENTED` | Ed25519 + FIPS 204 ML-DSA-65, Argon2id, AES-256-GCM, `rustls` |
 | External LLM adapters (`openai_compat`, `anthropic`, `gemini`) | Optional external adapter | `IMPLEMENTED` | Connects to [Ollama](https://ollama.com/download), [`llama.cpp`](https://github.com/ggml-org/llama.cpp), [`BitNet.cpp`](https://github.com/microsoft/BitNet), [`mistral.rs`](https://github.com/EricLBuehler/mistral.rs), [vLLM](https://docs.vllm.ai/en/latest/getting_started/installation/), [LM Studio](https://lmstudio.ai/download), or cloud APIs; bring your own server/key |
 | External [Qdrant](https://qdrant.tech/documentation/guides/installation/) & Zenoh REST registration | Provider registry only | `IMPLEMENTED` | SSRF-guarded endpoint & sealed-key registration only; live Qdrant vector sync and Zenoh REST forwarding are `PLANNED` |
@@ -210,8 +226,8 @@ Every routed task and marketplace artifact is backed by auditable accounting:
 
 - **Exact integer math:** `1 KEX = 1,000,000` micro-KEX (`ukex`). Rust computes balances in `i128` and caps single amounts at `1,000,000,000,000,000` ukex (`1 billion KEX`, safely inside JavaScript's `MAX_SAFE_INTEGER`) alongside formatted `*_kex` strings. No floating-point rounding drift.
 - **Strict double-entry:** Every journal entry balances debits and credits (`sum(debits) == sum(credits)`), chained with BLAKE3 hashes and Ed25519 signatures.
-- **2-phase escrow:** Routing a task reserves the selected arm's `base_cost_ukex` into `acct:escrow` (filtering out arms above `max_budget_ukex` when set), settles to the winning arm on completion, and voids cleanly if execution or BFT quorum fails.
-- **AP2 spending mandates:** Operators issue signed, time-bounded budgets (`max_total_ukex`, `max_per_tx_ukex`, `allowed_categories`, `ttl_seconds`) so autonomous agents cannot overspend.
+- **2-phase escrow:** Routing a task reserves the selected arm's `base_cost_ukex` into `acct:escrow` (filtering out arms above `max_budget_ukex` when set), pays the chosen arm on completion, and refunds the fee if the task fails, is cancelled, is cut off at the output limit, or misses its BFT quorum. Rejected answers are refunded too unless `review.refund_on_reject` is off.
+- **AP2 spending mandates:** Operators issue signed, time-bounded budgets (`max_total_ukex`, `max_per_tx_ukex`, `allowed_categories`, `ttl_seconds`) so autonomous agents cannot spend more KEX than allowed. Mandates do not limit real model costs; `providers.daily_spend_limit_usd_micros` does that for the whole node (off by default).
 - **HTTP `402` (`x402`) marketplace:** Unpaid requests to `GET /api/v1/marketplace/products/{id}/access` return a real `402 Payment Required` with a `PAYMENT-REQUIRED` header. Purchasing settles atomically, pays a **5% royalty split** to parent provenance producers, and updates dynamic scarcity pricing.
 - **External anchoring:** `GET /api/v1/ledger/anchor` exports a Merkle checkpoint signed with both Ed25519 and ML-DSA-65 for future Substrate/Polkadot-SDK or external settlement layers.
 
@@ -223,7 +239,8 @@ Read the full model in [docs/ECONOMICS.md](docs/ECONOMICS.md).
 
 - **Memory safety:** Every workspace crate sets `#![forbid(unsafe_code)]` with zero `build.rs` scripts.
 - **Cryptography:** Ed25519 + FIPS 204 ML-DSA-65 hybrid signatures, BLAKE3 hash chains and Merkle trees, Argon2id password hashing (unique 16-byte CSPRNG salt), AES-256-GCM encryption at rest for external provider keys, and `rustls` TLS 1.3 / 1.2.
-- **Web hardening:** Server-side opaque sessions (`HttpOnly`, `SameSite=Lax`, `__Host-` + `Secure` over HTTPS), CSRF tokens on every cookie-authenticated write, strict method allow-list (`GET`, `HEAD`, `POST`, `OPTIONS`), a Content Security Policy that only runs same-origin scripts (`default-src 'self'; script-src 'self'`; inline styles are still allowed), parameterized SQL, and zero `innerHTML` in the UI or Docs SPA.
+- **Web hardening:** Server-side opaque sessions (`HttpOnly`, `SameSite=Lax`, `__Host-` + `Secure` over HTTPS), CSRF tokens bound to the server-side session on every cookie-authenticated write, strict method allow-list (`GET`, `HEAD`, `POST`, `OPTIONS`), a Content Security Policy that only runs same-origin scripts (`default-src 'self'; script-src 'self'`; inline styles are still allowed), parameterized SQL, and zero `innerHTML` in the UI or Docs SPA.
+- **Load limits:** Per-client rate limits, separate slots for tasks, background tasks, and memory searches, caps on open streams per user and per node, and caps on stored items per workspace.
 - **Isolation & SSRF defense:** `wasmi` rejects any uploaded `.wasm` requesting host imports and enforces deterministic fuel and memory-page limits. Outbound URLs block link-local/metadata addresses and private ranges unless `OCTOPAI_ALLOW_PRIVATE_UPSTREAMS=true` is explicitly set.
 
 See [SECURITY.md](SECURITY.md) for the threat model, reporting policy, and production checklist.
@@ -258,6 +275,7 @@ Open the **standalone interactive HTML SPA** at `/docs/` on a running node (for 
 | `v1.0.0` | Single-binary 8-arm fabric, BFT + slashing, TOON + Graphlink v2, 3-tier memory, `wasmi` sandbox, KeyExchange ledger (`x402` + AP2), MCP/A2A, Studio UI, Docs SPA | `IMPLEMENTED` |
 | `v1.1.0` | Hardened detached task pipeline, atomic mandate reservation & escrow recovery, fenced reference grounding, real USD cost tracking, append-only arm briefs, optional parallel multi-arm review, security & IV&V hardening, Podman-first docs | `IMPLEMENTED` |
 | `v1.1.1` | Security and bug-fix release: registration off by default, capability and per-workspace limits, API keys revoked on password change, chain verification that stays valid when validators are added, stricter review verdict parsing, container build fixes (current base images pinned by digest, corrected minimum Rust version), Studio UI fixes, docs site calculator fixes, and documentation corrections; see the [changelog](CHANGELOG.md) | `IMPLEMENTED` |
+| Unreleased (on `main`) | Background tasks, cancel, and safe retries; daily spend limit; trust scores that follow reviews; MCP `2026-07-28` protocol fixes; session-bound CSRF tokens; limits on concurrent memory searches; CI on Linux and Windows | `IMPLEMENTED` |
 | `v1.2.x` | Native streaming STT/TTS adapters (Kyutai, Kokoro, Pulse, Lightning), WebRTC audio transport, OAuth2/OIDC SSO and WebAuthn MFA | `PLANNED` |
 | `v1.3.x` | Native Zenoh / NATS / Apache Iggy / Iroh transport plugins, cross-node distributed BFT validator sets over mTLS | `PLANNED` |
 | `v1.4.x` | WASI 0.3 component-model actors, optional Firecracker microVM runner on Linux KVM, live Substrate/Polkadot-SDK parachain anchor relayer | `PLANNED` |
@@ -267,6 +285,7 @@ Open the **standalone interactive HTML SPA** at `/docs/` on a running node (for 
 
 ```text
 octopai/
+├── .github/workflows/       # CI: Rust on Linux and Windows, web, docs, and hygiene checks
 ├── VERSION                  # Canonical SemVer (1.1.1)
 ├── Cargo.toml               # 8-crate Rust workspace (#![forbid(unsafe_code)])
 ├── Containerfile            # Multi-stage container image
@@ -294,11 +313,11 @@ Historical early concept sketch from the initial repository: [img/design_v0.1.sv
 
 ---
 
-## Contributing, License & Author
+## Contributing, License & Authors
 
 Contributions from Rust developers, distributed-systems engineers, security reviewers, and technical writers are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md).
 
 - **License:** [Apache License 2.0](LICENSE)
-- **Author:** Prof Ash (ash@keyexchange.org)
+- **Authors:** Ash Mozano and [Lars Mæhlum](https://github.com/maehluml)
 - **Initiative:** [KeyExchange.org](https://keyexchange.org)
 - **Version:** `1.1.1` (2026-12-23)
