@@ -24,9 +24,6 @@ web/package-lock.json
 !.env.example
 data/
 
-# Audit outputs (never commit)
-ivv/
-
 # Python caches
 __pycache__/
 *.py[cod]
