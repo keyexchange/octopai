@@ -1,5 +1,5 @@
 // OctopAI v1.1.1 — 3-Tier OS-Paged Cognitive Memory View
-// Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
+// Authors: Ash Mozano (https://github.com/amozano), Lars Mæhlum (https://github.com/maehluml) — Apache-2.0
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Archive, Database, Layers, Plus, Search, Trash2 } from 'lucide-react';

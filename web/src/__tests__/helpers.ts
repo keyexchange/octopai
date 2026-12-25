@@ -14,7 +14,7 @@ export const APP_VERSION = (JSON.parse(pkgRaw) as { version: string }).version;
 export const TEST_USER: UserProfile = {
   id: 'usr-1',
   username: 'ash',
-  display_name: 'Prof Ash',
+  display_name: 'Ash Mozano',
   role: 'admin',
   workspace_id: 'ws_default',
   wallet_id: 'acct:operator',
@@ -25,7 +25,7 @@ export const TEST_USER: UserProfile = {
 export const TEST_STATUS: NodeStatus = {
   name: 'OctopAI',
   version: APP_VERSION,
-  author: 'Prof Ash (ash@keyexchange.org)',
+  author: 'Ash Mozano, Lars Mæhlum',
   node_id: 'node-alpha',
   node_did: 'did:key:z6MkoctopaiNodeAlpha1234567890',
   fabric_name: 'keyexchange-local',

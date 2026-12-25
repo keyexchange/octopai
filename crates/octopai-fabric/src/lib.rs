@@ -23,7 +23,7 @@ use url::Url;
 pub const MCP_PROTOCOL_VERSION: &str = "2026-07-28";
 pub const A2A_PROTOCOL_VERSION: &str = "1.0";
 pub const OCTOPAI_VERSION: &str = env!("CARGO_PKG_VERSION");
-pub const OCTOPAI_AUTHOR: &str = "Prof Ash (ash@keyexchange.org)";
+pub const OCTOPAI_AUTHOR: &str = "Ash Mozano, Lars Mæhlum";
 
 #[derive(Debug, Error)]
 pub enum FabricError {

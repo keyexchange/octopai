@@ -177,7 +177,7 @@ async fn functional_all_routes_mcp_a2a_static_and_config() {
         Method::POST,
         "/api/v1/auth/setup",
         &[("cookie", &ck0), ("x-csrf-token", &c0)],
-        Some(json!({"username": "ash", "display_name": "Prof Ash", "password": "coral-harbor-beacon-2026!"})),
+        Some(json!({"username": "ash", "display_name": "Ash Mozano", "password": "coral-harbor-beacon-2026!"})),
     )
     .await;
     assert_eq!(st, StatusCode::CREATED);

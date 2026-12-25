@@ -1,5 +1,5 @@
 // OctopAI v1.1.1 — BFT Consensus & Byzantine Fault-Tolerance Lab
-// Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
+// Authors: Ash Mozano (https://github.com/amozano), Lars Mæhlum (https://github.com/maehluml) — Apache-2.0
 
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { CheckCircle2, ShieldAlert, ShieldCheck, XCircle } from 'lucide-react';

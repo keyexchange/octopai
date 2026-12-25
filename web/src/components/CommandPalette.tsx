@@ -1,5 +1,5 @@
 // OctopAI v1.1.1 — Cmd/Ctrl+K Quick Command Palette
-// Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
+// Authors: Ash Mozano (https://github.com/amozano), Lars Mæhlum (https://github.com/maehluml) — Apache-2.0
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, BookOpen, Moon, RefreshCw, Search, Sun } from 'lucide-react';

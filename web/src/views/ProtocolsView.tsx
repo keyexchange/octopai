@@ -1,5 +1,5 @@
 // OctopAI v1.1.1 — Protocols View: MCP 2026-07-28, A2A 1.0, Mesh Pub/Sub & 300 ms Voice Loop
-// Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
+// Authors: Ash Mozano (https://github.com/amozano), Lars Mæhlum (https://github.com/maehluml) — Apache-2.0
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Mic, Play, Plus, Radio, RefreshCw, Send, Wifi, WifiOff } from 'lucide-react';

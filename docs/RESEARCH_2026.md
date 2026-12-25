@@ -1,6 +1,6 @@
 # December 2026 Technology & Standards Assessment
 
-**Author:** Prof Ash (ash@keyexchange.org) · **Version:** `1.1.1` · **License:** [Apache-2.0](../LICENSE)
+**Authors:** [Ash Mozano](https://github.com/amozano) and [Lars Mæhlum](https://github.com/maehluml) · **Version:** `1.1.1` · **License:** [Apache-2.0](../LICENSE)
 
 > **TL;DR**
 > - This assessment explains why **OctopAI `v1.1.1`** (December 2026) chose each runtime, protocol, cryptographic primitive, and economic standard over older or heavier alternatives—building on the March 2026 [Blueprint for a Cognitive Fabric (v1)](Blueprint%20for%20a%20Cognitive%20Fabric%20%28v1%29.pdf).

@@ -1,6 +1,6 @@
 # Changelog
 
-**Author:** Prof Ash (ash@keyexchange.org) · **Version:** `1.1.1` · **License:** [Apache-2.0](LICENSE)
+**Authors:** [Ash Mozano](https://github.com/amozano) and [Lars Mæhlum](https://github.com/maehluml) · **Version:** `1.1.1` · **License:** [Apache-2.0](LICENSE)
 
 All notable changes to **OctopAI** are recorded in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html).
 

@@ -1,5 +1,5 @@
 # OctopAI v1.1.1 — Two-Node Local & Optional Adapter Compose Stack
-# Author: Prof Ash (ash@keyexchange.org)
+# Authors: Ash Mozano (https://github.com/amozano), Lars Mæhlum (https://github.com/maehluml)
 #
 # Primary (Podman: https://podman.io/docs/installation | Podman Compose: https://github.com/containers/podman-compose#installation):
 #   podman compose up -d                         # two independent nodes (alpha on 8080, beta on 8081)

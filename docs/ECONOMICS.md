@@ -1,6 +1,6 @@
 # KeyExchange.org Economics & Settlement
 
-**Author:** Prof Ash (ash@keyexchange.org) · **Version:** `1.1.1` · **License:** [Apache-2.0](../LICENSE)
+**Authors:** [Ash Mozano](https://github.com/amozano) and [Lars Mæhlum](https://github.com/maehluml) · **Version:** `1.1.1` · **License:** [Apache-2.0](../LICENSE)
 
 > **TL;DR**
 > - OctopAI treats **accounting and provenance as core infrastructure**, not an afterthought. Every task, marketplace purchase, royalty, and BFT slash settles on an exact-integer **double-entry ledger** in **micro-KEX** (`1 KEX = 1,000,000 ukex`).

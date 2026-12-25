@@ -1,6 +1,6 @@
 # Security Policy & Threat Model
 
-**Author:** Prof Ash (ash@keyexchange.org) · **Version:** `1.1.1` · **License:** [Apache-2.0](LICENSE)
+**Authors:** [Ash Mozano](https://github.com/amozano) and [Lars Mæhlum](https://github.com/maehluml) · **Version:** `1.1.1` · **License:** [Apache-2.0](LICENSE)
 
 > **TL;DR**
 > - **Report vulnerabilities privately** to `ash@keyexchange.org` with subject `[SECURITY] OctopAI`. Do not file public GitHub issues for unpatched flaws.

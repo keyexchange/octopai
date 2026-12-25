@@ -15,7 +15,10 @@ members = [
 version = "1.1.1"
 edition = "2021"
 rust-version = "1.89"
-authors = ["Prof Ash <ash@keyexchange.org>"]
+authors = [
+    "Ash Mozano (https://github.com/amozano)",
+    "Lars Mæhlum (https://github.com/maehluml)",
+]
 license = "Apache-2.0"
 repository = "https://github.com/keyexchange/octopai"
 

@@ -1,6 +1,6 @@
 # OctopAI Repository Guidelines
 
-**Author:** Prof Ash (ash@keyexchange.org)
+**Authors:** [Ash Mozano](https://github.com/amozano) and [Lars Mæhlum](https://github.com/maehluml)
 **License:** Apache-2.0
 
 These conventions apply to contributors and automated coding agents working in this repository.

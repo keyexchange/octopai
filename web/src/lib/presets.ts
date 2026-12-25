@@ -1,5 +1,5 @@
 // OctopAI v1.1.1 — Navigation registry & user-editable workbench starter inputs
-// Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
+// Authors: Ash Mozano (https://github.com/amozano), Lars Mæhlum (https://github.com/maehluml) — Apache-2.0
 // Note: These are purely optional input templates for interactive forms, never runtime telemetry.
 
 import type { GraphlinkMode, ProviderKind, RoutingStrategy, ViewId } from './types';

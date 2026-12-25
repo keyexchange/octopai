@@ -1,5 +1,5 @@
 /* OctopAI v1.1.1 — Interactive Documentation SPA Controller
- * Author: Prof Ash (ash@keyexchange.org) | License: Apache-2.0
+ * Authors: Ash Mozano (https://github.com/amozano), Lars Mæhlum (https://github.com/maehluml) | License: Apache-2.0
  * Strict CSP: zero inline scripts, zero raw HTML sinks, zero external CDNs.
  * All dynamic DOM and SVG nodes use createElement / createElementNS / textContent.
  */

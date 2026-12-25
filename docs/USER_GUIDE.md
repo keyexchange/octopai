@@ -1,6 +1,6 @@
 # OctopAI User Guide
 
-**Author:** Prof Ash (ash@keyexchange.org) · **Version:** `1.1.1` · **License:** [Apache-2.0](../LICENSE)
+**Authors:** [Ash Mozano](https://github.com/amozano) and [Lars Mæhlum](https://github.com/maehluml) · **Version:** `1.1.1` · **License:** [Apache-2.0](../LICENSE)
 
 > **TL;DR**
 > - Open `http://127.0.0.1:8080` (or `https://127.0.0.1:8443` with TLS 1.3 / 1.2) and create your first `admin` account (12+ character password).

@@ -285,7 +285,7 @@ describe('shared UI components', () => {
     expect(screen.getByText('Please enter a username.')).toBeTruthy();
 
     await userEvent.type(screen.getByLabelText('Username'), 'ash');
-    await userEvent.type(screen.getByLabelText('Display name'), 'Prof Ash');
+    await userEvent.type(screen.getByLabelText('Display name'), 'Ash Mozano');
     await userEvent.type(screen.getByLabelText('Password'), 'Pelagic-Reef-Otti-2026!');
     await userEvent.click(screen.getByRole('button', { name: 'Create Admin Account' }));
     await waitFor(() => expect(onAuth).toHaveBeenCalledWith(TEST_USER));

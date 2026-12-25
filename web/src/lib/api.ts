@@ -1,5 +1,5 @@
 // OctopAI v1.1.1 — Strict GET/POST API client with in-memory CSRF & HttpOnly cookies
-// Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
+// Authors: Ash Mozano (https://github.com/amozano), Lars Mæhlum (https://github.com/maehluml) — Apache-2.0
 
 import type {
   ApiErrorEnvelope,

@@ -1,5 +1,5 @@
 // OctopAI v1.1.1 — KeyExchange Ledger, AP2 Mandates, x402 & Marketplace View
-// Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
+// Authors: Ash Mozano (https://github.com/amozano), Lars Mæhlum (https://github.com/maehluml) — Apache-2.0
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import {

@@ -212,7 +212,8 @@ describe('ProtocolsView, SettingsView, and App shell', () => {
     // About
     await userEvent.click(screen.getByRole('tab', { name: 'About' }));
     expect(screen.getByText(`OctopAI v${APP_VERSION}`)).toBeTruthy();
-    expect(screen.getByText(/Prof Ash/)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Ash Mozano' }).getAttribute('href')).toBe('https://github.com/amozano');
+    expect(screen.getByRole('link', { name: 'Lars Mæhlum' }).getAttribute('href')).toBe('https://github.com/maehluml');
 
     // Viewer cannot see Users & Audit
     rerender(

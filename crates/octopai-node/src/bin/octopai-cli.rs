@@ -1,5 +1,5 @@
 //! `octopai-cli` — Command-line client and offline codec/key utility for OctopAI.
-//! Author: Prof Ash (ash@keyexchange.org)
+//! Authors: Ash Mozano (https://github.com/amozano), Lars Mæhlum (https://github.com/maehluml)
 
 #![forbid(unsafe_code)]
 
@@ -16,7 +16,7 @@ use std::time::Duration;
 #[command(
     name = "octopai-cli",
     version = OCTOPAI_VERSION,
-    author = "Prof Ash <ash@keyexchange.org>",
+    author = "Ash Mozano, Lars Mæhlum",
     about = "Inspect, route, verify, and encode payloads on an OctopAI cognitive fabric"
 )]
 struct Cli {

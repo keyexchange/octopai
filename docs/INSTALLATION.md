@@ -1,6 +1,6 @@
 # Installation & Operations Guide
 
-**Author:** Prof Ash (ash@keyexchange.org) · **Version:** `1.1.1` · **License:** [Apache-2.0](../LICENSE)
+**Authors:** [Ash Mozano](https://github.com/amozano) and [Lars Mæhlum](https://github.com/maehluml) · **Version:** `1.1.1` · **License:** [Apache-2.0](../LICENSE)
 
 > **TL;DR**
 > - **Fastest local start:** Build `web/` with [npm](https://docs.npmjs.com/downloading-and-installing-node-js-and-npm) (`npm --prefix web install --no-audit --no-fund && npm --prefix web run build`), build `octopai-node` with `cargo build --release --workspace`, and run `./target/release/octopai-node --config config/local_mesh.toml`.

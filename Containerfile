@@ -1,5 +1,5 @@
 # OctopAI v1.1.1 — Multi-Stage Production Containerfile
-# Author: Prof Ash (ash@keyexchange.org)
+# Authors: Ash Mozano (https://github.com/amozano), Lars Mæhlum (https://github.com/maehluml)
 # License: Apache-2.0
 #
 # Primary build (Podman — https://podman.io/docs/installation):

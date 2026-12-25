@@ -45,7 +45,7 @@ An octopus keeps most of its neurons in its eight arms so each arm can sense, de
 > - **Trust and settlement:** Hybrid Ed25519 + FIPS 204 ML-DSA-65 signatures, BFT consensus (`n = 8, f = 2, quorum = 6`) with equivocation slashing, AP2 spending mandates, and HTTP `402` (`x402`) settlement in micro-KEX.
 > - **What consensus does and does not mean:** The BFT vote proves a task record has not been altered; it does not judge whether the answer is right. Answer quality comes from the optional review step (`"review": true`), where other arms, ideally on different models, approve or reject the answer with signed reasons. Reviews reduce bad answers; they do not eliminate them.
 > - **Real cost, not just fees:** Every external model call is recorded with provider-reported token usage and, when the operator has entered a dated price, its real USD cost, shown next to (and separate from) the KEX fee the arm charged. An optional daily limit caps the real cost of model calls in any 24 hours.
-> - **Authors:** Ash Mozano and [Lars Mæhlum](https://github.com/maehluml) · **Repository:** https://github.com/keyexchange/octopai
+> - **Authors:** [Ash Mozano](https://github.com/amozano) and [Lars Mæhlum](https://github.com/maehluml) · **Repository:** https://github.com/keyexchange/octopai
 
 ---
 
@@ -318,6 +318,6 @@ Historical early concept sketch from the initial repository: [img/design_v0.1.sv
 Contributions from Rust developers, distributed-systems engineers, security reviewers, and technical writers are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md).
 
 - **License:** [Apache License 2.0](LICENSE)
-- **Authors:** Ash Mozano and [Lars Mæhlum](https://github.com/maehluml)
+- **Authors:** [Ash Mozano](https://github.com/amozano) and [Lars Mæhlum](https://github.com/maehluml)
 - **Initiative:** [KeyExchange.org](https://keyexchange.org)
 - **Version:** `1.1.1` (2026-12-23)

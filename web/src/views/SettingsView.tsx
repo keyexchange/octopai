@@ -1,5 +1,5 @@
 // OctopAI v1.1.1 — Settings View: Providers, API Keys, Account, Users, Audit & About
-// Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
+// Authors: Ash Mozano (https://github.com/amozano), Lars Mæhlum (https://github.com/maehluml) — Apache-2.0
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { BookOpen, KeyRound, Plus, Shield, Trash2, UserX } from 'lucide-react';
@@ -707,7 +707,24 @@ export function SettingsView({ user, status, onRefreshAll, notify }: SettingsVie
                 {status ? `OctopAI v${status.version}` : 'OctopAI'}
               </h2>
               <p className="text-xs text-muted">
-                Distributed Cognitive Fabric · Author: Prof Ash (ash@keyexchange.org)
+                Distributed Cognitive Fabric · Authors:{' '}
+                <a
+                  href="https://github.com/amozano"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="underline"
+                >
+                  Ash Mozano
+                </a>{' '}
+                and{' '}
+                <a
+                  href="https://github.com/maehluml"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="underline"
+                >
+                  Lars Mæhlum
+                </a>
               </p>
               <p className="text-xs text-muted">License: Apache-2.0 · KeyExchange.org</p>
             </div>

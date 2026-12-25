@@ -81,7 +81,7 @@ async fn setup_admin(app: &Router) -> (String, String) {
         &[("cookie", &csrf_cookie), ("x-csrf-token", &csrf)],
         Some(json!({
             "username": "profash",
-            "display_name": "Prof Ash",
+            "display_name": "Ash Mozano",
             "password": "pelagic-coral-lantern-2026!"
         })),
     )

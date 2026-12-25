@@ -1,6 +1,6 @@
 # Architecture: The 5-Tier Cognitive Fabric
 
-**Author:** Prof Ash (ash@keyexchange.org) · **Version:** `1.1.1` · **License:** [Apache-2.0](../LICENSE)
+**Authors:** [Ash Mozano](https://github.com/amozano) and [Lars Mæhlum](https://github.com/maehluml) · **Version:** `1.1.1` · **License:** [Apache-2.0](../LICENSE)
 
 > **TL;DR**
 > - OctopAI replaces brittle `O(N×M)` point-to-point agent-to-tool wiring with a **5-tier `O(N+M)` Cognitive Fabric** running inside a single safe-Rust binary (`octopai-node`) backed by SQLite WAL.

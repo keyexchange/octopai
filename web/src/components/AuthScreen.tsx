@@ -1,5 +1,5 @@
 // OctopAI v1.1.1 — Split-panel first-run setup & sign-in screen
-// Author: Prof Ash (ash@keyexchange.org) — Apache-2.0
+// Authors: Ash Mozano (https://github.com/amozano), Lars Mæhlum (https://github.com/maehluml) — Apache-2.0
 
 import { useState, type FormEvent } from 'react';
 import { BookOpen, Lock, Moon, RefreshCw, ShieldCheck, Sun, UserPlus } from 'lucide-react';
@@ -271,7 +271,7 @@ export function AuthScreen({
                   type="text"
                   autoComplete="name"
                   className="octo-input"
-                  placeholder="e.g. Prof Ash"
+                  placeholder="e.g. Ash Mozano"
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
                 />
@@ -324,7 +324,25 @@ export function AuthScreen({
         </div>
 
         <footer className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted">
-          <span>Prof Ash · ash@keyexchange.org</span>
+          <span>
+            <a
+              href="https://github.com/amozano"
+              target="_blank"
+              rel="noreferrer"
+              className="underline"
+            >
+              Ash Mozano
+            </a>{' '}
+            and{' '}
+            <a
+              href="https://github.com/maehluml"
+              target="_blank"
+              rel="noreferrer"
+              className="underline"
+            >
+              Lars Mæhlum
+            </a>
+          </span>
           <span>Apache-2.0 · KeyExchange.org</span>
         </footer>
       </section>

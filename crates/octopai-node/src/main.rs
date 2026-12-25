@@ -1,5 +1,5 @@
 //! `octopai-node` — Production OctopAI Cognitive Fabric server.
-//! Author: Prof Ash (ash@keyexchange.org)
+//! Authors: Ash Mozano (https://github.com/amozano), Lars Mæhlum (https://github.com/maehluml)
 
 #![forbid(unsafe_code)]
 
@@ -31,7 +31,7 @@ use tracing_subscriber::EnvFilter;
 #[command(
     name = "octopai-node",
     version = OCTOPAI_VERSION,
-    author = "Prof Ash <ash@keyexchange.org>",
+    author = "Ash Mozano, Lars Mæhlum",
     about = "OctopAI distributed BFT cognitive routing fabric node"
 )]
 struct Cli {

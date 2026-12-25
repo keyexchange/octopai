@@ -1,5 +1,5 @@
 # OctopAI v1.1.1 — Local Development Mesh Configuration
-# Author: Prof Ash (ash@keyexchange.org)
+# Authors: Ash Mozano (https://github.com/amozano), Lars Mæhlum (https://github.com/maehluml)
 
 [node]
 id = "node-alpha"

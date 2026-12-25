@@ -4,7 +4,10 @@
   "private": true,
   "type": "module",
   "description": "OctopAI v1.1.1 Distributed Cognitive Fabric — Studio UI",
-  "author": "Prof Ash (ash@keyexchange.org)",
+  "author": "Ash Mozano (https://github.com/amozano)",
+  "contributors": [
+    "Lars Mæhlum (https://github.com/maehluml)"
+  ],
   "license": "Apache-2.0",
   "scripts": {
     "dev": "vite",

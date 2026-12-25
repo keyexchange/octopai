@@ -1,6 +1,6 @@
 # API Reference
 
-**Author:** Prof Ash (ash@keyexchange.org) · **Version:** `1.1.1` · **License:** [Apache-2.0](../LICENSE)
+**Authors:** [Ash Mozano](https://github.com/amozano) and [Lars Mæhlum](https://github.com/maehluml) · **Version:** `1.1.1` · **License:** [Apache-2.0](../LICENSE)
 
 > **TL;DR**
 > - **Base URL:** `http://127.0.0.1:8080` (local HTTP) or `https://127.0.0.1:8443` (TLS 1.3 / 1.2).
@@ -93,7 +93,7 @@ Illustrative idle-node response shape:
 {
   "name": "OctopAI",
   "version": "1.1.1",
-  "author": "Prof Ash (ash@keyexchange.org)",
+  "author": "Ash Mozano, Lars Mæhlum",
   "node_id": "node-alpha",
   "node_did": "did:key:z<base58btc>",
   "fabric_name": "keyexchange-local",
@@ -145,7 +145,7 @@ CSRF=$(curl -sf -c /tmp/octo.cookies http://127.0.0.1:8080/api/v1/auth/csrf | py
 
 CSRF=$(curl -sf -b /tmp/octo.cookies -c /tmp/octo.cookies -X POST http://127.0.0.1:8080/api/v1/auth/setup \
   -H "X-CSRF-Token: $CSRF" -H "Content-Type: application/json" \
-  -d '{"username":"ash","display_name":"Prof Ash","password":"replace-with-strong-passphrase"}' | python3 -c "import sys,json; print(json.load(sys.stdin)['csrf_token'])")
+  -d '{"username":"ash","display_name":"Ash Mozano","password":"replace-with-strong-passphrase"}' | python3 -c "import sys,json; print(json.load(sys.stdin)['csrf_token'])")
 
 export OCTOPAI_API_KEY=$(curl -sf -b /tmp/octo.cookies -X POST http://127.0.0.1:8080/api/v1/auth/api-keys \
   -H "X-CSRF-Token: $CSRF" -H "Content-Type: application/json" \
