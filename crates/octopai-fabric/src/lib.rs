@@ -2196,4 +2196,63 @@ mod usage_and_locality_tests {
         // No text part at all is still an error, not an empty answer.
         assert!(extract_provider_text("anthropic", &json!({"content": []})).is_err());
     }
+
+    #[tokio::test]
+    async fn resolve_and_pin_client_resolves_localhost_and_enforces_private_flag() {
+        let (url, _client) = resolve_and_pin_client(
+            "http://localhost:8080/healthz",
+            true,
+            Duration::from_secs(2),
+        )
+        .await
+        .expect("localhost should resolve and pin when allow_private=true");
+        assert_eq!(url.host_str(), Some("localhost"));
+        assert_eq!(url.port(), Some(8080));
+
+        let blocked = resolve_and_pin_client(
+            "http://localhost:8080/healthz",
+            false,
+            Duration::from_secs(2),
+        )
+        .await;
+        assert!(
+            matches!(blocked, Err(FabricError::BlockedUrl(_))),
+            "localhost must be rejected when allow_private=false"
+        );
+
+        let unresolvable =
+            resolve_and_check_addrs("https://does-not-exist.invalid:443/", false).await;
+        assert!(
+            matches!(unresolvable, Err(FabricError::BlockedUrl(_))),
+            "DNS lookup failures must fail closed as BlockedUrl"
+        );
+    }
+
+    #[test]
+    fn analyze_pcm16_frame_handles_empty_odd_silent_and_loud_frames() {
+        let empty = analyze_pcm16_frame(&[]);
+        assert_eq!(empty.samples, 0);
+        assert!(!empty.speech_active);
+        assert_eq!(empty.rms, 0.0);
+
+        // Odd trailing byte should be ignored cleanly without panicking.
+        let mut odd = vec![0u8; 641];
+        for chunk in odd[..640].as_chunks_mut::<2>().0 {
+            *chunk = 12_000i16.to_le_bytes();
+        }
+        odd[640] = 0xFF;
+        let analysis = analyze_pcm16_frame(&odd);
+        assert_eq!(analysis.samples, 320);
+        assert!(
+            analysis.speech_active,
+            "loud PCM16 frame should trigger VAD"
+        );
+        assert!(analysis.rms > 0.3);
+        assert!((analysis.duration_ms - 20.0).abs() < 0.01);
+
+        let silent = analyze_pcm16_frame(&vec![0u8; 640]);
+        assert_eq!(silent.samples, 320);
+        assert!(!silent.speech_active);
+        assert_eq!(silent.rms, 0.0);
+    }
 }
