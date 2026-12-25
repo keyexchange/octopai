@@ -453,7 +453,8 @@ describe('IV&V regression suite', () => {
 
     const { unmount } = render(<App />);
     expect(await screen.findByText('Live cognitive fabric')).toBeTruthy();
-    expect(ClosableEventSource.instances).toHaveLength(1);
+    // The stream opens in an effect that can run just after the heading appears.
+    await waitFor(() => expect(ClosableEventSource.instances).toHaveLength(1));
 
     vi.useFakeTimers();
     try {
