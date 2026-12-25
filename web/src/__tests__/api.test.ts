@@ -200,7 +200,7 @@ describe('api client', () => {
     await api.revokeMandate('md1');
     await api.listProducts();
     await api.publishProduct({ title: 't', summary: 's', category: 'c', producer_arm_id: 'arm-coral', content: 'body', base_price_ukex: 100, compute_tokens: 10 });
-    await api.purchaseProduct('p1', { buyer_account_id: 'acct:operator' });
+    await api.purchaseProduct('p1', { buyer_account_id: 'acct:operator', x402_nonce: 'n-1' });
     await api.getMeshEvents();
     await api.getMcpCatalog();
     await api.registerMcpServer({ name: 's', url: 'https://example.org/mcp' });

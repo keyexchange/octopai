@@ -316,6 +316,8 @@ describe('functional: error states are shown, not swallowed', () => {
 
   it('ExchangeView: reports failed loads, purchases, transfers, mandates, and proofs', async () => {
     let loadOk = false;
+    let accessShouldChallenge = false;
+    let priceRose = false;
     installFetchStub((url, init) => {
       if (url === '/api/v1/ledger/overview') {
         if (!loadOk) return fail('Ledger busy.');
@@ -350,7 +352,19 @@ describe('functional: error states are shown, not swallowed', () => {
         });
       }
       if (url === '/api/v1/marketplace/products') return fail('A product with this title already exists.', 400);
-      if (url === '/api/v1/marketplace/products/prod-1/access') return fail('Access backend down.');
+      if (url === '/api/v1/marketplace/products/prod-1/access') {
+        if (!accessShouldChallenge) return fail('Access backend down.');
+        const quoted = priceRose ? 2_000_000 : 1_500_000;
+        return jsonResponse(
+          {
+            x402_version: 1,
+            error: { code: 'payment_required', message: 'Payment required' },
+            accepts: [{ scheme: 'kex-exact', network: 'keyexchange-local', max_amount_required_ukex: quoted, pay_to: 'acct:arm-coral', resource: '/api/v1/marketplace/products/prod-1/access', nonce: priceRose ? 'n-rose-2' : 'n-err-1', expires_at: '2099-01-01T00:00:00Z' }],
+          },
+          402,
+          { 'PAYMENT-REQUIRED': btoa('{"nonce":"n-err-1"}') },
+        );
+      }
       if (url === '/api/v1/marketplace/products/prod-1/purchase') return fail('Mandate limit exceeded.', 403);
       if (url === '/api/v1/ledger/transfer') return fail('Insufficient funds.', 400);
       if (url === '/api/v1/ledger/mandates') return fail('Mandate label already used.', 400);
@@ -371,10 +385,20 @@ describe('functional: error states are shown, not swallowed', () => {
     await waitFor(() =>
       expect(notify).toHaveBeenCalledWith(expect.objectContaining({ title: 'Access check failed', message: 'Access backend down.' })),
     );
+    accessShouldChallenge = true;
     await userEvent.click(screen.getByRole('button', { name: 'Purchase & Open' }));
     await waitFor(() =>
       expect(notify).toHaveBeenCalledWith(expect.objectContaining({ title: 'Purchase failed', message: 'Mandate limit exceeded.' })),
     );
+
+    // If price increased above the displayed card price, Purchase & Open opens the 402 dialog instead of auto-charging.
+    priceRose = true;
+    await userEvent.click(screen.getByRole('button', { name: 'Purchase & Open' }));
+    expect(await screen.findByText('HTTP 402 Payment Required (x402)')).toBeTruthy();
+    expect(notify).toHaveBeenCalledWith(expect.objectContaining({ title: 'Price updated' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh Quote' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }));
+    priceRose = false;
 
     // Publish: validation and server errors appear inside the dialog, which stays open.
     await userEvent.click(screen.getByRole('button', { name: 'Publish Product' }));

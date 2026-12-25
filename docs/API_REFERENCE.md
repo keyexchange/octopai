@@ -65,7 +65,7 @@ Application-level errors return JSON with a plain human message (never raw SQL o
 | *(empty / middleware)* | `408` | Request exceeded the 60 s HTTP `TimeoutLayer` (detached tasks continue to settlement) |
 | `conflict` | `409` | Duplicate resource or `/api/v1/auth/setup` called after first user exists |
 | *(plain text / middleware)* | `413` | Request body exceeded the 2 MiB `RequestBodyLimitLayer` |
-| `rate_limited` | `429` | Per-client request budget exceeded (`rate_limit_per_minute` or `auth_rate_limit_per_minute`), or no free slot for a task or memory search |
+| `rate_limited` | `429` | Per-client request budget exceeded (`rate_limit_per_minute` or `auth_rate_limit_per_minute`), no free slot for a task or memory search, or global `x402` challenge table saturated |
 | `upstream_error` | `502` | Optional external LLM provider (`openai_compat`, `anthropic`, `gemini`) failed or timed out |
 | `internal_error` | `500` | Unexpected server error (details logged server-side only) |
 
@@ -330,8 +330,8 @@ curl -sf -X POST http://127.0.0.1:8080/api/v1/sandbox/execute \
 | `POST` | `/api/v1/ledger/mandates/{id}/revoke` | `operator+` | Revokes an active AP2 mandate |
 | `GET` | `/api/v1/marketplace/products` | `viewer+` | `{ products }` Newest first. `?limit=` sets how many to return (default `100`, maximum `200`). |
 | `POST` | `/api/v1/marketplace/products` | `agent+` | `{ title, summary, category, producer_arm_id, content, base_price_ukex, compute_tokens, parent_product_ids? }` `summary` is at most 500 characters and `category` at most 40 characters of letters, digits, `_`, or `-`. Up to 200 products per workspace. |
-| `GET` | `/api/v1/marketplace/products/{id}/access` | `viewer+` | Returns `200` if owned or valid `X-Payment` / `PAYMENT-SIGNATURE` whose `entry_hash` exists in `purchases`; else **`402`** + `PAYMENT-REQUIRED` header |
-| `POST` | `/api/v1/marketplace/products/{id}/purchase` | `agent+` | `{ buyer_account_id, mandate_id?, x402_nonce? }` → `{ receipt, payment_token, content, entry }` |
+| `GET` | `/api/v1/marketplace/products/{id}/access` | `viewer+` | Returns `200` if owned or valid `X-Payment` / `PAYMENT-SIGNATURE` whose `entry_hash` exists in `purchases`; else **`402`** + `PAYMENT-REQUIRED` header with a persisted single-use `nonce` (10-minute expiry; capped at 32 open challenges/user, 10,000 total — returns `429` if saturated) |
+| `POST` | `/api/v1/marketplace/products/{id}/purchase` | `agent+` | `{ buyer_account_id?, mandate_id?, x402_nonce }` → `{ receipt, payment_token, content, entry }`. Requires a valid unexpired `x402_nonce` issued to this caller and product via `/access` (`400` missing/unknown/expired/wrong product, `403` wrong caller or mandate exceeded, `409` already used or dynamic price increased since challenge). Consumed atomically with ledger writes; failed purchases do not burn the nonce. |
 
 ```bash
 # 1. Request protected product (expect HTTP 402 + PAYMENT-REQUIRED header)

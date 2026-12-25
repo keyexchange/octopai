@@ -40,6 +40,14 @@ pub const MAX_WASM_MODULES_PER_WORKSPACE: i64 = 50;
 pub const MAX_ACTIVE_MANDATES_PER_WORKSPACE: i64 = 100;
 /// Most marketplace products one workspace may publish.
 pub const MAX_PRODUCTS_PER_WORKSPACE: i64 = 200;
+/// Lifetime of an issued HTTP 402 (`x402`) purchase challenge, in seconds (10 minutes).
+pub const X402_CHALLENGE_TTL_SECS: i64 = 600;
+/// Most unexpired, unused x402 purchase challenges one user may hold at once.
+pub const MAX_OPEN_X402_CHALLENGES_PER_USER: i64 = 32;
+/// Most unexpired, consumed x402 challenge tombstones retained per user for replay diagnostics.
+pub const MAX_USED_X402_CHALLENGES_PER_USER: i64 = 64;
+/// Global cap on stored x402 challenge rows across all users.
+pub const MAX_X402_CHALLENGES_TOTAL: i64 = 10_000;
 
 /// A stored row that should be valid JSON for its table but cannot be read back.
 #[derive(Debug)]
@@ -671,6 +679,24 @@ fn migrate_v1_1(conn: &Connection) -> Result<()> {
         ",
     )?;
     add_column_if_missing(conn, "model_calls", "reserved_usd_micros", "INTEGER")?;
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS x402_challenges (
+            nonce_hash TEXT PRIMARY KEY,
+            product_id TEXT NOT NULL,
+            workspace_id TEXT NOT NULL,
+            user_id TEXT NOT NULL,
+            price_ukex INTEGER NOT NULL CHECK(price_ukex > 0),
+            expires_at_unix INTEGER NOT NULL,
+            used_at_unix INTEGER,
+            created_at_unix INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_x402_challenges_expires ON x402_challenges(expires_at_unix);
+        CREATE INDEX IF NOT EXISTS idx_x402_challenges_user ON x402_challenges(user_id, created_at_unix ASC);
+        CREATE INDEX IF NOT EXISTS idx_x402_challenges_used ON x402_challenges(used_at_unix) WHERE used_at_unix IS NOT NULL;
+        CREATE TRIGGER IF NOT EXISTS x402_challenges_no_unuse BEFORE UPDATE ON x402_challenges
+        WHEN OLD.used_at_unix IS NOT NULL
+        BEGIN SELECT RAISE(ABORT, 'x402_challenges rows cannot be modified once consumed'); END;",
+    )?;
     Ok(())
 }
 
@@ -2059,4 +2085,141 @@ pub fn arm_model_config(conn: &Connection, arm_id: &str) -> Result<ArmModelConfi
         )
         .optional()?
         .unwrap_or_default())
+}
+
+/// Stored metadata for an issued HTTP 402 (`x402`) purchase challenge.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct X402ChallengeRecord {
+    pub product_id: String,
+    pub workspace_id: String,
+    pub user_id: String,
+    pub price_ukex: i64,
+    pub expires_at_unix: i64,
+    pub used_at_unix: Option<i64>,
+}
+
+/// Persist an issued x402 purchase challenge, pruning expired rows and bounding per-user and
+/// global storage atomically. Returns `Ok(false)` when the global open-challenge table is full.
+#[allow(clippy::too_many_arguments)]
+pub fn store_x402_challenge(
+    conn: &mut Connection,
+    nonce_hash: &str,
+    product_id: &str,
+    workspace_id: &str,
+    user_id: &str,
+    price_ukex: i64,
+    now_unix: i64,
+    expires_at_unix: i64,
+) -> Result<bool> {
+    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    tx.execute(
+        "DELETE FROM x402_challenges WHERE expires_at_unix <= ?1",
+        params![now_unix],
+    )?;
+    tx.execute(
+        "DELETE FROM x402_challenges
+         WHERE nonce_hash IN (
+             SELECT nonce_hash FROM x402_challenges
+             WHERE user_id = ?1 AND used_at_unix IS NOT NULL
+             ORDER BY used_at_unix DESC, rowid DESC
+             LIMIT -1 OFFSET ?2
+         )",
+        params![user_id, MAX_USED_X402_CHALLENGES_PER_USER],
+    )?;
+    let keep_existing = (MAX_OPEN_X402_CHALLENGES_PER_USER - 1).max(0);
+    tx.execute(
+        "DELETE FROM x402_challenges
+         WHERE nonce_hash IN (
+             SELECT nonce_hash FROM x402_challenges
+             WHERE user_id = ?1 AND used_at_unix IS NULL
+             ORDER BY created_at_unix DESC, rowid DESC
+             LIMIT -1 OFFSET ?2
+         )",
+        params![user_id, keep_existing],
+    )?;
+
+    let total: i64 = tx.query_row("SELECT COUNT(*) FROM x402_challenges", [], |r| r.get(0))?;
+    if total >= MAX_X402_CHALLENGES_TOTAL {
+        let excess = total - MAX_X402_CHALLENGES_TOTAL + 1;
+        tx.execute(
+            "DELETE FROM x402_challenges
+             WHERE nonce_hash IN (
+                 SELECT nonce_hash FROM x402_challenges
+                 WHERE used_at_unix IS NOT NULL
+                 ORDER BY used_at_unix ASC, rowid ASC
+                 LIMIT ?1
+             )",
+            params![excess],
+        )?;
+        let total_after: i64 =
+            tx.query_row("SELECT COUNT(*) FROM x402_challenges", [], |r| r.get(0))?;
+        if total_after >= MAX_X402_CHALLENGES_TOTAL {
+            tx.commit()?;
+            return Ok(false);
+        }
+    }
+
+    tx.execute(
+        "INSERT INTO x402_challenges
+         (nonce_hash, product_id, workspace_id, user_id, price_ukex, expires_at_unix, used_at_unix, created_at_unix)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL, ?7)",
+        params![
+            nonce_hash,
+            product_id,
+            workspace_id,
+            user_id,
+            price_ukex,
+            expires_at_unix,
+            now_unix,
+        ],
+    )?;
+    tx.commit()?;
+    Ok(true)
+}
+
+/// Look up an issued x402 purchase challenge by its BLAKE3 nonce digest inside an active transaction.
+pub fn get_x402_challenge_in_tx(
+    tx: &rusqlite::Transaction<'_>,
+    nonce_hash: &str,
+) -> Result<Option<X402ChallengeRecord>> {
+    Ok(tx
+        .query_row(
+            "SELECT product_id, workspace_id, user_id, price_ukex, expires_at_unix, used_at_unix
+             FROM x402_challenges WHERE nonce_hash = ?1",
+            params![nonce_hash],
+            |r| {
+                Ok(X402ChallengeRecord {
+                    product_id: r.get(0)?,
+                    workspace_id: r.get(1)?,
+                    user_id: r.get(2)?,
+                    price_ukex: r.get(3)?,
+                    expires_at_unix: r.get(4)?,
+                    used_at_unix: r.get(5)?,
+                })
+            },
+        )
+        .optional()?)
+}
+
+/// Atomically mark an x402 challenge nonce as consumed inside the purchase transaction.
+pub fn consume_x402_challenge_in_tx(
+    tx: &rusqlite::Transaction<'_>,
+    nonce_hash: &str,
+    product_id: &str,
+    workspace_id: &str,
+    user_id: &str,
+    now_unix: i64,
+) -> Result<bool> {
+    let n = tx.execute(
+        "UPDATE x402_challenges
+         SET used_at_unix = ?1
+         WHERE nonce_hash = ?2
+           AND product_id = ?3
+           AND workspace_id = ?4
+           AND user_id = ?5
+           AND used_at_unix IS NULL
+           AND expires_at_unix > ?1",
+        params![now_unix, nonce_hash, product_id, workspace_id, user_id],
+    )?;
+    Ok(n == 1)
 }

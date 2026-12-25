@@ -581,7 +581,7 @@ pub async fn access_product(
     Path(id): Path<String>,
 ) -> ApiResult<Response> {
     let user = authenticate(&state, &headers, Role::Viewer, false)?;
-    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+    let mut conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
     let row = conn
         .query_row(
             "SELECT id, title, summary, category, producer_arm_id, producer_account_id, content_hash,
@@ -649,13 +649,39 @@ pub async fn access_product(
         .into_response());
     }
 
-    // 3. Return HTTP 402 Payment Required with x402 `PAYMENT-REQUIRED` header
+    // 3. Return HTTP 402 Payment Required with x402 `PAYMENT-REQUIRED` header and persist the
+    // challenge bound to (nonce_hash, product_id, workspace_id, user_id, price_ukex, expires_at).
     let price = product["current_price_ukex"].as_i64().unwrap_or(0);
     let pay_to = product["producer_account_id"]
         .as_str()
         .unwrap_or(db::ACCT_OPERATOR)
         .to_string();
     let title = product["title"].as_str().unwrap_or("Product").to_string();
+    let nonce = random_hex(16);
+    let now = Utc::now();
+    let now_unix = now.timestamp();
+    let expires_at = now + Duration::seconds(db::X402_CHALLENGE_TTL_SECS);
+    let expires_at_unix = expires_at.timestamp();
+    // Only persist redeemable challenges for roles permitted to call POST /purchase (Agent+).
+    // Read-only Viewer callers still receive the 402 price quote without mutating SQLite or
+    // occupying/evicting challenge slots.
+    if user.role >= Role::Agent {
+        let nonce_hash = blake3_hex(nonce.as_bytes());
+        let stored = db::store_x402_challenge(
+            &mut conn,
+            &nonce_hash,
+            &id,
+            &user.workspace_id,
+            &user.id,
+            price,
+            now_unix,
+            expires_at_unix,
+        )
+        .map_err(|e| ApiError::internal("x402_store", e))?;
+        if !stored {
+            return Err(ApiError::rate_limited());
+        }
+    }
     let challenge = X402Challenge {
         x402_version: 1,
         accepts: vec![X402Requirement {
@@ -666,8 +692,8 @@ pub async fn access_product(
             pay_to,
             resource: format!("/api/v1/marketplace/products/{id}/access"),
             description: format!("Unlock signed Value-Add Product: {title}"),
-            nonce: random_hex(16),
-            expires_at: (Utc::now() + Duration::minutes(10)).to_rfc3339(),
+            nonce,
+            expires_at: expires_at.to_rfc3339(),
         }],
     };
     let encoded = challenge.encode_header();
@@ -693,7 +719,6 @@ pub async fn access_product(
 pub struct PurchaseReq {
     pub buyer_account_id: Option<String>,
     pub mandate_id: Option<String>,
-    #[allow(dead_code)]
     pub x402_nonce: Option<String>,
 }
 
@@ -712,9 +737,13 @@ pub async fn purchase_product(
             "You are not authorized to spend from that account.",
         ));
     }
-    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+    let mut conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+    let tx = conn
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(|e| ApiError::internal("buy_tx_begin", e))?;
+
     type ProductRow = (String, String, String, String, i64, i64, i64, String);
-    let row: Option<ProductRow> = conn
+    let row: Option<ProductRow> = tx
         .query_row(
             "SELECT title, category, producer_account_id, content, base_price_ukex, compute_tokens, sales_count, parent_ids_json
              FROM products WHERE id = ?1",
@@ -727,15 +756,67 @@ pub async fn purchase_product(
     else {
         return Err(ApiError::not_found("Product not found."));
     };
+
+    let nonce = req
+        .x402_nonce
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| {
+            ApiError::bad_request(
+                "Missing x402_nonce: request a 402 challenge from GET /api/v1/marketplace/products/{id}/access first.",
+            )
+        })?;
+    if nonce.len() > 128 || !nonce.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(ApiError::bad_request("Invalid x402_nonce format."));
+    }
+    let nonce_norm = nonce.to_ascii_lowercase();
+    let nonce_hash = blake3_hex(nonce_norm.as_bytes());
+    let now_dt = Utc::now();
+    let now_unix = now_dt.timestamp();
+
+    let challenge = db::get_x402_challenge_in_tx(&tx, &nonce_hash)
+        .map_err(|e| ApiError::internal("buy_x402_q", e))?
+        .ok_or_else(|| ApiError::bad_request("Unknown x402 challenge nonce."))?;
+    if challenge.workspace_id != user.workspace_id || challenge.user_id != user.id {
+        return Err(ApiError::forbidden(
+            "Challenge nonce was issued to a different caller.",
+        ));
+    }
+    if challenge.product_id != id {
+        return Err(ApiError::bad_request(
+            "Challenge nonce was issued for a different product.",
+        ));
+    }
+    if challenge.used_at_unix.is_some() {
+        return Err(ApiError::conflict("Challenge nonce has already been used."));
+    }
+    if challenge.expires_at_unix <= now_unix {
+        return Err(ApiError::bad_request(
+            "Challenge nonce has expired; request a new challenge from GET /api/v1/marketplace/products/{id}/access.",
+        ));
+    }
+
     if buyer == producer_acct {
         return Err(ApiError::bad_request(
             "Buyer and producer accounts must differ.",
         ));
     }
-    let price = compute_dynamic_price_ukex(base, tokens, sales);
+    let current_price = compute_dynamic_price_ukex(base, tokens, sales);
+    if current_price > challenge.price_ukex {
+        return Err(ApiError::conflict(format!(
+            "Product price increased from {} KEX ({} ukex) to {} KEX ({} ukex) since this challenge was issued; request a fresh 402 challenge from /access.",
+            format_kex(challenge.price_ukex),
+            challenge.price_ukex,
+            format_kex(current_price),
+            current_price,
+        )));
+    }
+    // Never charge more than the challenge quoted; if the price dropped, charge the lower price.
+    let price = current_price;
 
     if let Some(mid) = req.mandate_id.as_deref().filter(|s| !s.is_empty()) {
-        let m = db::get_mandate(&conn, mid, &user.workspace_id)
+        let m = db::get_mandate(&tx, mid, &user.workspace_id)
             .map_err(|e| ApiError::internal("buy_m", e))?
             .ok_or_else(|| ApiError::not_found("Mandate not found."))?;
         check_mandate(
@@ -744,13 +825,13 @@ pub async fn purchase_product(
             price,
             &category,
             &state.identity.ed25519.public_key_hex(),
-            Utc::now(),
+            now_dt,
         )
         .map_err(|e| ApiError::mandate_exceeded(e.to_string()))?;
     }
 
     // Check full balance up front before royalty splits
-    let bal: i64 = conn
+    let bal: i64 = tx
         .query_row(
             "SELECT balance_ukex FROM accounts WHERE id = ?1",
             params![buyer],
@@ -768,7 +849,7 @@ pub async fn purchase_product(
     let parent_ids: Vec<String> = serde_json::from_str(&parents_s).unwrap_or_default();
     let mut parent_wallets = Vec::new();
     for pid in &parent_ids {
-        if let Ok(pw) = conn.query_row::<String, _, _>(
+        if let Ok(pw) = tx.query_row::<String, _, _>(
             "SELECT producer_account_id FROM products WHERE id = ?1",
             params![pid],
             |r| r.get(0),
@@ -778,10 +859,25 @@ pub async fn purchase_product(
             }
         }
     }
+
+    // Consume the challenge nonce inside the same transaction as the ledger entries so concurrent
+    // reuses cannot both succeed and any rollback preserves the nonce for a corrected retry.
+    let consumed = db::consume_x402_challenge_in_tx(
+        &tx,
+        &nonce_hash,
+        &id,
+        &user.workspace_id,
+        &user.id,
+        now_unix,
+    )
+    .map_err(|e| ApiError::internal("buy_x402_use", e))?;
+    if !consumed {
+        return Err(ApiError::conflict(
+            "Challenge nonce has already been used or expired.",
+        ));
+    }
+
     let (producer_net, shares) = split_royalties(price, parent_wallets.len());
-    let tx = conn
-        .unchecked_transaction()
-        .map_err(|e| ApiError::internal("buy_tx_begin", e))?;
     let entry = db::post_ledger_entry_in_tx(
         &tx,
         &state.identity.ed25519,

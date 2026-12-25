@@ -214,7 +214,7 @@ erDiagram
   PRODUCTS }o--o{ PRODUCTS : parent_lineage
 ```
 
-Key tables in `crates/octopai-node/src/db.rs` (28 total) cover node metadata (`node_meta`), identity (`users`, `sessions`, `api_keys`), fabric (`arms`, `arm_briefs`, `tasks`, `task_reviews`, `a2a_tasks`, `peers`, `providers`, `mcp_servers`, `mesh_events`), real cost (`model_calls`, `model_prices`), consensus (`bft_blocks`, `bft_slashes`), codecs & memory (`codec_history`, `memories`), compute (`wasm_modules`, `wasm_runs`), economics (`accounts`, `ledger_entries`, `escrows`, `mandates`, `products`, `purchases`), and governance (`audit_log`).
+Key tables in `crates/octopai-node/src/db.rs` (29 total) cover node metadata (`node_meta`), identity (`users`, `sessions`, `api_keys`), fabric (`arms`, `arm_briefs`, `tasks`, `task_reviews`, `a2a_tasks`, `peers`, `providers`, `mcp_servers`, `mesh_events`), real cost (`model_calls`, `model_prices`), consensus (`bft_blocks`, `bft_slashes`), codecs & memory (`codec_history`, `memories`), compute (`wasm_modules`, `wasm_runs`), economics (`accounts`, `ledger_entries`, `escrows`, `mandates`, `products`, `purchases`, `x402_challenges`), and governance (`audit_log`).
 
 **Append-only tables.** SQLite triggers reject `UPDATE` and `DELETE` on `ledger_entries`, `bft_blocks`, `model_prices`, `arm_briefs`, and `task_reviews`, and on `model_calls` rows once they leave `started`. Corrections are new, opposite entries. The triggers stop accidental damage from a future bug; they do not stop someone with direct database access, which is what the hash chains and `GET /api/v1/ledger/verify` (signature, chain, and balance-replay checks) are for.
 
