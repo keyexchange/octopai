@@ -59,6 +59,7 @@ Application-level errors return JSON with a plain human message (never raw SQL o
 | `csrf_failed` | `403` | Missing or mismatched `X-CSRF-Token` on a cookie-authenticated `POST` |
 | `mandate_exceeded` | `403` | AP2 mandate cap, category, revocation, or TTL check failed |
 | `spend_limit_reached` | `403` | The node's daily limit for model costs would be exceeded, or a limit is set and the model has no price |
+| `task_cancelled` | `409` | The task was cancelled while this caller waited for it |
 | `not_found` | `404` | Requested resource ID does not exist in caller's scope |
 | *(plain text)* | `405` | HTTP method outside `GET`, `HEAD`, `POST`, `OPTIONS` (e.g., `PUT`, `PATCH`, `DELETE`, `TRACE`) |
 | *(empty / middleware)* | `408` | Request exceeded the 60 s HTTP `TimeoutLayer` (detached tasks continue to settlement) |
@@ -181,6 +182,8 @@ curl -sf -X POST http://127.0.0.1:8080/api/v1/arms/arm-vega/fault \
 |---|---|---|---|
 | `POST` | `/api/v1/tasks/preview-route` | `viewer+` | Dry-run scoring without charging ledger: `{ prompt, capability?, strategy?, max_budget_ukex? }` → `{ inferred_capability, strategy, candidates }` `capability` must be 1 to 64 letters, digits, `_`, `-`, or `.` (else `400`). |
 | `POST` | `/api/v1/tasks/route` | `agent+` | Route, optionally compress & run BFT, settle 2-phase escrow (`201 Created`) `capability` must be 1 to 64 letters, digits, `_`, `-`, or `.` (else `400`). In workspaces other than the default one the task record carries `model.provider_scope: "default_workspace_only"` and a `model.note` saying it ran on the local kernel. |
+| `POST` | `/api/v1/tasks` | `agent+` | Start a background task (same body as `/api/v1/tasks/route`) and return `202` with its `running` record |
+| `POST` | `/api/v1/tasks/{id}/cancel` | `agent+` | Stop a running task and refund its fee. Allowed for the user who started it and for operators of the workspace |
 | `GET` | `/api/v1/tasks?limit=50` | `viewer+` | List recent tasks in caller's workspace: `{ tasks, total }` |
 | `GET` | `/api/v1/tasks/{id}` | `viewer+` | Fetch `{ task, candidates, bft_round }` |
 | `GET` | `/api/v1/model-calls?task_id=&limit=100` | `viewer+` | External model calls in the caller's workspace with tokens, cost, status, and errors |
@@ -212,11 +215,19 @@ curl -sf -X POST http://127.0.0.1:8080/api/v1/tasks/route \
 
 **Review.** `"review": true` asks 1-3 other arms (`reviewers`, default `review.default_reviewers`) to approve or reject the answer before the vote. Reviews cost extra model calls and run in parallel within `review.timeout_secs`.
 
+**Background tasks.** `POST /api/v1/tasks` answers as soon as the fee is held. Read the result with `GET /api/v1/tasks/{id}` until `status` is no longer `running`. A request that cannot start (bad input, no balance, mandate or spend limit) is refused at once; later errors are in the task record.
+
+- **Time limit:** `background.execute_timeout_secs` (default 600) instead of the shorter limit for callers that wait.
+- **Slots:** `background.slots` (default 16) are separate from ordinary tasks. When all are in use the answer is `429`; nothing is queued or held.
+- **Retries:** send an `Idempotency-Key` header (up to 256 bytes, checked per user). Repeating it returns the same task with `200`. Using it for a different request gives `409`.
+- **Cancel:** works for any running task, also one whose caller is waiting (that caller gets `409` with `task_cancelled`). The model call is dropped, the fee is refunded, and the arm's record is not affected. The provider may still charge for a call that had started. A task that was already settling can still end as `completed`, so check the returned `status`. Cancelling a finished task gives `409`.
+- **Shutdown:** background tasks are stopped, refunded, and marked `interrupted`. They are not resumed.
+
 **Task record fields added in this release.**
 
 | Field | Meaning |
 |---|---|
-| `status` | `running`, `completed`, `failed`, `rejected`, `truncated`, `quorum_failed`, or `interrupted`. `truncated` means the model hit its output limit: the partial answer is kept, the fee is refunded, and it is not reviewed |
+| `status` | `running`, `completed`, `failed`, `rejected`, `truncated`, `quorum_failed`, `cancelled`, or `interrupted`. `truncated` means the model hit its output limit: the partial answer is kept, the fee is refunded, and it is not reviewed |
 | `stop_reason` | Why the model stopped, in the provider's own words, or `null` if it did not say |
 | `model` | `{ source: "request"\|"arm_default"\|"local_kernel", provider_id, provider_name, provider_kind, model }` |
 | `arm_brief` | `{ version, hash }` of the brief used |

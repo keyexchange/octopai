@@ -63,6 +63,11 @@ execute_timeout_secs = 30
 # 0 means no limit. With a limit, every model needs a price in the price list (0 if it is free).
 daily_spend_limit_usd_micros = 0
 
+[background]
+# Tasks submitted with POST /api/v1/tasks, whose caller does not wait for the answer.
+slots = 16                  # tasks at once (1..=256), separate from ordinary tasks
+execute_timeout_secs = 600  # 1..=3600
+
 [review]
 # Optional answer review (request field "review": true). Reviews run in parallel.
 refund_on_reject = true

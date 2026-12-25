@@ -3,6 +3,7 @@
 
 use crate::db;
 use crate::error::{ApiError, ApiResult};
+use crate::pipeline::execute_observed_task;
 use crate::routes_fabric::{
     exec_wasm_inner, execute_routed_task, insert_memory_inner, load_workspace_memories,
     CreateMemoryReq, RouteTaskReq, WasmExecReq,
@@ -664,21 +665,43 @@ async fn run_a2a_task(
     a2a_id: &str,
     text: String,
 ) -> ApiResult<Value> {
-    let routed = execute_routed_task(
-        state,
-        user,
-        RouteTaskReq {
-            prompt: text,
-            strategy: Some(RoutingStrategy::Balanced),
-            require_bft: Some(true),
-            compress_payload: Some(true),
-            ..RouteTaskReq::default()
-        },
-    )
-    .await;
+    let req = RouteTaskReq {
+        prompt: text,
+        strategy: Some(RoutingStrategy::Balanced),
+        require_bft: Some(true),
+        compress_payload: Some(true),
+        ..RouteTaskReq::default()
+    };
+    let (tx, reserved) = tokio::sync::oneshot::channel::<Value>();
+    // Link the A2A task to the routed one as soon as that exists, so it can be cancelled.
+    let link = async {
+        if let Ok(task) = reserved.await {
+            let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+            if let Err(e) = conn.execute(
+                "UPDATE a2a_tasks SET task_id = ?1 WHERE id = ?2",
+                params![task["id"].as_str(), a2a_id],
+            ) {
+                tracing::warn!(a2a_id, error = %e, "could not link A2A task; it cannot be cancelled");
+            }
+        }
+    };
+    let (routed, ()) = tokio::join!(execute_observed_task(state, user, req, Some(tx)), link);
     let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
     let routed = match routed {
         Ok(v) => v,
+        Err(e) if e.code == "task_cancelled" => {
+            let task = json!({
+                "id": a2a_id,
+                "kind": "task",
+                "status": { "state": "canceled", "timestamp": Utc::now().to_rfc3339() },
+            });
+            conn.execute(
+                "UPDATE a2a_tasks SET status = 'canceled', task_json = ?1 WHERE id = ?2",
+                params![task.to_string(), a2a_id],
+            )
+            .map_err(|e| ApiError::internal("a2a_cancel", e))?;
+            return Ok(task);
+        }
         Err(e) => {
             conn.execute("DELETE FROM a2a_tasks WHERE id = ?1", params![a2a_id])
                 .map_err(|e| ApiError::internal("a2a_del", e))?;
@@ -806,26 +829,63 @@ pub async fn a2a_endpoint(
         }
         "tasks/cancel" => {
             let tid = params["id"].as_str().unwrap_or("");
-            let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
-            let row: Option<String> = conn
-                .query_row(
-                    "SELECT task_json FROM a2a_tasks WHERE id = ?1 AND workspace_id = ?2",
-                    params![tid, user.workspace_id],
-                    |r| r.get(0),
-                )
-                .optional()
-                .map_err(|e| ApiError::internal("a2a_c", e))?;
-            let Some(s) = row else {
+            let load = || -> ApiResult<Option<(Value, Option<String>)>> {
+                let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+                let row: Option<(String, Option<String>)> = conn
+                    .query_row(
+                        "SELECT task_json, task_id FROM a2a_tasks WHERE id = ?1 AND workspace_id = ?2",
+                        params![tid, user.workspace_id],
+                        |r| Ok((r.get(0)?, r.get(1)?)),
+                    )
+                    .optional()
+                    .map_err(|e| ApiError::internal("a2a_c", e))?;
+                Ok(row.map(|(task, routed)| {
+                    (
+                        serde_json::from_str(&task).unwrap_or_else(|_| json!({})),
+                        routed,
+                    )
+                }))
+            };
+            let Some((task, routed_id)) = load()? else {
                 return Ok(Json(rpc_err(id, -32001, "A2A task not found")));
             };
-            // Running work cannot be stopped yet, so it is not reported as canceled either.
-            let v: Value = serde_json::from_str(&s).unwrap_or_else(|_| json!({}));
-            let why = if v["status"]["state"] == "working" {
-                "Running task cannot be canceled"
-            } else {
-                "Terminal task cannot be canceled"
+            if task["status"]["state"] != "working" {
+                return Ok(Json(rpc_err(
+                    id,
+                    -32002,
+                    "Terminal task cannot be canceled",
+                )));
+            }
+            let Some(routed_id) = routed_id else {
+                return Ok(Json(rpc_err(
+                    id,
+                    -32002,
+                    "Task is still starting and cannot be canceled yet; try again",
+                )));
             };
-            Ok(Json(rpc_err(id, -32002, why)))
+            if let Err(e) = crate::pipeline::cancel_task(&state, &user, &routed_id).await {
+                // It ended in the meantime: fall through and report its state.
+                if e.code != "conflict" {
+                    return Ok(Json(rpc_err_from_api(id, &e)));
+                }
+            }
+            // The A2A record is written just after the routed task has settled.
+            for _ in 0..40 {
+                match load()? {
+                    Some((t, _)) if t["status"]["state"] == "canceled" => {
+                        return Ok(Json(rpc_ok(id, t)))
+                    }
+                    Some((t, _)) if t["status"]["state"] == "working" => {
+                        tokio::time::sleep(Duration::from_millis(25)).await;
+                    }
+                    _ => break,
+                }
+            }
+            Ok(Json(rpc_err(
+                id,
+                -32002,
+                "Task ended before it could be canceled; read its state with tasks/get",
+            )))
         }
         _ => Ok(Json(rpc_err(
             id,

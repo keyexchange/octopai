@@ -15,7 +15,7 @@ use crate::config::MemorySharing;
 use crate::db::{self, CallCost, CallTarget, EscrowOutcome};
 use crate::error::{ApiError, ApiResult};
 use crate::routes_fabric::load_workspace_memories;
-use crate::state::{AuthUser, SharedState};
+use crate::state::{AuthUser, Role, SharedState, StopReason};
 use chrono::Utc;
 use octopai_codec::{encode_toon, encode_toon_report};
 use octopai_crypto::{blake3_domain_hex, blake3_hex};
@@ -26,9 +26,10 @@ use octopai_fabric::{
 use octopai_ledger::{check_mandate, LedgerError};
 use octopai_memory::{search_memories, MemorySearchHit};
 use rusqlite::{params, Connection, OptionalExtension};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::time::{Duration, Instant};
+use tokio::sync::oneshot;
 use uuid::Uuid;
 
 /// Minimum relevance for a recalled memory to be used as reference material.
@@ -46,7 +47,7 @@ pub const TENANT_KERNEL_NOTE: &str =
     "Model providers connected to this node are available only in the \
      operator's workspace, so this task ran on the built-in local kernel.";
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct RouteTaskReq {
     pub prompt: String,
     pub capability: Option<String>,
@@ -639,6 +640,17 @@ pub async fn execute_routed_task(
     user: &AuthUser,
     req: RouteTaskReq,
 ) -> ApiResult<Value> {
+    execute_observed_task(state, user, req, None).await
+}
+
+/// [`execute_routed_task`], which also sends the `running` record through `on_reserved` once the
+/// fee is held and the task has an ID.
+pub async fn execute_observed_task(
+    state: &SharedState,
+    user: &AuthUser,
+    req: RouteTaskReq,
+    on_reserved: Option<oneshot::Sender<Value>>,
+) -> ApiResult<Value> {
     let permit = state
         .task_semaphore
         .clone()
@@ -648,10 +660,164 @@ pub async fn execute_routed_task(
     let u = user.clone();
     tokio::spawn(async move {
         let _permit = permit;
-        run_task(&st, &u, req).await
+        let opts = RunOptions {
+            on_reserved,
+            ..RunOptions::default()
+        };
+        run_task(&st, &u, req, opts).await
     })
     .await
     .map_err(|e| ApiError::internal("task_join", e))?
+}
+
+#[derive(Default)]
+struct RunOptions {
+    /// The caller does not wait, so the longer background time limit applies.
+    background: bool,
+    /// Per-user key and request hash that make a repeated submission return the first task.
+    idempotency: Option<(String, String)>,
+    on_reserved: Option<oneshot::Sender<Value>>,
+}
+
+/// Longest accepted `Idempotency-Key`, in bytes.
+pub const MAX_IDEMPOTENCY_KEY_BYTES: usize = 256;
+
+/// The task an earlier submission with this key started. The same key with another request is an
+/// error.
+fn submitted_before(
+    state: &SharedState,
+    workspace_id: &str,
+    key: &str,
+    request_hash: &str,
+) -> ApiResult<Option<Value>> {
+    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+    let row: Option<(String, String)> = conn
+        .query_row(
+            "SELECT request_hash, record_json FROM tasks WHERE workspace_id = ?1 AND idempotency_key = ?2",
+            params![workspace_id, key],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()
+        .map_err(|e| ApiError::internal("idem_q", e))?;
+    match row {
+        None => Ok(None),
+        Some((hash, _)) if hash != request_hash => Err(ApiError::conflict(
+            "This Idempotency-Key was already used for a different request.",
+        )),
+        Some((_, rec)) => serde_json::from_str(&rec)
+            .map(Some)
+            .map_err(|e| ApiError::internal("idem_json", e)),
+    }
+}
+
+/// Start a task without waiting for its answer. Returns the task record and whether it is new.
+///
+/// Returns as soon as the fee is held, so a task that cannot start is refused here. From then on
+/// the task record is the only source of the result, including any error.
+pub async fn submit_task(
+    state: &SharedState,
+    user: &AuthUser,
+    req: RouteTaskReq,
+    idempotency_key: Option<&str>,
+) -> ApiResult<(Value, bool)> {
+    let idempotency = match idempotency_key {
+        Some(k) if k.is_empty() || k.len() > MAX_IDEMPOTENCY_KEY_BYTES => {
+            return Err(ApiError::bad_request(format!(
+                "Idempotency-Key must be 1 to {MAX_IDEMPOTENCY_KEY_BYTES} bytes."
+            )))
+        }
+        Some(k) => {
+            let body = serde_json::to_vec(&req).map_err(|e| ApiError::internal("idem_ser", e))?;
+            // User IDs contain no colon, so two users cannot produce the same key.
+            Some((format!("{}:{k}", user.id), blake3_hex(&body)))
+        }
+        None => None,
+    };
+    if let Some((key, hash)) = idempotency.as_ref() {
+        if let Some(task) = submitted_before(state, &user.workspace_id, key, hash)? {
+            return Ok((task, false));
+        }
+    }
+    let permit = state
+        .background_semaphore
+        .clone()
+        .try_acquire_owned()
+        .map_err(|_| ApiError::background_slots_full())?;
+    let (tx, reserved) = oneshot::channel();
+    let (st, u, idem) = (state.clone(), user.clone(), idempotency.clone());
+    let run = tokio::spawn(async move {
+        let _permit = permit;
+        let opts = RunOptions {
+            background: true,
+            idempotency: idem,
+            on_reserved: Some(tx),
+        };
+        run_task(&st, &u, req, opts).await
+    });
+    if let Ok(task) = reserved.await {
+        return Ok((task, true));
+    }
+    // The task ended before its fee was held, so nothing was started.
+    let err = match run.await {
+        Ok(Err(e)) => e,
+        Ok(Ok(_)) => ApiError::internal("submit", "task finished without a reservation"),
+        Err(e) => ApiError::internal("submit_join", e),
+    };
+    // Lost a race against the same key: the other request holds the task.
+    if let Some((key, hash)) = idempotency.as_ref().filter(|_| err.code == "conflict") {
+        if let Some(task) = submitted_before(state, &user.workspace_id, key, hash)? {
+            return Ok((task, false));
+        }
+    }
+    Err(err)
+}
+
+/// How long [`cancel_task`] waits for the task to refund its fee and write its final record.
+const CANCEL_WAIT: Duration = Duration::from_secs(5);
+
+/// Stop a running task and return its record. Allowed for the user who started it and for
+/// operators of the workspace.
+///
+/// The record says what happened: a task that was already settling may still end as `completed`.
+pub async fn cancel_task(state: &SharedState, user: &AuthUser, task_id: &str) -> ApiResult<Value> {
+    let load = || -> ApiResult<(String, String, Value)> {
+        let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+        let (owner, status, rec): (String, String, String) = conn
+            .query_row(
+                "SELECT user_id, status, record_json FROM tasks WHERE id = ?1 AND workspace_id = ?2",
+                params![task_id, user.workspace_id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()
+            .map_err(|e| ApiError::internal("cancel_q", e))?
+            .ok_or_else(|| ApiError::not_found("Task not found."))?;
+        let rec = serde_json::from_str(&rec).map_err(|e| ApiError::internal("cancel_json", e))?;
+        Ok((owner, status, rec))
+    };
+    let (owner, status, rec) = load()?;
+    if owner != user.id && user.role < Role::Operator {
+        return Err(ApiError::forbidden(
+            "Only the user who started a task, or an operator, can cancel it.",
+        ));
+    }
+    match status.as_str() {
+        "running" => {}
+        "cancelled" => return Ok(rec),
+        other => {
+            return Err(ApiError::conflict(format!(
+                "The task has already ended ({other})."
+            )))
+        }
+    }
+    state.stop_task(task_id, StopReason::Cancelled);
+    let deadline = Instant::now() + CANCEL_WAIT;
+    loop {
+        let (_, status, rec) = load()?;
+        if status != "running" || Instant::now() >= deadline {
+            return Ok(rec);
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
 }
 
 /// An execution call that failed and still has to be closed, with whatever the provider billed.
@@ -689,6 +855,9 @@ fn exec_target_json(source: &str, t: Option<&CallTarget>) -> Value {
 /// the `pending` escrow (and restore mandate reservation), increment `arms.tasks_failed`, and
 /// finalize the `tasks` row as `failed`. If the escrow was already resolved (e.g., recovered by
 /// a concurrent node restart), this is a safe no-op so it never double-refunds.
+///
+/// A task that was stopped ends as `cancelled` or `interrupted` instead, and does not count as a
+/// failure of the arm.
 #[allow(clippy::too_many_arguments)]
 fn abort_reserved_task(
     conn: &Connection,
@@ -701,8 +870,14 @@ fn abort_reserved_task(
     output_text: Option<&str>,
     failed_call: Option<&FailedCall>,
     total_ms: f64,
-    error: &str,
+    error: &ApiError,
 ) -> ApiResult<()> {
+    let status = match error.code {
+        "task_cancelled" => "cancelled",
+        "task_interrupted" => "interrupted",
+        _ => "failed",
+    };
+    let error = error.message.as_str();
     let tx = conn
         .unchecked_transaction()
         .map_err(|e| ApiError::internal("fail_tx", e))?;
@@ -741,14 +916,14 @@ fn abort_reserved_task(
         &state.identity.ed25519,
         escrow_id,
         EscrowOutcome::Void {
-            memo: &format!("Escrow refund for failed task {task_id}"),
+            memo: &format!("Escrow refund for {status} task {task_id}"),
         },
     )
     .map_err(|e| ApiError::internal("fail_void", e))?;
     let now = Utc::now().to_rfc3339();
     tx.execute(
-        "UPDATE arms SET tasks_failed = tasks_failed + 1, last_active_at = ?1 WHERE id = ?2",
-        params![now, arm_id],
+        "UPDATE arms SET tasks_failed = tasks_failed + ?1, last_active_at = ?2 WHERE id = ?3",
+        params![i64::from(status == "failed"), now, arm_id],
     )
     .map_err(|e| ApiError::internal("fail_arm_stats", e))?;
     // Totals are summed in Rust with saturating arithmetic to avoid SQLite SUM() overflow.
@@ -776,7 +951,7 @@ fn abort_reserved_task(
     }
     let r_ms = (total_ms * 100.0).round() / 100.0;
     let mut rec = base_record.clone();
-    rec["status"] = json!("failed");
+    rec["status"] = json!(status);
     rec["error"] = json!(error);
     rec["cost_ukex"] = json!(0);
     rec["latency_ms"] = json!(r_ms);
@@ -786,15 +961,20 @@ fn abort_reserved_task(
     }
     rec["usage"] = usage_summary(&call_rows);
     tx.execute(
-        "UPDATE tasks SET status = 'failed', record_json = ?1, latency_ms = ?2 WHERE id = ?3 AND status = 'running'",
-        params![rec.to_string(), r_ms, task_id],
+        "UPDATE tasks SET status = ?1, record_json = ?2, latency_ms = ?3 WHERE id = ?4 AND status = 'running'",
+        params![status, rec.to_string(), r_ms, task_id],
     )
     .map_err(|e| ApiError::internal("fail_task_upd", e))?;
     tx.commit()
         .map_err(|e| ApiError::internal("fail_commit", e))
 }
 
-async fn run_task(state: &SharedState, user: &AuthUser, req: RouteTaskReq) -> ApiResult<Value> {
+async fn run_task(
+    state: &SharedState,
+    user: &AuthUser,
+    req: RouteTaskReq,
+    opts: RunOptions,
+) -> ApiResult<Value> {
     let prompt = req.prompt.trim().to_string();
     if prompt.is_empty() || prompt.len() > 32_000 {
         return Err(ApiError::bad_request(
@@ -813,6 +993,7 @@ async fn run_task(state: &SharedState, user: &AuthUser, req: RouteTaskReq) -> Ap
     let capability = resolve_capability(req.capability.as_deref(), &prompt)?;
     let mandate_id = req.mandate_id.clone().filter(|s| !s.is_empty());
     let task_id = format!("tsk_{}", Uuid::new_v4().simple());
+    let mut stop = state.register_task(&task_id, opts.background);
     let escrow_id = format!("esc_{}", Uuid::new_v4().simple());
     let created_at = Utc::now().to_rfc3339();
     let is_default_ws = user.workspace_id == db::DEFAULT_WORKSPACE;
@@ -973,6 +1154,7 @@ async fn run_task(state: &SharedState, user: &AuthUser, req: RouteTaskReq) -> Ap
             "compression_saved_pct": null,
             "model": model_json,
             "arm_brief": brief.as_ref().map(|b| json!({"version": b.version, "hash": b.brief_hash})),
+            "background": opts.background,
             "created_at": created_at,
         });
 
@@ -1013,18 +1195,27 @@ async fn run_task(state: &SharedState, user: &AuthUser, req: RouteTaskReq) -> Ap
         )
         .map_err(|e| ApiError::internal("escrow_ins", e))?;
         tx.execute(
-            "INSERT INTO tasks (id, workspace_id, user_id, record_json, candidates_json, bft_round_json, latency_ms, created_at, status)
-             VALUES (?1, ?2, ?3, ?4, ?5, NULL, 0, ?6, 'running')",
+            "INSERT INTO tasks (id, workspace_id, user_id, record_json, candidates_json, bft_round_json, latency_ms, created_at, status,
+                                idempotency_key, request_hash)
+             VALUES (?1, ?2, ?3, ?4, ?5, NULL, 0, ?6, 'running', ?7, ?8)",
             params![
                 task_id,
                 user.workspace_id,
                 user.id,
                 base_record.to_string(),
                 serde_json::to_string(&candidates).unwrap_or_else(|_| "[]".into()),
-                created_at
+                created_at,
+                opts.idempotency.as_ref().map(|(key, _)| key),
+                opts.idempotency.as_ref().map(|(_, hash)| hash),
             ],
         )
-        .map_err(|e| ApiError::internal("task_ins", e))?;
+        .map_err(|e| match e.sqlite_error_code() {
+            // Task IDs are random, so this can only be the idempotency key.
+            Some(rusqlite::ErrorCode::ConstraintViolation) => {
+                ApiError::conflict("A task with this Idempotency-Key was just submitted.")
+            }
+            _ => ApiError::internal("task_ins", e),
+        })?;
         let exec_call = match target.as_ref() {
             Some(t) => Some(
                 db::insert_model_call_started(
@@ -1054,6 +1245,11 @@ async fn run_task(state: &SharedState, user: &AuthUser, req: RouteTaskReq) -> Ap
             base_record,
         )
     };
+
+    if let Some(tx) = opts.on_reserved {
+        // The caller may have gone away; the task runs either way.
+        let _ = tx.send(base_record.clone());
+    }
 
     // ---- 2. Compression envelope + grounding ------------------------------------------------
     let compression = if compress_payload {
@@ -1115,7 +1311,7 @@ async fn run_task(state: &SharedState, user: &AuthUser, req: RouteTaskReq) -> Ap
                     .as_ref()
                     .map(|g| g.user_message.as_str())
                     .unwrap_or(&prompt);
-                match call_llm(&LlmRequest {
+                let request = LlmRequest {
                     kind: &t.provider_kind,
                     base_url: &t.base_url,
                     model: &t.model,
@@ -1123,11 +1319,14 @@ async fn run_task(state: &SharedState, user: &AuthUser, req: RouteTaskReq) -> Ap
                     system_prompt: &sys,
                     user_prompt: user_msg,
                     max_output_tokens: state.config.providers.max_output_tokens,
-                    timeout: Duration::from_secs(state.config.providers.execute_timeout_secs),
+                    timeout: Duration::from_secs(if opts.background {
+                        state.config.background.execute_timeout_secs
+                    } else {
+                        state.config.providers.execute_timeout_secs
+                    }),
                     allow_private: state.config.security.allow_private_upstreams,
-                })
-                .await
-                {
+                };
+                match stop.unless_stopped(call_llm(&request)).await? {
                     Ok(resp) => {
                         let toon = encode_toon(&json!({
                             "arm": chosen_arm.id,
@@ -1414,7 +1613,9 @@ async fn run_task(state: &SharedState, user: &AuthUser, req: RouteTaskReq) -> Ap
                         (res, started.elapsed().as_secs_f64() * 1000.0)
                     }
                 });
-                let results = futures_util::future::join_all(futs).await;
+                let results = stop
+                    .unless_stopped(futures_util::future::join_all(futs))
+                    .await?;
 
                 let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
                 let validators = db::load_validators(&conn, &state.secret_box)
@@ -1551,6 +1752,10 @@ async fn run_task(state: &SharedState, user: &AuthUser, req: RouteTaskReq) -> Ap
 
         // ---- 5. Sign, vote, settle, persist (one transaction) -----------------------------------
         let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+        // Last chance to stop. After this the task settles, and a cancel request reports that.
+        if let Some(reason) = stop.requested() {
+            return Err(reason.into());
+        }
         let provenance_hash = blake3_domain_hex(
             "octopai.task.provenance.v1",
             &[
@@ -1765,7 +1970,7 @@ async fn run_task(state: &SharedState, user: &AuthUser, req: RouteTaskReq) -> Ap
                 produced_output.as_deref(),
                 failed_exec_call.as_ref(),
                 total_start.elapsed().as_secs_f64() * 1000.0,
-                &e.message,
+                &e,
             ) {
                 tracing::error!(
                     task_id = %task_id,

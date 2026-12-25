@@ -613,12 +613,6 @@ async fn an_a2a_task_survives_a_lost_caller_and_can_be_found_by_its_message_id()
     let (_, v) = call(&app, "/a2a", &h, a2a_send("m-1", "Plan it")).await;
     assert_eq!(v["result"]["status"]["state"], "working", "{v}");
     let id = v["result"]["id"].clone();
-    let cancel = json!({"jsonrpc":"2.0","id":2,"method":"tasks/cancel","params":{"id":id}});
-    let (_, c) = call(&app, "/a2a", &h, cancel).await;
-    assert_eq!(
-        c["error"]["code"], -32002,
-        "running work is not reported as canceled: {c}"
-    );
 
     tokio::time::sleep(Duration::from_millis(700)).await;
     let get = json!({"jsonrpc":"2.0","id":3,"method":"tasks/get","params":{"id":id}});
