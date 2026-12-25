@@ -86,6 +86,12 @@ export default defineConfig({
       reportsDirectory: './coverage',
       include: ['src/**/*.{ts,tsx}'],
       exclude: ['src/__tests__/**', 'src/main.tsx', 'src/vite-env.d.ts'],
+      thresholds: {
+        statements: 90,
+        branches: 82,
+        functions: 84,
+        lines: 92,
+      },
     },
   },
 });
