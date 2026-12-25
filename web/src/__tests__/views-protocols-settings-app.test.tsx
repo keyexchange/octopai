@@ -247,6 +247,8 @@ describe('ProtocolsView, SettingsView, and App shell', () => {
     render(<App />);
     expect(await screen.findByText('Live cognitive fabric')).toBeTruthy();
 
+    // The stream opens in an effect that can run just after the heading appears.
+    await waitFor(() => expect(FakeEventSource.instances).toHaveLength(1));
     const es = FakeEventSource.instances[0];
     expect(es.url).toBe('/api/v1/events');
     act(() => {
