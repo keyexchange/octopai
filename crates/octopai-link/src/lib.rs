@@ -7,6 +7,7 @@ mod cert;
 mod frame;
 mod limits;
 mod node;
+mod packet;
 
 pub use cert::{
     check_name, Certificate, DeviceId, DeviceKey, DevicePublic, EnrolError, FleetKey, FleetPublic,
@@ -14,3 +15,4 @@ pub use cert::{
 };
 pub use frame::{HOP_LIMIT, MAX_FRAME_BYTES};
 pub use node::{Node, RelayLimits};
+pub use packet::MIN_PACKET_BYTES;
