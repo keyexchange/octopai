@@ -58,6 +58,8 @@ Application-level errors return JSON with a plain human message (never raw SQL o
 | `forbidden` | `403` | Role or `workspace_id` does not permit this action |
 | `csrf_failed` | `403` | Missing or mismatched `X-CSRF-Token` on a cookie-authenticated `POST` |
 | `mandate_exceeded` | `403` | AP2 mandate cap, category, revocation, or TTL check failed |
+| `spend_limit_reached` | `403` | The node's daily limit for model costs would be exceeded, or a limit is set and the model has no price |
+| `task_cancelled` | `409` | The task was cancelled while this caller waited for it |
 | `not_found` | `404` | Requested resource ID does not exist in caller's scope |
 | *(plain text)* | `405` | HTTP method outside `GET`, `HEAD`, `POST`, `OPTIONS` (e.g., `PUT`, `PATCH`, `DELETE`, `TRACE`) |
 | *(empty / middleware)* | `408` | Request exceeded the 60 s HTTP `TimeoutLayer` (detached tasks continue to settlement) |
@@ -180,6 +182,8 @@ curl -sf -X POST http://127.0.0.1:8080/api/v1/arms/arm-vega/fault \
 |---|---|---|---|
 | `POST` | `/api/v1/tasks/preview-route` | `viewer+` | Dry-run scoring without charging ledger: `{ prompt, capability?, strategy?, max_budget_ukex? }` → `{ inferred_capability, strategy, candidates }` `capability` must be 1 to 64 letters, digits, `_`, `-`, or `.` (else `400`). |
 | `POST` | `/api/v1/tasks/route` | `agent+` | Route, optionally compress & run BFT, settle 2-phase escrow (`201 Created`) `capability` must be 1 to 64 letters, digits, `_`, `-`, or `.` (else `400`). In workspaces other than the default one the task record carries `model.provider_scope: "default_workspace_only"` and a `model.note` saying it ran on the local kernel. |
+| `POST` | `/api/v1/tasks` | `agent+` | Start a background task (same body as `/api/v1/tasks/route`) and return `202` with its `running` record |
+| `POST` | `/api/v1/tasks/{id}/cancel` | `agent+` | Stop a running task and refund its fee. Allowed for the user who started it and for operators of the workspace |
 | `GET` | `/api/v1/tasks?limit=50` | `viewer+` | List recent tasks in caller's workspace: `{ tasks, total }` |
 | `GET` | `/api/v1/tasks/{id}` | `viewer+` | Fetch `{ task, candidates, bft_round }` |
 | `GET` | `/api/v1/model-calls?task_id=&limit=100` | `viewer+` | External model calls in the caller's workspace with tokens, cost, status, and errors |
@@ -211,16 +215,25 @@ curl -sf -X POST http://127.0.0.1:8080/api/v1/tasks/route \
 
 **Review.** `"review": true` asks 1-3 other arms (`reviewers`, default `review.default_reviewers`) to approve or reject the answer before the vote. Reviews cost extra model calls and run in parallel within `review.timeout_secs`.
 
+**Background tasks.** `POST /api/v1/tasks` answers as soon as the fee is held. Read the result with `GET /api/v1/tasks/{id}` until `status` is no longer `running`. A request that cannot start (bad input, no balance, mandate or spend limit) is refused at once; later errors are in the task record.
+
+- **Time limit:** `background.execute_timeout_secs` (default 600) instead of the shorter limit for callers that wait.
+- **Slots:** `background.slots` (default 16) are separate from ordinary tasks. When all are in use the answer is `429`; nothing is queued or held.
+- **Retries:** send an `Idempotency-Key` header (up to 256 bytes, checked per user). Repeating it returns the same task with `200`. Using it for a different request gives `409`.
+- **Cancel:** works for any running task, also one whose caller is waiting (that caller gets `409` with `task_cancelled`). The model call is dropped, the fee is refunded, and the arm's record is not affected. The provider may still charge for a call that had started. A task that was already settling can still end as `completed`, so check the returned `status`. Cancelling a finished task gives `409`.
+- **Shutdown:** background tasks are stopped, refunded, and marked `interrupted`. They are not resumed.
+
 **Task record fields added in this release.**
 
 | Field | Meaning |
 |---|---|
-| `status` | `running`, `completed`, `failed`, `rejected`, `quorum_failed`, or `interrupted` |
+| `status` | `running`, `completed`, `failed`, `rejected`, `truncated`, `quorum_failed`, `cancelled`, or `interrupted`. `truncated` means the model hit its output limit: the partial answer is kept, the fee is refunded, and it is not reviewed |
+| `stop_reason` | Why the model stopped, in the provider's own words, or `null` if it did not say |
 | `model` | `{ source: "request"\|"arm_default"\|"local_kernel", provider_id, provider_name, provider_kind, model }` |
 | `arm_brief` | `{ version, hash }` of the brief used |
 | `grounding` | `{ memory_sharing, memories_sent, memories_withheld, withheld_reason, context_sent, reference_chars, truncated }` |
 | `usage` | `{ model_calls, input_tokens, output_tokens, real_cost_usd_micros, known_cost_usd_micros, cost_status }`. Totals are `null` unless every call reported them; `cost_status` is `known`, `partial`, `unknown`, or `no_external_calls` |
-| `review` | `{ requested, status: "not_requested"\|"not_reviewed"\|"approved"\|"rejected"\|"inconclusive", reviews: [{ reviewer_arm_id, job, verdict, reason, model, same_model_as_executor, review_hash, signature_hex, reviewer_public_key_hex }], digest, warning? }` |
+| `review` | `{ requested, status: "not_requested"\|"not_reviewed"\|"approved"\|"rejected"\|"inconclusive", reviews: [{ reviewer_arm_id, job, verdict, reason, model, same_model_as_executor, review_hash, signature_hex, reviewer_public_key_hex }], digest, answer_truncated?, warning? }`. `answer_truncated` is `true` when reviewers saw only the beginning of a long answer |
 | `integrity` | `{ signed, reviewed, bft_committed, bft_payload_includes_reviews, meaning }`: record integrity plus a plain-language `meaning` note explaining that signatures/BFT protect the record while only `review` evaluates answer quality |
 | `cost_ukex` / `held_ukex` | KEX fee actually charged / amount held in escrow while running |
 
@@ -341,10 +354,10 @@ curl -sf -X POST http://127.0.0.1:8080/api/v1/marketplace/products/<product-id>/
 | `GET` | `/api/v1/events` | `viewer+` | SSE stream (`mesh`, `task`, `bft`, `ledger`, `heartbeat`) A user may hold `security.max_streams_per_user` (default `8`) live streams and voice sockets, and the node `security.max_streams_total` (default `256`); beyond that the reply is `429` with code `too_many_streams`. A stream ends within `security.stream_recheck_seconds` (default `30`) of logout, deactivation, session expiry, or API key revocation, and when the node shuts down. |
 | `GET` | `/api/v1/voice/ws` | `viewer+` (cookie or Bearer) | WebSocket for 16 kHz 16-bit mono PCM binary frames or JSON `turn` messages (`transcript`, optional `stt_ms`, `tts_ms`); cookie-authenticated upgrades fail closed (`403`) on missing or cross-origin `Origin` headers Counts toward the same stream limits as `/api/v1/events`. Frames and messages are limited to 256 KiB. The socket closes after 60 seconds without a frame, or when more than 50 frames arrive within one second. |
 | `POST` | `/api/v1/voice/probe` | `operator+` | HTTP turn-latency probe (`{ transcript, stt_ms?, tts_ms? }`) compared against the 300 ms design budget |
-| `POST` | `/mcp` | `agent+` | MCP `2026-07-28` stateless JSON-RPC 2.0 (echoes `MCP-Protocol-Version` & `MCP-Thread-Id`) The `octopai_graphlink_delta` tool accepts at most 100 KB per text. |
+| `POST` | `/mcp` | `agent+` | MCP `2026-07-28` stateless JSON-RPC 2.0 (echoes `MCP-Protocol-Version` & `MCP-Thread-Id`) The `octopai_graphlink_delta` tool accepts at most 100 KB per text. An unsupported version returns `400` with error `-32022`. |
 | `GET` | `/api/v1/mcp/catalog` | `viewer+` | Built-in MCP tools/resources/prompts + registered `external_servers` `external_servers` is empty outside the default workspace. |
 | `POST` | `/api/v1/mcp/servers` | `admin` | Register external MCP HTTP server `{ name, url, description? }` (SSRF-validated; registration only in `v1.1.1`) |
-| `POST` | `/a2a` | `agent+` | A2A `1.0` JSON-RPC 2.0 (`message/send`, `tasks/get`, `tasks/cancel`, `agent/authenticatedExtendedCard`) A failed `message/send` returns HTTP `200` with a JSON-RPC `error` object (`-32602` for bad input, `-32000` otherwise; the HTTP status and error code the REST API would have used are in `error.data`). |
+| `POST` | `/a2a` | `agent+` | A2A `1.0` JSON-RPC 2.0 (`message/send`, `tasks/get`, `tasks/cancel`, `agent/authenticatedExtendedCard`) A failed `message/send` returns HTTP `200` with a JSON-RPC `error` object (`-32602` for bad input, `-32000` otherwise; the HTTP status and error code the REST API would have used are in `error.data`). Repeating a `message.messageId` returns the first task instead of running and charging again. |
 | `GET` | `/api/v1/peers` | `viewer+` | List registered federated peer nodes |
 | `POST` | `/api/v1/peers` | `admin` | Register remote `octopai-node` peer `{ name, url }` (SSRF-validated) |
 | `POST` | `/api/v1/peers/{id}/probe` | `operator+` | Fetch peer's `/api/v1/status` (5 s timeout) → `200 { id, status: "online"\|"unreachable", latency_ms, remote? }` |

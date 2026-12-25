@@ -15,6 +15,7 @@ pub struct AppConfig {
     pub voice: VoiceConfig,
     pub providers: ProvidersConfig,
     pub review: ReviewConfig,
+    pub background: BackgroundConfig,
     pub trust: TrustConfig,
 }
 
@@ -61,6 +62,9 @@ pub struct ProvidersConfig {
     pub max_output_tokens: u32,
     /// Timeout for the task execution call, in seconds.
     pub execute_timeout_secs: u64,
+    /// Most that model calls may cost in any 24 hours across the node, in millionths of a US
+    /// dollar. `0` means no limit. Refunded tasks still count: the provider was paid.
+    pub daily_spend_limit_usd_micros: i64,
 }
 
 impl Default for ProvidersConfig {
@@ -70,6 +74,7 @@ impl Default for ProvidersConfig {
             max_reference_chars: 8_000,
             max_output_tokens: 1024,
             execute_timeout_secs: 30,
+            daily_spend_limit_usd_micros: 0,
         }
     }
 }
@@ -83,6 +88,26 @@ pub struct ReviewConfig {
     pub default_reviewers: u8,
     /// Timeout for each reviewer call, in seconds. Reviews run in parallel.
     pub timeout_secs: u64,
+}
+
+/// Tasks submitted with `POST /api/v1/tasks`, whose caller does not wait for the answer.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BackgroundConfig {
+    /// Background tasks that may run at once. Separate from the slots of ordinary tasks, so long
+    /// work cannot block short work.
+    pub slots: u32,
+    /// Timeout for the execution call of a background task, in seconds.
+    pub execute_timeout_secs: u64,
+}
+
+impl Default for BackgroundConfig {
+    fn default() -> Self {
+        Self {
+            slots: 16,
+            execute_timeout_secs: 600,
+        }
+    }
 }
 
 impl Default for ReviewConfig {
@@ -453,6 +478,30 @@ impl AppConfig {
                     })?;
             }
         }
+        if let Ok(v) = std::env::var("OCTOPAI_DAILY_SPEND_LIMIT_USD_MICROS") {
+            if !v.trim().is_empty() {
+                self.providers.daily_spend_limit_usd_micros =
+                    v.trim().parse::<i64>().with_context(|| {
+                        "invalid OCTOPAI_DAILY_SPEND_LIMIT_USD_MICROS; set a whole number of millionths of a US dollar (0 for no limit)"
+                    })?;
+            }
+        }
+        if let Ok(v) = std::env::var("OCTOPAI_BACKGROUND_SLOTS") {
+            if !v.trim().is_empty() {
+                self.background.slots = v
+                    .trim()
+                    .parse::<u32>()
+                    .with_context(|| "invalid OCTOPAI_BACKGROUND_SLOTS; set an integer 1..=256")?;
+            }
+        }
+        if let Ok(v) = std::env::var("OCTOPAI_BACKGROUND_EXECUTE_TIMEOUT_SECS") {
+            if !v.trim().is_empty() {
+                self.background.execute_timeout_secs =
+                    v.trim().parse::<u64>().with_context(|| {
+                        "invalid OCTOPAI_BACKGROUND_EXECUTE_TIMEOUT_SECS; set an integer 1..=3600"
+                    })?;
+            }
+        }
         if let Ok(v) = std::env::var("OCTOPAI_REVIEW_REFUND_ON_REJECT") {
             if let Some(b) = parse_bool_env("OCTOPAI_REVIEW_REFUND_ON_REJECT", &v)? {
                 self.review.refund_on_reject = b;
@@ -543,6 +592,9 @@ impl AppConfig {
         if !(1..=32_768).contains(&self.providers.max_output_tokens) {
             bail!("providers.max_output_tokens must be between 1 and 32768");
         }
+        if self.providers.daily_spend_limit_usd_micros < 0 {
+            bail!("providers.daily_spend_limit_usd_micros must be 0 (no limit) or more");
+        }
         if self.providers.max_reference_chars > 100_000 {
             bail!("providers.max_reference_chars must be at most 100000");
         }
@@ -555,6 +607,12 @@ impl AppConfig {
                 "providers.execute_timeout_secs ({exec}) + review.timeout_secs ({rev}) must be 2..=58 so a reviewed task \
                  answers within the 60 s request timeout; lower one of them"
             );
+        }
+        if !(1..=256).contains(&self.background.slots) {
+            bail!("background.slots must be between 1 and 256");
+        }
+        if !(1..=3_600).contains(&self.background.execute_timeout_secs) {
+            bail!("background.execute_timeout_secs must be between 1 and 3600");
         }
         self.trust.validate()?;
         Ok(())

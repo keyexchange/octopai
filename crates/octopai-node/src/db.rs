@@ -522,6 +522,18 @@ fn migrate_v1_1(conn: &Connection) -> Result<()> {
         "workspace_id",
         "TEXT NOT NULL DEFAULT ''",
     )?;
+    add_column_if_missing(conn, "sessions", "csrf_hash", "TEXT NOT NULL DEFAULT ''")?;
+    add_column_if_missing(conn, "a2a_tasks", "message_key", "TEXT")?;
+    add_column_if_missing(conn, "a2a_tasks", "message_hash", "TEXT")?;
+    add_column_if_missing(conn, "a2a_tasks", "task_id", "TEXT")?;
+    add_column_if_missing(conn, "tasks", "idempotency_key", "TEXT")?;
+    add_column_if_missing(conn, "tasks", "request_hash", "TEXT")?;
+    conn.execute_batch(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_a2a_message ON a2a_tasks(workspace_id, message_key)
+         WHERE message_key IS NOT NULL;
+         CREATE UNIQUE INDEX IF NOT EXISTS idx_tasks_idempotency ON tasks(workspace_id, idempotency_key)
+         WHERE idempotency_key IS NOT NULL;",
+    )?;
     conn.execute_batch(
         "
         UPDATE tasks SET status = COALESCE(json_extract(record_json, '$.status'), 'completed')
@@ -551,6 +563,7 @@ fn migrate_v1_1(conn: &Connection) -> Result<()> {
             completed_at TEXT
         );
         CREATE INDEX IF NOT EXISTS idx_model_calls_task ON model_calls(task_id);
+        CREATE INDEX IF NOT EXISTS idx_model_calls_started ON model_calls(started_at);
         CREATE INDEX IF NOT EXISTS idx_model_calls_ws ON model_calls(workspace_id, started_at DESC);
 
         CREATE TABLE IF NOT EXISTS model_prices (
@@ -632,6 +645,7 @@ fn migrate_v1_1(conn: &Connection) -> Result<()> {
         BEGIN SELECT RAISE(ABORT, 'audit_log is append-only'); END;
         ",
     )?;
+    add_column_if_missing(conn, "model_calls", "reserved_usd_micros", "INTEGER")?;
     Ok(())
 }
 
@@ -1433,6 +1447,12 @@ pub fn recover_interrupted_tasks(
          WHERE status = 'started'",
         params![now],
     )?;
+    tx.execute(
+        "UPDATE a2a_tasks SET status = 'failed',
+                task_json = json_set(task_json, '$.status.state', 'failed', '$.status.timestamp', ?1)
+         WHERE status = 'working'",
+        params![now],
+    )?;
     tx.commit()?;
     Ok(report)
 }
@@ -1562,6 +1582,57 @@ pub struct CallTarget {
     pub api_key: Option<String>,
 }
 
+/// Check the node's daily spend limit before a model call and return the amount to reserve for it.
+///
+/// The inner `Err` is a refusal with a reason for the caller. Must run under the same database
+/// lock as [`insert_model_call_started`], which stores the reservation. A call counts at its real
+/// cost once that is known, and at its reservation until then or if it never becomes known.
+/// `input_bytes` bounds the input tokens, since a token is at least one byte.
+pub fn reserve_spend(
+    conn: &Connection,
+    limit_usd_micros: i64,
+    target: &CallTarget,
+    input_bytes: usize,
+    max_output_tokens: u32,
+) -> Result<std::result::Result<i64, String>> {
+    if limit_usd_micros <= 0 {
+        return Ok(Ok(0));
+    }
+    let now = Utc::now();
+    let Some(price) = price_at(
+        conn,
+        &target.provider_kind,
+        &target.model,
+        &now.to_rfc3339(),
+    )?
+    else {
+        return Ok(Err(format!(
+            "A daily spend limit is set, but model '{}' has no price. Add its price first (0 for a free model).",
+            target.model
+        )));
+    };
+    let reserve = compute_cost_usd_micros(
+        &price,
+        Some(i64::try_from(input_bytes).unwrap_or(i64::MAX)),
+        Some(i64::from(max_output_tokens)),
+    )
+    .unwrap_or(i64::MAX);
+    let since = (now - chrono::Duration::hours(24)).to_rfc3339();
+    let spent: i64 = conn.query_row(
+        "SELECT COALESCE(SUM(COALESCE(cost_usd_micros, reserved_usd_micros, 0)), 0)
+         FROM model_calls WHERE started_at >= ?1",
+        params![since],
+        |r| r.get(0),
+    )?;
+    if spent.saturating_add(reserve) > limit_usd_micros {
+        return Ok(Err(
+            "The node's daily spend limit for model calls would be exceeded. Try again later or ask an admin to raise it."
+                .into(),
+        ));
+    }
+    Ok(Ok(reserve))
+}
+
 /// Write the `started` record before an external call, so even a call that never returns leaves
 /// a trace (it may still have cost money).
 pub fn insert_model_call_started(
@@ -1571,13 +1642,14 @@ pub fn insert_model_call_started(
     purpose: &str,
     arm_id: &str,
     target: &CallTarget,
+    reserved_usd_micros: i64,
 ) -> Result<(String, String)> {
     let id = format!("mc_{}", Uuid::new_v4().simple());
     let started_at = Utc::now().to_rfc3339();
     conn.execute(
         "INSERT INTO model_calls (id, task_id, workspace_id, purpose, arm_id, provider_id, provider_name,
-                                  provider_kind, model, status, started_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'started', ?10)",
+                                  provider_kind, model, status, started_at, reserved_usd_micros)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'started', ?10, ?11)",
         params![
             id,
             task_id,
@@ -1588,7 +1660,8 @@ pub fn insert_model_call_started(
             target.provider_name,
             target.provider_kind,
             target.model,
-            started_at
+            started_at,
+            reserved_usd_micros
         ],
     )?;
     Ok((id, started_at))

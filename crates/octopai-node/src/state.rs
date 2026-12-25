@@ -351,6 +351,62 @@ pub enum StreamCredential {
     ApiKey(String),
 }
 
+/// Why a running task was told to stop.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StopReason {
+    Cancelled,
+    Shutdown,
+}
+
+struct RunningTask {
+    background: bool,
+    stop: watch::Sender<Option<StopReason>>,
+}
+
+/// Listens for a request to stop one task. Dropping it ends the task's registration.
+pub struct StopSignal {
+    state: SharedState,
+    task_id: String,
+    rx: watch::Receiver<Option<StopReason>>,
+}
+
+impl StopSignal {
+    /// The reason to stop, if the task was told to.
+    pub fn requested(&self) -> Option<StopReason> {
+        *self.rx.borrow()
+    }
+
+    /// Run `work`, or drop it and return the reason as soon as the task is told to stop. Work is
+    /// never started for a task that was already told to stop.
+    pub async fn unless_stopped<T>(
+        &mut self,
+        work: impl std::future::Future<Output = T>,
+    ) -> Result<T, StopReason> {
+        let told_to_stop = async {
+            loop {
+                if let Some(reason) = *self.rx.borrow_and_update() {
+                    return reason;
+                }
+                if self.rx.changed().await.is_err() {
+                    std::future::pending::<()>().await;
+                }
+            }
+        };
+        tokio::select! {
+            biased;
+            reason = told_to_stop => Err(reason),
+            out = work => Ok(out),
+        }
+    }
+}
+
+impl Drop for StopSignal {
+    fn drop(&mut self) {
+        let mut running = self.state.running.lock().unwrap_or_else(|e| e.into_inner());
+        running.remove(&self.task_id);
+    }
+}
+
 pub struct AppState {
     pub config: AppConfig,
     pub db: Mutex<Connection>,
@@ -362,6 +418,9 @@ pub struct AppState {
     pub limiter: RateLimiter,
     pub auth_limiter: RateLimiter,
     pub task_semaphore: Arc<Semaphore>,
+    /// Slots for tasks submitted with `POST /api/v1/tasks`.
+    pub background_semaphore: Arc<Semaphore>,
+    running: Mutex<HashMap<String, RunningTask>>,
     ledger_cache: Mutex<Option<CachedLedgerCheck>>,
     verify_gate: Mutex<()>,
     ledger_verifications: std::sync::atomic::AtomicU64,
@@ -381,7 +440,10 @@ impl AppState {
         crate::db::clamp_arm_trust_scores(&conn, &config.trust)?;
         let (events_tx, _) = broadcast::channel(512);
         let (shutdown_tx, _) = watch::channel(false);
+        let background_semaphore = Arc::new(Semaphore::new(config.background.slots as usize));
         Ok(Arc::new(Self {
+            background_semaphore,
+            running: Mutex::new(HashMap::new()),
             config,
             db: Mutex::new(conn),
             secret_box,
@@ -430,8 +492,38 @@ impl AppState {
     }
 
     /// Tell every live stream and socket to close. Called once when the node starts to shut down.
+    ///
+    /// Background tasks may have minutes left to run, so they are stopped and refunded now.
+    /// Ordinary tasks are short and get to finish; see [`Self::drain_tasks`].
     pub fn begin_shutdown(&self) {
+        let running = self.running.lock().unwrap_or_else(|e| e.into_inner());
         self.shutdown_tx.send_replace(true);
+        for task in running.values().filter(|t| t.background) {
+            task.stop.send_replace(Some(StopReason::Shutdown));
+        }
+    }
+
+    /// Make a task stoppable. Call before its record becomes visible, so that no request to stop
+    /// it can be missed.
+    pub fn register_task(self: &Arc<Self>, task_id: &str, background: bool) -> StopSignal {
+        let mut running = self.running.lock().unwrap_or_else(|e| e.into_inner());
+        let shutting_down = background && *self.shutdown_tx.borrow();
+        let (stop, rx) = watch::channel(shutting_down.then_some(StopReason::Shutdown));
+        running.insert(task_id.to_string(), RunningTask { background, stop });
+        StopSignal {
+            state: self.clone(),
+            task_id: task_id.to_string(),
+            rx,
+        }
+    }
+
+    /// Tell a running task to stop. The task itself refunds the fee and writes the final record,
+    /// so there is only ever one writer. Does nothing if the task has already ended.
+    pub fn stop_task(&self, task_id: &str, reason: StopReason) {
+        let running = self.running.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(task) = running.get(task_id) {
+            task.stop.send_replace(Some(reason));
+        }
     }
 
     /// Resolves once [`Self::begin_shutdown`] has been called.
@@ -467,10 +559,20 @@ impl AppState {
     /// refused while waiting. Returns how many were still running when the wait ended (`0` when
     /// everything settled).
     pub async fn drain_tasks(&self, max_wait: Duration) -> usize {
-        match tokio::time::timeout(max_wait, self.task_semaphore.acquire_many(TASK_SLOTS)).await {
-            Ok(_) => 0,
-            Err(_) => (TASK_SLOTS as usize).saturating_sub(self.task_semaphore.available_permits()),
-        }
+        let wait = |slots: &Arc<Semaphore>, n: u32| {
+            let slots = slots.clone();
+            async move {
+                match tokio::time::timeout(max_wait, slots.acquire_many(n)).await {
+                    Ok(_) => 0,
+                    Err(_) => (n as usize).saturating_sub(slots.available_permits()),
+                }
+            }
+        };
+        let (ordinary, background) = tokio::join!(
+            wait(&self.task_semaphore, TASK_SLOTS),
+            wait(&self.background_semaphore, self.config.background.slots),
+        );
+        ordinary + background
     }
 
     /// Copy the accounts and the whole ledger journal under a short database lock, release the
@@ -1135,9 +1237,15 @@ pub fn authenticate(
     // 2. Session cookie
     let token = get_cookie(headers, state.session_cookie_name())
         .ok_or_else(|| ApiError::unauthorized("Please sign in to continue."))?;
-    if require_csrf_for_cookie {
+    let csrf_header = if require_csrf_for_cookie {
         verify_csrf(state, headers)?;
-    }
+        headers
+            .get("x-csrf-token")
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_string)
+    } else {
+        None
+    };
     let token_hash = blake3_hex(token.as_bytes());
     let now = Utc::now().timestamp();
     let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
@@ -1152,16 +1260,31 @@ pub fn authenticate(
         i64,
         i64,
         i64,
+        String,
     );
     let row: Option<SessionRow> = conn
         .query_row(
             "SELECT u.id, u.username, u.display_name, u.role, u.workspace_id, u.wallet_id, u.created_at,
-                    u.active, s.last_seen_unix, s.expires_at_unix
+                    u.active, s.last_seen_unix, s.expires_at_unix, s.csrf_hash
              FROM sessions s
              JOIN users u ON u.id = s.user_id
              WHERE s.token_hash = ?1",
             params![token_hash],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?, r.get(9)?)),
+            |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                    r.get(6)?,
+                    r.get(7)?,
+                    r.get(8)?,
+                    r.get(9)?,
+                    r.get(10)?,
+                ))
+            },
         )
         .optional()
         .map_err(|e| ApiError::internal("auth_sess", e))?;
@@ -1176,6 +1299,7 @@ pub fn authenticate(
         active,
         last_seen,
         expires_at,
+        csrf_hash,
     )) = row
     else {
         return Err(ApiError::unauthorized(
@@ -1191,6 +1315,12 @@ pub fn authenticate(
         return Err(ApiError::unauthorized(
             "Session expired. Please sign in again.",
         ));
+    }
+    if let Some(header_tok) = csrf_header {
+        let presented_hash = blake3_hex(header_tok.as_bytes());
+        if csrf_hash.is_empty() || !ct_eq(csrf_hash.as_bytes(), presented_hash.as_bytes()) {
+            return Err(ApiError::csrf());
+        }
     }
     let _ = conn.execute(
         "UPDATE sessions SET last_seen_unix = ?1 WHERE token_hash = ?2",
