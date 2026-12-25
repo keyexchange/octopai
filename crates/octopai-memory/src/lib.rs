@@ -94,8 +94,10 @@ pub struct MemorySearchHit {
 pub struct MemorySearchResponse {
     pub results: Vec<MemorySearchHit>,
     pub elapsed_us: u64,
-    /// Number of items scored in full (cosine, term coverage, salience). Without the prefilter
-    /// this is the corpus size. With it, this is at most `2 * max(4 * top_k, 16)`.
+    /// Number of items scored in full (cosine, term coverage, salience). Without the prefilter,
+    /// or when the query produces an all-zero embedding (for example `"a"` or `"!!!"`, which have
+    /// no term of at least two alphanumeric characters), this is the corpus size. With the
+    /// prefilter active, this is at most `2 * max(4 * top_k, 16)`.
     pub candidates_scanned: usize,
 }
 
@@ -179,12 +181,27 @@ thread_local! {
     static ITEM_TERM_LOOKUPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// Call `f` with every term of `text`, using the same rules as `tokenize`.
-fn for_each_term(text: &str, mut f: impl FnMut(&str)) {
+/// Call `f` with every term of `text` (using the same rules as `tokenize`), stopping early when
+/// `f` returns `false`.
+fn for_each_term_while(text: &str, mut f: impl FnMut(&str) -> bool) {
+    if text.is_ascii() {
+        let mut buf = String::new();
+        for raw in text.split(|c: char| !c.is_ascii_alphanumeric()) {
+            if raw.len() >= 2 {
+                buf.clear();
+                buf.push_str(raw);
+                buf.make_ascii_lowercase();
+                if !f(&buf) {
+                    return;
+                }
+            }
+        }
+        return;
+    }
     let lower = text.to_lowercase();
     for term in lower.split(|c: char| !c.is_alphanumeric()) {
-        if term.chars().count() >= 2 {
-            f(term);
+        if term.chars().count() >= 2 && !f(term) {
+            return;
         }
     }
 }
@@ -193,32 +210,50 @@ fn for_each_term(text: &str, mut f: impl FnMut(&str)) {
 /// appearance, to bit positions `0..PREFILTER_MAX_QUERY_TERMS`.
 fn query_term_bits(query: &str) -> BTreeMap<String, u32> {
     let mut bits = BTreeMap::new();
-    for_each_term(query, |term| {
-        if bits.len() < PREFILTER_MAX_QUERY_TERMS && !bits.contains_key(term) {
+    for_each_term_while(query, |term| {
+        if !bits.contains_key(term) {
             bits.insert(term.to_string(), bits.len() as u32);
         }
+        bits.len() < PREFILTER_MAX_QUERY_TERMS
     });
     bits
 }
 
 /// Number of distinct query terms (from `query_term_bits`) found in the title, content, or
-/// tags of `item`. One pass over the item's text with one map lookup per item term, so the
-/// cost does not grow with the number of query terms.
+/// tags of `item`. One pass over the item's text with one map lookup per item term, stopping
+/// early once every query term has been seen, so the cost does not grow with the number of query
+/// terms.
 fn matched_query_terms(item: &MemoryItem, query_bits: &BTreeMap<String, u32>) -> u32 {
+    if query_bits.is_empty() {
+        return 0;
+    }
+    let all_mask = if query_bits.len() >= u64::BITS as usize {
+        u64::MAX
+    } else {
+        (1u64 << query_bits.len()) - 1
+    };
     let mut seen = 0u64;
-    let mut scan = |text: &str| {
-        for_each_term(text, |term| {
+    let mut scan = |text: &str| -> bool {
+        if seen == all_mask {
+            return true;
+        }
+        for_each_term_while(text, |term| {
             #[cfg(test)]
             ITEM_TERM_LOOKUPS.with(|n| n.set(n.get() + 1));
             if let Some(&bit) = query_bits.get(term) {
                 seen |= 1u64 << bit;
             }
+            seen != all_mask
         });
+        seen == all_mask
     };
-    scan(&item.title);
-    scan(&item.content);
+    if scan(&item.title) || scan(&item.content) {
+        return seen.count_ones();
+    }
     for tag in &item.tags {
-        scan(tag);
+        if scan(tag) {
+            break;
+        }
     }
     seen.count_ones()
 }
@@ -424,7 +459,9 @@ pub fn search_memories(
     let candidates_scanned = pre.len();
 
     // Stage 2: exact cosine + weighted query-term coverage + mild salience rerank
-    let mut hits: Vec<MemorySearchHit> = pre
+    // Items are cloned only for the hits that are returned, so a search never copies the corpus.
+    let round4 = |x: f64| (x * 10_000.0).round() / 10_000.0;
+    let mut ranked: Vec<(usize, f64, f64, f64, f64)> = pre
         .into_iter()
         .map(|(idx, h_sim)| {
             let (item, vec, _) = &items[idx];
@@ -440,18 +477,30 @@ pub fn search_memories(
             let salience = sanitize_finite(item.salience).clamp(0.0, 1.0);
             let score =
                 sanitize_finite(0.50 * cos + 0.35 * lex + 0.10 * h_sim_clean + 0.05 * salience);
-            MemorySearchHit {
-                item: item.clone(),
-                score: (score * 10_000.0).round() / 10_000.0,
-                cosine: (cos * 10_000.0).round() / 10_000.0,
-                lexical: (lex * 10_000.0).round() / 10_000.0,
-                hamming_similarity: (h_sim_clean * 10_000.0).round() / 10_000.0,
-            }
+            (
+                idx,
+                round4(score),
+                round4(cos),
+                round4(lex),
+                round4(h_sim_clean),
+            )
         })
         .collect();
 
-    hits.sort_by(|a, b| b.score.total_cmp(&a.score));
-    hits.truncate(k);
+    ranked.sort_by(|a, b| b.1.total_cmp(&a.1));
+    ranked.truncate(k);
+    let hits = ranked
+        .into_iter()
+        .map(
+            |(idx, score, cosine, lexical, hamming_similarity)| MemorySearchHit {
+                item: items[idx].0.clone(),
+                score,
+                cosine,
+                lexical,
+                hamming_similarity,
+            },
+        )
+        .collect();
 
     MemorySearchResponse {
         results: hits,
@@ -911,5 +960,49 @@ mod tests {
             "empty document similarity {} but {positive} of {active} query dimensions are positive",
             sim("empty")
         );
+    }
+
+    #[test]
+    fn prefilter_stops_early_once_query_terms_or_64_term_cap_are_met() {
+        // 64 distinct query terms must not shift-overflow and stops scanning after the 64th term.
+        let mut terms: Vec<String> = (0..120).map(|i| format!("term{i:03}")).collect();
+        let query_64_plus = terms.join(" ");
+        let bits = query_term_bits(&query_64_plus);
+        assert_eq!(bits.len(), PREFILTER_MAX_QUERY_TERMS);
+        for i in 0..PREFILTER_MAX_QUERY_TERMS {
+            assert!(bits.contains_key(&format!("term{i:03}")));
+        }
+
+        // Item containing all 64 terms at the start plus 500 filler words exits early once all
+        // 64 bits are set.
+        terms.truncate(PREFILTER_MAX_QUERY_TERMS);
+        let mut body = terms.join(" ");
+        body.push_str(&" fillerword".repeat(500));
+        let item = mk("all64", "", &body, 0.5, 1);
+        ITEM_TERM_LOOKUPS.with(|n| n.set(0));
+        let matched = matched_query_terms(&item, &bits);
+        let lookups = ITEM_TERM_LOOKUPS.with(|n| n.get());
+        assert_eq!(matched, PREFILTER_MAX_QUERY_TERMS as u32);
+        assert_eq!(lookups, PREFILTER_MAX_QUERY_TERMS);
+
+        // Single-term query stops on the very first matching token in the title.
+        let one_bit = query_term_bits("needle");
+        let hay = mk("one", "needle", &" haystack".repeat(500), 0.5, 1);
+        ITEM_TERM_LOOKUPS.with(|n| n.set(0));
+        assert_eq!(matched_query_terms(&hay, &one_bit), 1);
+        assert_eq!(ITEM_TERM_LOOKUPS.with(|n| n.get()), 1);
+
+        // Zero-embedding queries skip the prefilter and scan the whole corpus.
+        let corpus: Vec<_> = (0..100)
+            .map(|i| indexed(mk(&format!("m{i}"), "title", "content", 0.5, 1)))
+            .collect();
+        let res = search_memories(&corpus, "!!!", 5, true);
+        assert_eq!(res.candidates_scanned, corpus.len());
+
+        // Contextual Unicode casing (Greek final sigma before a combining mark) matches tokenize.
+        let greek = "ΑΣ\u{0301}Α";
+        let expected_tokens = tokenize(greek);
+        let got_tokens: BTreeSet<String> = query_term_bits(greek).into_keys().collect();
+        assert_eq!(got_tokens, expected_tokens);
     }
 }

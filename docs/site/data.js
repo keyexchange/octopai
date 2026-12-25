@@ -578,7 +578,7 @@ sqlite3 /var/lib/octopai/octopai.db ".backup '/var/backups/octopai-snap.db'"`
 
     { m: "GET", p: "/api/v1/memory", cat: "memory", role: "viewer", desc: "Lists memory items and per-tier counts, token budget usage, and Qdrant registration state.", req: "None", res: '{ "items": ["MemoryItem"], "stats": { "working_count", "working_tokens", "working_budget_tokens", "semantic_count", "archival_count", "archival_saved_bytes", "qdrant_bridge" } }', codes: "200, 401", curl: 'curl -sf -H "Authorization: Bearer $OCTOPAI_API_KEY" http://127.0.0.1:8080/api/v1/memory' },
     { m: "POST", p: "/api/v1/memory", cat: "memory", role: "agent", desc: "Stores a memory item; overflowing Working items auto-evict to Semantic.", req: '{ "title", "content", "tier?": "working|semantic|archival", "tags?", "salience?" }', res: '{ "item": "MemoryItem", "evicted_to_semantic": ["id"] }', codes: "201, 400", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_API_KEY" -H "Content-Type: application/json" -d \'{"title":"Quorum","content":"n=8 uses q=6","tier":"working","salience":0.9}\' http://127.0.0.1:8080/api/v1/memory' },
-    { m: "POST", p: "/api/v1/memory/search", cat: "memory", role: "viewer", desc: "Hybrid dense cosine + optional 1-bit Hamming prefilter + lexical search.", req: '{ "query": "string", "top_k?": 5, "tiers?": ["working","semantic"], "use_binary_prefilter?": true }', res: '{ "results": [{ "item", "score", "cosine", "lexical", "hamming_similarity" }], "elapsed_us", "candidates_scanned" }', codes: "200, 400", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_API_KEY" -H "Content-Type: application/json" -d \'{"query":"quorum","top_k":5,"use_binary_prefilter":true}\' http://127.0.0.1:8080/api/v1/memory/search' },
+    { m: "POST", p: "/api/v1/memory/search", cat: "memory", role: "viewer", desc: "Hybrid dense cosine + optional 1-bit Hamming prefilter + lexical search. The query may be at most 8,192 bytes; 429 means no search slot was free within 5 seconds.", req: '{ "query": "string", "top_k?": 5, "tiers?": ["working","semantic"], "use_binary_prefilter?": true }', res: '{ "results": [{ "item", "score", "cosine", "lexical", "hamming_similarity" }], "elapsed_us", "candidates_scanned" }', codes: "200, 400, 429", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_API_KEY" -H "Content-Type: application/json" -d \'{"query":"quorum","top_k":5,"use_binary_prefilter":true}\' http://127.0.0.1:8080/api/v1/memory/search' },
     { m: "POST", p: "/api/v1/memory/{id}/page", cat: "memory", role: "agent", desc: "Pages an item between working, semantic, and TOON+LZ4 archival tiers.", req: '{ "target_tier": "working|semantic|archival" }', res: '{ "ok": true, "id", "tier", "raw_bytes", "stored_bytes" }', codes: "200, 400, 404", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_API_KEY" -H "Content-Type: application/json" -d \'{"target_tier":"archival"}\' http://127.0.0.1:8080/api/v1/memory/<id>/page' },
     { m: "POST", p: "/api/v1/memory/{id}/delete", cat: "memory", role: "operator", desc: "Deletes an owned memory item (POST used per strict method allow-list).", req: "Path: id", res: '{ "ok": true, "id": "string" }', codes: "200, 403, 404", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_API_KEY" http://127.0.0.1:8080/api/v1/memory/<id>/delete' },
 
@@ -711,9 +711,9 @@ Merkle Anchor (GET /api/v1/ledger/anchor):
     ["OCTOPAI_ALLOW_PUBLIC_REGISTRATION", "false", "false", "Overrides security.allow_public_registration in TOML (self-service sign-up is off unless turned on)"],
     ["OCTOPAI_MAX_REGISTERED_WORKSPACES", "100", "100", "Overrides security.max_registered_workspaces: registration returns 403 at this many self-registered workspaces"],
     ["OCTOPAI_FORCE_SECURE_COOKIES", "false", "true", "Forces __Host- + Secure cookies and HSTS behind a TLS-terminating proxy (always forced when OCTOPAI_ENV=production)"],
-    ["OCTOPAI_TRUSTED_PROXIES", "Unset", "127.0.0.1,::1", "Comma-separated trusted reverse-proxy IPs allowed to supply X-Forwarded-For for rate limiting"],
-    ["OCTOPAI_RATE_LIMIT_PER_MINUTE", "240", "180", "Overrides security.rate_limit_per_minute in TOML"],
-    ["OCTOPAI_AUTH_RATE_LIMIT_PER_MINUTE", "30", "15", "Overrides security.auth_rate_limit_per_minute in TOML"],
+    ["OCTOPAI_TRUSTED_PROXIES", "Unset", "127.0.0.1,::1", "Comma-separated trusted reverse-proxy IPs or network-address CIDRs for X-Forwarded-For. Non-mapped IPv6 ranges match IPv6 only; IPv4-mapped ranges require /96 or longer; invalid entries stop startup"],
+    ["OCTOPAI_RATE_LIMIT_PER_MINUTE", "240", "180", "Overrides security.rate_limit_per_minute in TOML (0 or non-integer stops startup)"],
+    ["OCTOPAI_AUTH_RATE_LIMIT_PER_MINUTE", "30", "15", "Overrides security.auth_rate_limit_per_minute in TOML (0 or non-integer stops startup)"],
     ["OCTOPAI_MAX_STREAMS_TOTAL", "256", "256", "Overrides security.max_streams_total: most live event streams and voice sockets on the node"],
     ["OCTOPAI_MAX_STREAMS_PER_USER", "8", "8", "Overrides security.max_streams_per_user: most live event streams and voice sockets for one user"],
     ["OCTOPAI_MEMORY_SHARING", "local_only", "local_only", "Who may receive workspace memories: none, local_only, or all"],
@@ -746,7 +746,14 @@ Merkle Anchor (GET /api/v1/ledger/anchor):
     ["security.max_streams_total", "256", "256", "Most live event streams and voice sockets on the node"],
     ["security.max_streams_per_user", "8", "8", "Most live event streams and voice sockets for one user"],
     ["security.stream_recheck_seconds", "30", "30", "How often an open stream re-checks its session or API key"],
-    ["memory.working_budget_tokens", "4096", "8192", "Working-tier token budget before eviction to Semantic"]
+    ["memory.working_budget_tokens", "4096", "8192", "Working-tier token budget before eviction to Semantic"],
+    ["trust.completed_delta", "0.002", "0.002", "TOML trust increment on task completion without approval (0..=1)"],
+    ["trust.approved_delta", "0.005", "0.005", "TOML trust increment on reviewer approval (0..=1)"],
+    ["trust.rejected_delta", "-0.05", "-0.05", "TOML trust change on reviewer rejection (-1..=0)"],
+    ["trust.slash_delta", "-0.35", "-0.35", "TOML trust change when slashed for equivocation (-1..=0)"],
+    ["trust.min", "0.10", "0.10", "TOML lower bound for arm trust scores (0..=1, below trust.max)"],
+    ["trust.max", "0.999", "0.999", "TOML upper bound for arm trust scores (0..=1)"],
+    ["trust.rehabilitate_floor", "0.80", "0.80", "TOML minimum trust score restored on rehabilitation (within min..=max)"]
   ];
 
   const MATRIX = [
@@ -797,7 +804,7 @@ Merkle Anchor (GET /api/v1/ledger/anchor):
     ["(empty body)", "HTTP 408", "Request exceeded the 60 s HTTP timeout (middleware rejection).", "Check GET /api/v1/tasks; detached task pipelines still finish or refund safely."],
     ["conflict", "HTTP 409", "Duplicate entity or /api/v1/auth/setup called after first user exists.", "Sign in with the existing admin account or pick a unique identifier."],
     ["(plain text)", "HTTP 413", "Request body exceeded the 2 MiB limit (middleware rejection).", "Reduce payload size or compress vectors/JSON before sending."],
-    ["rate_limited", "HTTP 429", "Per-client request limit reached (general API or auth bucket).", "Back off and retry; tune rate_limit_per_minute in TOML for trusted batch workloads."],
+    ["rate_limited", "HTTP 429", "Per-client request limit reached (general API or auth bucket), or no free slot for a task or memory search.", "Back off and retry; tune rate_limit_per_minute in TOML for trusted batch workloads."],
     ["upstream_error", "HTTP 502", "Optional external LLM provider (openai_compat, anthropic, gemini) failed.", "Check upstream reachability and OCTOPAI_ALLOW_PRIVATE_UPSTREAMS for local services."],
     ["internal_error", "HTTP 500", "Unexpected server error (details logged server-side only).", "Inspect octopai-node logs (RUST_LOG=info,octopai=debug); no SQL is returned to clients."]
   ];

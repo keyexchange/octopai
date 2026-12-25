@@ -24,7 +24,7 @@ OctopAI implements a **stateless JSON-RPC 2.0** Model Context Protocol endpoint 
 | Tool Name | Backed By | Purpose |
 |---|---|---|
 | `octopai_route_task` | `octopai-fabric` | Route and execute a task across the 8 arms |
-| `octopai_memory_search` | `octopai-memory` | Hybrid cosine + 1-bit + lexical memory search |
+| `octopai_memory_search` | `octopai-memory` | Hybrid cosine + 1-bit + lexical memory search (`query` up to 8,192 bytes) |
 | `octopai_memory_store` | `octopai-memory` | Store an item in Working, Semantic, or Archival tier |
 | `octopai_toon_encode` | `octopai-codec` | Losslessly encode JSON into TOON with byte/token stats |
 | `octopai_graphlink_delta` | `octopai-codec` | Compute a Graphlink v2 vector or context delta |

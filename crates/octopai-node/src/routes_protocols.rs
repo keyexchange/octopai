@@ -5,12 +5,12 @@ use crate::db;
 use crate::error::{ApiError, ApiResult};
 use crate::pipeline::execute_observed_task;
 use crate::routes_fabric::{
-    exec_wasm_inner, execute_routed_task, insert_memory_inner, load_workspace_memories,
+    exec_wasm_inner, execute_routed_task, insert_memory_inner, search_workspace_memories,
     CreateMemoryReq, RouteTaskReq, WasmExecReq,
 };
 use crate::state::{
-    authenticate, can_see_mesh_event, stream_credential, AuthUser, Role, SharedState,
-    StreamCredential, StreamPermit,
+    authenticate, can_see_mesh_event, check_model_name, stream_credential, AuthUser, Role,
+    SharedState, StreamCredential, StreamPermit, MAX_MEMORY_QUERY_BYTES, MEMORY_SEARCH_WAIT,
 };
 use axum::body::Body;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
@@ -25,11 +25,11 @@ use octopai_codec::{context_delta, encode_toon_report, QuantMode};
 use octopai_crypto::blake3_hex;
 use octopai_fabric::{
     analyze_pcm16_frame, build_agent_card, infer_capability, key_expr_matches, mcp_builtin_catalog,
-    resolve_and_pin_client, score_arms, validate_key_expr, validate_model_id,
-    validate_upstream_url, RoutingStrategy, MCP_PROTOCOL_VERSION, OCTOPAI_VERSION,
+    resolve_and_pin_client, score_arms, validate_key_expr, validate_upstream_url, RoutingStrategy,
+    MCP_PROTOCOL_VERSION, OCTOPAI_VERSION,
 };
 use octopai_ledger::verify_ledger;
-use octopai_memory::{search_memories, MemoryTier};
+use octopai_memory::MemoryTier;
 use rusqlite::{params, OptionalExtension};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -479,12 +479,28 @@ pub async fn mcp_endpoint(
                     let q = args["query"].as_str().unwrap_or("").trim();
                     if q.is_empty() {
                         Err("query is required".into())
+                    } else if q.len() > MAX_MEMORY_QUERY_BYTES {
+                        Err(format!(
+                            "query must be at most {MAX_MEMORY_QUERY_BYTES} bytes"
+                        ))
                     } else {
                         let k = args["top_k"].as_u64().unwrap_or(5) as usize;
-                        let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
-                        let items = load_workspace_memories(&conn, &user.workspace_id, None)
-                            .unwrap_or_default();
-                        Ok(json!(search_memories(&items, q, k, true)))
+                        search_workspace_memories(
+                            &state,
+                            &user.workspace_id,
+                            None,
+                            q,
+                            k,
+                            true,
+                            Some(MEMORY_SEARCH_WAIT),
+                        )
+                        .await
+                        .map(|resp| json!(resp))
+                        .map_err(|e| match e.code {
+                            // The cause is already in the node's log.
+                            "internal_error" => "memory search failed".to_string(),
+                            _ => e.message,
+                        })
                     }
                 }
                 "octopai_memory_store" => {
@@ -1161,7 +1177,7 @@ pub async fn create_provider(
     if req.kind == "gemini"
         || (matches!(req.kind.as_str(), "openai_compat" | "anthropic") && !model.is_empty())
     {
-        validate_model_id(&model).map_err(|e| ApiError::bad_request(e.to_string()))?;
+        check_model_name(&req.kind, &model)?;
     }
     let now = Utc::now().to_rfc3339();
     let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());

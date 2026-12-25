@@ -422,12 +422,12 @@ impl AppConfig {
         }
         if let Ok(v) = std::env::var("OCTOPAI_RATE_LIMIT_PER_MINUTE") {
             if let Some(n) = parse_u32_env("OCTOPAI_RATE_LIMIT_PER_MINUTE", &v)? {
-                self.security.rate_limit_per_minute = n.max(10);
+                self.security.rate_limit_per_minute = n;
             }
         }
         if let Ok(v) = std::env::var("OCTOPAI_AUTH_RATE_LIMIT_PER_MINUTE") {
             if let Some(n) = parse_u32_env("OCTOPAI_AUTH_RATE_LIMIT_PER_MINUTE", &v)? {
-                self.security.auth_rate_limit_per_minute = n.max(5);
+                self.security.auth_rate_limit_per_minute = n;
             }
         }
         if let Ok(v) = std::env::var("OCTOPAI_MAX_REGISTERED_WORKSPACES") {
@@ -724,8 +724,8 @@ pub fn parse_trusted_proxy(entry: &str) -> Option<(std::net::IpAddr, u8)> {
 /// * An IPv4-mapped address (`::ffff:a.b.c.d`) needs a prefix of /96 or longer and is returned as
 ///   the IPv4 address or range it stands for, so it matches IPv4 peers however the socket reports
 ///   them. With a shorter prefix it would cover far more than the IPv4 range it names.
-/// * Any other IPv6 range wider than /96 (for example `::/0`) is accepted as written and also
-///   covers IPv4 peers.
+/// * Other IPv6 ranges (including `::/0` and `::/64`) match IPv6 peers only and do not cover
+///   IPv4 peers; list `0.0.0.0/0` or `::ffff:0:0/96` explicitly if you mean all IPv4 addresses.
 pub fn check_trusted_proxy(entry: &str) -> std::result::Result<(std::net::IpAddr, u8), String> {
     use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
     let entry = entry.trim();
@@ -791,8 +791,13 @@ pub fn check_trusted_proxy(entry: &str) -> std::result::Result<(std::net::IpAddr
         }
     };
     if network != ip {
+        let suggestion = if matches!(ip, IpAddr::V6(v6) if v6.is_loopback()) && prefix < 128 {
+            "::1".to_string()
+        } else {
+            format!("{network}/{prefix}")
+        };
         return Err(format!(
-            "has address bits set beyond its /{prefix} prefix; did you mean {network}/{prefix}?"
+            "has address bits set beyond its /{prefix} prefix; did you mean {suggestion}?"
         ));
     }
     Ok((ip, prefix))

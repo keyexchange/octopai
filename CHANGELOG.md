@@ -15,6 +15,13 @@ All notable changes to **OctopAI** are recorded in this file. The format follows
 
 ## [Unreleased]
 
+### Upgrade Notes
+
+- **Trusted proxies:** `::/0` and other wide IPv6 ranges in `trusted_proxies` no longer cover proxies that connect over IPv4. If you rely on that, list the IPv4 ranges separately (`0.0.0.0/0` covers all of them). Otherwise all clients behind such a proxy share one rate limit.
+- **Rate limits:** `OCTOPAI_RATE_LIMIT_PER_MINUTE=0` and `OCTOPAI_AUTH_RATE_LIMIT_PER_MINUTE=0` now stop the node at startup, as `0` in the config file already did. Values below 10 and 5, which used to be raised to those minimums, are now applied as written.
+- **Memory search:** queries over 8,192 bytes are refused (`400`; an error result over MCP). A search that finds no free slot within 5 seconds gets `429` (over MCP, an error result).
+- **Review verdicts:** an approval inside a code fence counts only if the fence is closed and labelled `json` or not labelled at all. Otherwise it counts as an abstention.
+
 ### Added
 
 - **Rejected answers lower an arm's trust:** when reviewers reject an answer, the answering arm's trust score drops by `0.02`; when they approve it, it rises by `0.005`. Previously a rejection left trust unchanged, so an arm that was often rejected kept its routing score. Tasks completed without an approving review still add `0.002`. Provider failures and missed quorums do not change trust. Only tasks in the default workspace count.
@@ -39,6 +46,9 @@ All notable changes to **OctopAI** are recorded in this file. The format follows
 - **Repeated A2A messages:** sending a `message.messageId` again ran and charged a second task. It now returns the first one. A2A tasks are recorded before the work starts, so a caller that disconnects can still find the result.
 - **Partial reviews:** reviews of answers longer than 12,000 characters are marked `answer_truncated`.
 - **Vectors of different length** are no longer compared as if they matched.
+- **Memory search under load:** scoring no longer blocks other requests, and the number of searches that run at once is limited (one per CPU, from 2 to 8), so a burst of searches cannot use up the node's memory. Tasks wait for a free slot instead of failing.
+- **Leftover rollback journal:** a database with a rollback journal left by a crash is recovered at startup.
+- **Database file mode:** on Unix, the database file is set to `0600` before the identity keys are written to it, not after.
 
 ---
 
@@ -71,7 +81,7 @@ Security and bug-fix release. No new features.
 
 ### Fixed
 
-- **Chain verification after adding validators:** `verify_chain` compared every block's quorum with today's validator count, so adding two arms to the default eight marked all earlier blocks invalid for good. History now stays valid as the validator set grows. Earlier blocks are covered by the rule that a later block's validator set contains the previous one, by the hash links, and by the node co-signatures. Only the newest block is compared with today's validators: its quorum must exceed today's fault bound, which shows it was not signed by faulty validators alone. Limits: this check is weaker than requiring two thirds of today's validators on the newest block (validators can be added without committing a block, so a stricter check would report a healthy chain invalid until the next commit); growing the set to more than about 2.2 times its size without a commit still reports invalid until the next block; and blocks from before validator sets were bound into the header are still compared with today's count (the node does not open databases that hold such blocks).
+- **Chain verification after adding validators:** `verify_chain` compared every block's quorum with today's validator count, so adding two arms to the default eight marked all earlier blocks invalid for good. History now stays valid as the validator set grows. Earlier blocks are covered by the rule that a later block's validator set contains the previous one, by the hash links, and by the node co-signatures. Only the newest block is compared with today's validators: its quorum must exceed today's fault bound, which shows it was not signed by faulty validators alone. Limits: this check is weaker than requiring two thirds of today's validators on the newest block (validators can be added without committing a block, so a stricter check would report a healthy chain invalid until the next commit); growing the set to at least `3 * q + 1` validators (where `q` is the newest block's quorum, e.g., 19 for 8) without a commit still reports invalid until the next block; and blocks from before validator sets were bound into the header are still compared with today's count (the node refuses unmigrated 1.0.x databases holding such blocks, though databases already opened by 1.1.0 are not refused).
 - **Ledger health:** `/readyz` and `/api/v1/status` re-verify the whole ledger at least every 60 seconds and notice a changed balance on the next call. Before, a cached healthy result could outlive tampering with an older row. Concurrent checks share one verification.
 - **Verification off the request path:** ledger and BFT verification no longer run on request threads or while holding the database lock.
 - **Review verdicts:** a reviewer reply counts as an approval only when it is a single clean verdict object. Replies that quote a verdict from the answer under review, are cut off, or repeat the verdict field are no longer counted as approvals; a reply with conflicting verdicts counts as abstaining. Reviewers now receive the reference material the answering arm was given. Known cost: a reviewing model that writes a literal `<think>` block and mentions a verdict, the word "reject", or a brace inside it has its approval counted as abstaining (rejections are unaffected).

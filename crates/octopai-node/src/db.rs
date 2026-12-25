@@ -15,7 +15,7 @@ use octopai_ledger::{
     Mandate, LEDGER_GENESIS_HASH,
 };
 use octopai_sandbox::builtin_modules;
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::path::Path;
@@ -80,14 +80,36 @@ pub fn open_and_init(
             }
         }
     }
+    // Inspect an existing file read-only before opening read-write or changing mode bits so a
+    // refused 1.0.x database is left untouched on disk (no WAL checkpoint or chmod). The one
+    // exception is a file whose rollback journal SQLite has to recover first.
+    if db_path.exists() {
+        if let Ok(ro) = Connection::open_with_flags(
+            db_path,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        ) {
+            let _ = ro.execute_batch("PRAGMA busy_timeout = 5000; PRAGMA trusted_schema = OFF;");
+            if let Err(e) = refuse_unmigrated_1_0_database(&ro) {
+                if e.downcast_ref::<rusqlite::Error>().is_none() {
+                    return Err(e); // the 1.0.x refusal
+                }
+                // For example, a rollback journal left by a crash: SQLite can only recover it
+                // through a read-write connection. `init_conn` repeats the check on that one.
+                tracing::warn!(error = %e, "could not check the database read-only; continuing with the normal open");
+            }
+        }
+    }
     let conn =
         Connection::open(db_path).with_context(|| format!("open sqlite {}", db_path.display()))?;
+    // Restrict the file before anything is written to it: `init_conn` stores the identity keys.
+    // SQLite gives new `-wal` and `-shm` files the mode of the main file.
     #[cfg(unix)]
-    if db_path.exists() {
+    {
         use std::os::unix::fs::PermissionsExt;
         let _ = std::fs::set_permissions(db_path, std::fs::Permissions::from_mode(0o600));
     }
     let res = init_conn(conn, secret_box)?;
+    // Side files that already existed keep their old mode, so set all three.
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -110,13 +132,16 @@ pub fn open_memory(secret_box: &SecretBox) -> Result<(Connection, HybridIdentity
 
 fn init_conn(conn: Connection, secret_box: &SecretBox) -> Result<(Connection, HybridIdentity)> {
     conn.execute_batch(
-        "PRAGMA journal_mode = WAL;
-         PRAGMA synchronous = NORMAL;
-         PRAGMA foreign_keys = ON;
-         PRAGMA busy_timeout = 5000;
+        "PRAGMA busy_timeout = 5000;
          PRAGMA trusted_schema = OFF;",
     )?;
+    // Check before enabling WAL so a refused 1.0 database file is not modified on disk.
     refuse_unmigrated_1_0_database(&conn)?;
+    conn.execute_batch(
+        "PRAGMA journal_mode = WAL;
+         PRAGMA synchronous = NORMAL;
+         PRAGMA foreign_keys = ON;",
+    )?;
     migrate(&conn)?;
     stamp_data_format(&conn)?;
     let identity = load_or_create_node_identity(&conn, secret_box)?;
@@ -486,7 +511,7 @@ fn refuse_unmigrated_1_0_database(conn: &Connection) -> Result<()> {
     anyhow::bail!(
         "this database was written by OctopAI 1.0.x and holds {blocks} BFT block(s) and {mandates} spending \
          mandate(s) signed in a format that 1.1 does not accept, so they would fail verification from now on. \
-         Nothing was changed. Either keep running 1.0.x on it, or move the data directory aside and start \
+         Nothing was converted. Either keep running 1.0.x on it, or move the data directory aside and start \
          1.1 with an empty one (see the 1.1.0 upgrade note in CHANGELOG.md)."
     )
 }
@@ -777,8 +802,17 @@ fn bootstrap_wasm(conn: &Connection) -> Result<()> {
     for (info, bytes) in builtin_modules() {
         let exports_json = serde_json::to_string(&info.exports)?;
         conn.execute(
-            "INSERT OR IGNORE INTO wasm_modules (id, workspace_id, name, description, builtin, size_bytes, blake3, exports_json, wasm_bytes, created_at)
-             VALUES (?1, 'global', ?2, ?3, 1, ?4, ?5, ?6, ?7, ?8)",
+            "INSERT INTO wasm_modules (id, workspace_id, name, description, builtin, size_bytes, blake3, exports_json, wasm_bytes, created_at)
+             VALUES (?1, 'global', ?2, ?3, 1, ?4, ?5, ?6, ?7, ?8)
+             ON CONFLICT(id) DO UPDATE SET
+                 workspace_id = 'global',
+                 name = excluded.name,
+                 description = excluded.description,
+                 size_bytes = excluded.size_bytes,
+                 blake3 = excluded.blake3,
+                 exports_json = excluded.exports_json,
+                 wasm_bytes = excluded.wasm_bytes
+             WHERE wasm_modules.builtin = 1 AND wasm_modules.blake3 != excluded.blake3",
             params![
                 info.id,
                 info.name,
