@@ -57,8 +57,10 @@ describe('regression, contract-shape, and edge-case tests', () => {
     expect(screen.getByText('Signed in as admin · Default workspace')).toBeTruthy();
 
     // SSE error -> Reconnecting
+    // The stream opens in an effect that can run just after the heading appears.
+    await waitFor(() => expect(FakeEventSource.instances).toHaveLength(1));
     act(() => {
-      FakeEventSource.instances[0]?.onerror?.();
+      FakeEventSource.instances[0].onerror?.();
     });
     expect(screen.getAllByText('Reconnecting').length).toBeGreaterThan(0);
 
