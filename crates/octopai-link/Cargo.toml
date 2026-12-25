@@ -1,0 +1,43 @@
+[package]
+name = "octopai-link"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Encrypted messages between enrolled OctopAI devices over several links at once: UDP, serial radios, and Bluetooth LE."
+
+[lints]
+workspace = true
+
+[features]
+default = []
+# Open serial ports by name. Without it, `StreamLink` still accepts any byte stream.
+serial-port = ["dep:serial2-tokio"]
+# Bluetooth LE. On Linux this needs the D-Bus C library and its headers.
+ble = ["dep:btleplug", "dep:bluer", "dep:futures-util", "dep:uuid"]
+
+[dependencies]
+btleplug = { workspace = true, optional = true }
+futures-util = { workspace = true, optional = true }
+octopai-crypto.workspace = true
+serde.workspace = true
+serial2-tokio = { workspace = true, optional = true }
+snow.workspace = true
+socket2.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+uuid = { workspace = true, optional = true }
+zeroize.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+bluer = { workspace = true, optional = true }
+
+[dev-dependencies]
+serde_json.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
+
+[target.'cfg(unix)'.dev-dependencies]
+serial2-tokio = { workspace = true, features = ["unix"] }

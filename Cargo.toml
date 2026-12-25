@@ -8,6 +8,7 @@ members = [
     "crates/octopai-memory",
     "crates/octopai-sandbox",
     "crates/octopai-fabric",
+    "crates/octopai-link",
     "crates/octopai-node",
 ]
 
@@ -36,6 +37,7 @@ octopai-ledger = { path = "crates/octopai-ledger", version = "1.1.1" }
 octopai-memory = { path = "crates/octopai-memory", version = "1.1.1" }
 octopai-sandbox = { path = "crates/octopai-sandbox", version = "1.1.1" }
 octopai-fabric = { path = "crates/octopai-fabric", version = "1.1.1" }
+octopai-link = { path = "crates/octopai-link", version = "1.1.1" }
 
 aes-gcm = { version = "0.10", features = ["zeroize"] }
 anyhow = "1"
@@ -43,7 +45,9 @@ argon2 = "0.5"
 axum = { version = "0.8", features = ["ws", "macros"] }
 base64 = "0.22"
 blake3 = "1.5"
+bluer = { version = "0.17.4", features = ["bluetoothd"] }
 bs58 = "0.5"
+btleplug = "0.13.7"
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde", "std"] }
 clap = { version = "4", features = ["derive", "env"] }
 ed25519-dalek = { version = "2.1", features = ["rand_core", "serde"] }
@@ -59,6 +63,9 @@ rusqlite = { version = "0.44", features = ["bundled"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+serial2-tokio = "0.1.28"
+snow = { version = "0.10.3", default-features = false, features = ["std", "use-chacha20poly1305", "use-blake2", "use-curve25519", "use-getrandom"] }
+socket2 = "0.6.7"
 subtle = "2.6"
 thiserror = "2"
 tokio = { version = "1", features = ["full"] }
