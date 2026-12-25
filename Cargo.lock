@@ -1968,6 +1968,7 @@ dependencies = [
  "octopai-crypto",
  "octopai-fabric",
  "octopai-ledger",
+ "octopai-link",
  "octopai-memory",
  "octopai-sandbox",
  "reqwest",

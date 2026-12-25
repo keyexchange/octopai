@@ -17,6 +17,7 @@ pub struct AppConfig {
     pub review: ReviewConfig,
     pub background: BackgroundConfig,
     pub trust: TrustConfig,
+    pub links: LinksConfig,
 }
 
 /// Who may receive workspace memories as reference material.
@@ -196,6 +197,196 @@ impl TrustConfig {
                 self.min,
                 self.max
             );
+        }
+        Ok(())
+    }
+}
+
+/// Direct links to other nodes over UDP and serial radios. Off by default.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct LinksConfig {
+    pub enabled: bool,
+    /// This node's private key, made with `octopai-cli links device-key`.
+    pub device_key_file: Option<PathBuf>,
+    /// The fleet's public key, made with `octopai-cli links fleet-key`.
+    pub fleet_public_file: Option<PathBuf>,
+    /// Folder with one certificate (`*.json`) per enrolled device. Read again every 5 seconds;
+    /// deleting a file removes the device.
+    pub certificates_dir: Option<PathBuf>,
+    /// Which published events to carry, in both directions. `*` and `**` work as in
+    /// `GET /api/v1/mesh/events`.
+    pub key_exprs: Vec<String>,
+    /// Forward traffic between other enrolled devices.
+    pub relay: bool,
+    /// How long to repeat an event until the other node acknowledges it, in seconds.
+    pub reliable_secs: u64,
+    pub udp: Vec<UdpLinkConfig>,
+    pub serial: Vec<SerialLinkConfig>,
+}
+
+impl Default for LinksConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            device_key_file: None,
+            fleet_public_file: None,
+            certificates_dir: None,
+            key_exprs: Vec::new(),
+            relay: true,
+            reliable_secs: 5,
+            udp: Vec::new(),
+            serial: Vec::new(),
+        }
+    }
+}
+
+/// One UDP link. Set either `targets` or `multicast`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct UdpLinkConfig {
+    pub name: String,
+    /// Address and port to receive on.
+    pub bind: String,
+    /// Addresses to send to: single devices or a broadcast address.
+    pub targets: Vec<String>,
+    /// IPv4 multicast group to join and send to, on the port of `bind`.
+    pub multicast: Option<String>,
+    /// The working link with the lowest cost is preferred.
+    pub cost: u32,
+}
+
+impl Default for UdpLinkConfig {
+    fn default() -> Self {
+        Self {
+            name: "udp".into(),
+            bind: String::new(),
+            targets: Vec::new(),
+            multicast: None,
+            cost: 10,
+        }
+    }
+}
+
+/// One serial port with a modem that passes bytes through.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct SerialLinkConfig {
+    pub name: String,
+    /// Such as `/dev/ttyUSB0` or `COM3`.
+    pub path: PathBuf,
+    pub baud: u32,
+    /// Largest packet, without 10 bytes of framing. Choose it to fit what the modem sends at once.
+    pub packet_bytes: usize,
+    /// Most bytes to send per second. Set it to what the modem and the local rules on time on
+    /// air allow.
+    pub bytes_per_second: u32,
+    /// How often to check each device over this link, in seconds. The link counts as down after
+    /// three checks without an answer.
+    pub probe_secs: u64,
+    pub cost: u32,
+}
+
+impl Default for SerialLinkConfig {
+    fn default() -> Self {
+        Self {
+            name: "serial".into(),
+            path: PathBuf::new(),
+            baud: 57_600,
+            packet_bytes: 200,
+            bytes_per_second: 0,
+            probe_secs: 30,
+            cost: 100,
+        }
+    }
+}
+
+impl LinksConfig {
+    fn validate(&self) -> Result<()> {
+        if !self.enabled {
+            return Ok(());
+        }
+        for (name, path) in [
+            ("device_key_file", &self.device_key_file),
+            ("fleet_public_file", &self.fleet_public_file),
+            ("certificates_dir", &self.certificates_dir),
+        ] {
+            if path.as_ref().is_none_or(|p| p.as_os_str().is_empty()) {
+                bail!("links.{name} must be set when links are enabled");
+            }
+        }
+        for pattern in &self.key_exprs {
+            octopai_fabric::validate_key_expr(pattern, true)
+                .map_err(|e| anyhow::anyhow!("links.key_exprs entry '{pattern}': {e}"))?;
+        }
+        if !(1..=300).contains(&self.reliable_secs) {
+            bail!("links.reliable_secs must be between 1 and 300");
+        }
+        if self.udp.is_empty() && self.serial.is_empty() {
+            bail!("links are enabled but there is no [[links.udp]] or [[links.serial]] section");
+        }
+        let mut names = std::collections::HashSet::new();
+        let all = self.udp.iter().map(|l| &l.name);
+        for name in all.chain(self.serial.iter().map(|l| &l.name)) {
+            if name.is_empty() || !names.insert(name) {
+                bail!("links need different names that are not empty; check '{name}'");
+            }
+        }
+        for udp in &self.udp {
+            let name = &udp.name;
+            let Ok(bind) = udp.bind.parse::<std::net::SocketAddr>() else {
+                bail!("link '{name}': bind must be an address and port, such as 0.0.0.0:7400");
+            };
+            for target in &udp.targets {
+                let usable = target
+                    .parse::<std::net::SocketAddr>()
+                    .is_ok_and(|t| t.port() != 0 && t.is_ipv4() == bind.is_ipv4());
+                if !usable {
+                    bail!(
+                        "link '{name}': target '{target}' must be an IP address and port, of the \
+                         same IP version as bind"
+                    );
+                }
+            }
+            match &udp.multicast {
+                Some(_) if !udp.targets.is_empty() => {
+                    bail!("link '{name}': set targets or multicast, not both")
+                }
+                Some(group) => {
+                    let ok = group
+                        .parse::<std::net::Ipv4Addr>()
+                        .is_ok_and(|g| g.is_multicast());
+                    if !ok || !bind.is_ipv4() || bind.port() == 0 {
+                        bail!(
+                            "link '{name}': multicast needs an IPv4 group (224.0.0.0 to \
+                             239.255.255.255) and an IPv4 bind address with a port"
+                        );
+                    }
+                }
+                None if udp.targets.is_empty() => {
+                    bail!("link '{name}': set targets or multicast")
+                }
+                None => {}
+            }
+        }
+        let mut paths = std::collections::HashSet::new();
+        for serial in &self.serial {
+            let name = &serial.name;
+            if !paths.insert(&serial.path) {
+                bail!("link '{name}': another link already uses this port");
+            }
+            if serial.path.as_os_str().is_empty() || serial.baud == 0 {
+                bail!("link '{name}': set path and baud");
+            }
+            if !(20..=4_096).contains(&serial.packet_bytes) {
+                bail!("link '{name}': packet_bytes must be between 20 and 4096");
+            }
+            if serial.bytes_per_second < 5 {
+                bail!("link '{name}': set bytes_per_second to what the modem can send, at least 5");
+            }
+            if !(1..=3_600).contains(&serial.probe_secs) {
+                bail!("link '{name}': probe_secs must be between 1 and 3600");
+            }
         }
         Ok(())
     }
@@ -565,6 +756,11 @@ impl AppConfig {
                     })?;
             }
         }
+        if let Ok(v) = std::env::var("OCTOPAI_LINKS_ENABLED") {
+            if let Some(b) = parse_bool_env("OCTOPAI_LINKS_ENABLED", &v)? {
+                self.links.enabled = b;
+            }
+        }
         Ok(())
     }
 
@@ -628,6 +824,7 @@ impl AppConfig {
             bail!("background.execute_timeout_secs must be between 1 and 3600");
         }
         self.trust.validate()?;
+        self.links.validate()?;
         Ok(())
     }
 
@@ -939,5 +1136,88 @@ working_budget_tokens = 2048
         assert_eq!(local.trust, TrustConfig::default());
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn links_config_is_off_by_default_and_checked_when_on() {
+        assert!(!AppConfig::default().links.enabled);
+        let good = r#"
+            [links]
+            enabled = true
+            device_key_file = "device.key"
+            fleet_public_file = "fleet.json"
+            certificates_dir = "certificates"
+            key_exprs = ["fleet/**"]
+            [[links.udp]]
+            name = "wifi"
+            bind = "0.0.0.0:7400"
+            targets = ["192.0.2.7:7400"]
+            [[links.udp]]
+            name = "group"
+            bind = "0.0.0.0:7401"
+            multicast = "239.1.2.3"
+            [[links.serial]]
+            name = "lora"
+            path = "/dev/ttyUSB0"
+            bytes_per_second = 100
+        "#;
+        let parse = |text: &str| toml::from_str::<AppConfig>(text).unwrap();
+        parse(good).validate().unwrap();
+
+        for (from, to, reason) in [
+            (r#"device_key_file = "device.key""#, "", "device_key_file"),
+            (
+                r#"fleet_public_file = "fleet.json""#,
+                "",
+                "fleet_public_file",
+            ),
+            (r#""certificates""#, r#""""#, "certificates_dir"),
+            ("fleet/**", "/bad", "key_exprs"),
+            ("key_exprs", "reliable_secs = 0\nkey_exprs", "reliable_secs"),
+            (r#""group""#, r#""wifi""#, "different names"),
+            ("0.0.0.0:7400", "0.0.0.0", "bind"),
+            ("192.0.2.7:7400", "raider.local:7400", "raider.local"),
+            ("192.0.2.7:7400", "192.0.2.7:0", "192.0.2.7:0"),
+            ("192.0.2.7:7400", "[::1]:7400", "same IP version"),
+            (r#"["192.0.2.7:7400"]"#, "[]", "set targets or multicast"),
+            ("239.1.2.3", "10.1.2.3", "IPv4 group"),
+            (
+                "multicast",
+                "targets = [\"192.0.2.7:1\"]\nmulticast",
+                "not both",
+            ),
+            (r#""/dev/ttyUSB0""#, r#""""#, "path and baud"),
+            ("bytes_per_second = 100", "", "bytes_per_second"),
+            (
+                "bytes_per_second = 100",
+                "bytes_per_second = 100\npacket_bytes = 10",
+                "packet_bytes",
+            ),
+            (
+                "bytes_per_second = 100",
+                "bytes_per_second = 100\nprobe_secs = 0",
+                "probe_secs",
+            ),
+        ] {
+            assert!(good.contains(from), "{from}");
+            let bad = parse(&good.replacen(from, to, 1));
+            let error = bad.validate().expect_err(reason).to_string();
+            assert!(error.contains(reason), "{reason}: {error}");
+            // The same mistakes do not matter while links are off.
+            let mut off = bad;
+            off.links.enabled = false;
+            off.validate().unwrap();
+        }
+        let mut twice = parse(good);
+        let mut second = twice.links.serial[0].clone();
+        second.name = "lora-2".into();
+        twice.links.serial.push(second);
+        assert!(twice.validate().is_err(), "one port cannot serve two links");
+        let misspelt = good.replacen("key_exprs", "key_expr", 1);
+        assert!(toml::from_str::<AppConfig>(&misspelt).is_err());
+        let mut none = parse(good);
+        none.links.udp.clear();
+        none.links.serial.clear();
+        assert!(none.validate().is_err());
     }
 }

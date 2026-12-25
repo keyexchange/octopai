@@ -476,6 +476,8 @@ pub struct AppState {
     ledger_verifications: std::sync::atomic::AtomicU64,
     streams: Mutex<StreamRegistry>,
     shutdown_tx: watch::Sender<bool>,
+    /// Direct links to other nodes, once [`crate::links::start`] has opened them.
+    pub links: std::sync::OnceLock<crate::links::LinkService>,
 }
 
 pub type SharedState = Arc<AppState>;
@@ -513,6 +515,7 @@ impl AppState {
             ledger_verifications: std::sync::atomic::AtomicU64::new(0),
             streams: Mutex::new(StreamRegistry::default()),
             shutdown_tx,
+            links: std::sync::OnceLock::new(),
         }))
     }
 

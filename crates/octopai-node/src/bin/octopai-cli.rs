@@ -8,8 +8,10 @@ use clap::{Parser, Subcommand};
 use octopai_codec::{context_delta, decode_toon, encode_toon_report, QuantMode};
 use octopai_crypto::{random_hex, HybridIdentity};
 use octopai_fabric::OCTOPAI_VERSION;
+use octopai_link::{check_name, system_time, DeviceKey, DevicePublic, FleetKey, Role};
 use serde_json::{json, Value};
 use std::net::IpAddr;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 #[derive(Parser, Debug)]
@@ -74,6 +76,107 @@ enum Command {
     KeygenMaster,
     /// Generate and display a new hybrid Ed25519 + ML-DSA-65 public identity (offline)
     KeygenIdentity,
+    /// Make keys and certificates for direct links between devices (offline)
+    #[command(subcommand)]
+    Links(LinksCommand),
+}
+
+#[derive(Subcommand, Debug)]
+enum LinksCommand {
+    /// Make a fleet key. Keep it offline; it is needed only to enrol devices
+    FleetKey {
+        /// File for the private key; must not exist yet
+        #[arg(long)]
+        out: PathBuf,
+        /// File for the public key, which every device needs
+        #[arg(long)]
+        public: PathBuf,
+    },
+    /// Make a device key on the device itself, and print its public key
+    DeviceKey {
+        /// File for the private key; must not exist yet
+        #[arg(long)]
+        out: PathBuf,
+    },
+    /// Sign a certificate that enrols a device
+    Issue {
+        #[arg(long)]
+        fleet_key: PathBuf,
+        /// 1 to 64 ASCII letters, digits, '-', '_' or '.'
+        #[arg(long)]
+        name: String,
+        /// ground, vehicle, wearable, node, relay or sensor
+        #[arg(long)]
+        role: String,
+        /// Public key, as printed by `links device-key`
+        #[arg(long)]
+        device: String,
+        /// Days until the certificate expires
+        #[arg(long, default_value_t = 90, value_parser = clap::value_parser!(u64).range(1..=3650))]
+        days: u64,
+        /// File for the certificate
+        #[arg(long)]
+        out: PathBuf,
+    },
+}
+
+/// Write a private key that only this user can read. Never replaces a file.
+fn write_secret(path: &Path, text: &str) -> Result<()> {
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let mut file = options
+        .open(path)
+        .with_context(|| format!("cannot create {}", path.display()))?;
+    std::io::Write::write_all(&mut file, text.as_bytes())
+        .with_context(|| format!("cannot write {}", path.display()))
+}
+
+fn run_links(command: LinksCommand) -> Result<()> {
+    match command {
+        LinksCommand::FleetKey { out, public } => {
+            let key = FleetKey::generate();
+            write_secret(&out, &hex::encode(key.secret_bytes().as_slice()))?;
+            std::fs::write(&public, serde_json::to_string_pretty(&key.public())?)
+                .with_context(|| format!("cannot write {}", public.display()))?;
+            println!(
+                "Fleet key written. Copy {} to every device.",
+                public.display()
+            );
+        }
+        LinksCommand::DeviceKey { out } => {
+            let key = DeviceKey::generate();
+            write_secret(&out, &hex::encode(key.secret_bytes().as_slice()))?;
+            println!("Device ID:  {}\nPublic key: {}", key.id(), key.public());
+        }
+        LinksCommand::Issue {
+            fleet_key,
+            name,
+            role,
+            device,
+            days,
+            out,
+        } => {
+            let text = std::fs::read_to_string(&fleet_key)
+                .with_context(|| format!("cannot read {}", fleet_key.display()))?;
+            let raw = hex::decode(text.trim()).context("the fleet key file is damaged")?;
+            let key = FleetKey::from_secret_bytes(&raw).context("the fleet key file is damaged")?;
+            check_name(&name)?;
+            let role: Role = serde_json::from_value(json!(role)).context("unknown role")?;
+            let device: DevicePublic = device.parse().context("not a device public key")?;
+            let expires = system_time() + days * 24 * 3600;
+            let certificate = key.issue(&name, role, device, expires);
+            std::fs::write(&out, serde_json::to_string_pretty(&certificate)?)
+                .with_context(|| format!("cannot write {}", out.display()))?;
+            println!(
+                "Certificate for {name} ({}) written to {}.",
+                device.id(),
+                out.display()
+            );
+        }
+    }
+    Ok(())
 }
 
 fn warn_if_insecure_key_transport(base_url: &str, has_api_key: bool) {
@@ -201,6 +304,7 @@ async fn main() -> Result<()> {
             let rep = context_delta(&previous, &current, 0.02, qm)?;
             println!("{}", serde_json::to_string_pretty(&rep)?);
         }
+        Command::Links(command) => run_links(command)?,
         Command::KeygenMaster => {
             println!("{}", random_hex(32));
         }

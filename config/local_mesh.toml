@@ -79,3 +79,26 @@ slash_delta = -0.35         # slashed for equivocation
 min = 0.10                  # at startup, stored scores outside min..max are changed to fit
 max = 0.999
 rehabilitate_floor = 0.80   # an admin rehabilitating an arm raises it to at least this
+
+[links]
+# Direct links to other nodes over UDP and serial radios. See docs/RADIO_LINKS.md.
+enabled = false
+# device_key_file = "/etc/octopai/device.key"       # octopai-cli links device-key
+# fleet_public_file = "/etc/octopai/fleet.json"     # octopai-cli links fleet-key
+# certificates_dir = "/etc/octopai/certificates"    # one *.json per device, read every 5 seconds
+# key_exprs = ["fleet/**"]                          # published events to carry, both ways
+# relay = true                                      # forward traffic between other devices
+# reliable_secs = 5                                 # raise for slow radios
+#
+# [[links.udp]]
+# name = "wifi"
+# bind = "0.0.0.0:7400"
+# targets = ["192.0.2.7:7400"]                      # or: multicast = "239.1.2.3"
+#
+# [[links.serial]]
+# name = "lora"
+# path = "/dev/ttyUSB0"
+# baud = 57600
+# packet_bytes = 200                                # what the modem sends at once, less 10
+# bytes_per_second = 100                            # keep within the rules on time on air
+# probe_secs = 30
