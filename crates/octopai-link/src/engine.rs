@@ -38,6 +38,8 @@ pub const MAX_PAYLOAD_BYTES: usize = MAX_BODY_BYTES - DATA_HEADER_BYTES;
 const PROBES_KEPT: usize = 10;
 /// Shortest silence that makes a device greet a peer again.
 const GREET_AFTER: Duration = Duration::from_secs(5);
+/// Shortest time that a relayed frame may wait to be sent. Longer on very slow links.
+const RELAY_WAIT: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Priority {
@@ -142,6 +144,8 @@ struct Job {
     tag: Tag,
     /// The devices at both ends, for dropping the job if one is removed.
     ends: (DeviceId, DeviceId),
+    /// When a frame for two other devices was queued. `None` for this device's own jobs.
+    relayed_at: Option<Instant>,
     /// Set once the first packet has gone out.
     under_way: Option<std::iter::Peekable<Fragments>>,
 }
@@ -163,6 +167,9 @@ struct LinkState {
     profile: LinkProfile,
     packet_bytes: usize,
     lanes: [VecDeque<Job>; 5],
+    /// How long a relayed frame may wait. A relay cannot tell a forged frame from a real one, so
+    /// without a limit a burst of forgeries would occupy a slow link long after it ended.
+    relay_wait: Duration,
     turn: usize,
     sender: [u8; 2],
     next_frame: u16,
@@ -191,6 +198,18 @@ impl LinkState {
         }
         self.lanes[lane].push_back(job);
         true
+    }
+
+    /// Drop relayed frames that have waited too long. One that is under way is finished.
+    fn drop_stale(&mut self, now: Instant) {
+        let limit = self.relay_wait;
+        for lane in [RELAY_URGENT, RELAY] {
+            self.lanes[lane].retain(|j| {
+                j.under_way.is_some()
+                    || j.relayed_at
+                        .is_none_or(|t| now.saturating_duration_since(t) < limit)
+            });
+        }
     }
 
     /// Drop the last job of the pair with the most. If no pair has more than `ends` would have,
@@ -333,10 +352,13 @@ impl Engine {
                 let r = random_bytes(4);
                 // Others may put a few packets of their own between two of one frame.
                 let patience = at_rate(&profile, 5 * (packet_bytes + STREAM_BYTES));
+                // Long enough to wait for one frame of the largest size.
+                let relay_wait = at_rate(&profile, MAX_FRAME_BYTES).max(RELAY_WAIT);
                 LinkState {
                     profile,
                     packet_bytes,
                     lanes: Default::default(),
+                    relay_wait,
                     turn: 0,
                     sender: [r[0], r[1]],
                     next_frame: u16::from_be_bytes([r[2], r[3]]),
@@ -396,6 +418,7 @@ impl Engine {
             },
             tag,
             ends: (self.node.id(), to),
+            relayed_at: None,
             under_way: None,
         };
         let is_data = |job: &Job| match &job.content {
@@ -417,6 +440,7 @@ impl Engine {
             content: Content::Frame(frame),
             tag,
             ends: (self.node.id(), to),
+            relayed_at: None,
             under_way: None,
         };
         // Anyone can have a recorded hello answered in the open. Such answers take turns with other
@@ -563,6 +587,7 @@ impl Engine {
 
     /// The next packet to send on a link, encrypting its message if this is the first.
     pub fn next_packet(&mut self, link: usize, now: Instant) -> Option<Vec<u8>> {
+        self.links[link].drop_stale(now);
         loop {
             let lane = self.links[link].pick()?;
             let mut job = self.links[link].lanes[lane].pop_front()?;
@@ -650,8 +675,10 @@ impl Engine {
                         content: Content::Frame(frame.clone()),
                         tag: Tag::None,
                         ends: pair,
+                        relayed_at: Some(now),
                         under_way: None,
                     };
+                    l.drop_stale(now);
                     l.push(lane, capacity, job);
                 }
                 true
@@ -893,6 +920,7 @@ impl Engine {
             },
             tag: Tag::Probe(to, relayed),
             ends: (self.node.id(), to),
+            relayed_at: None,
             under_way: None,
         };
         self.links[link].push(CONTROL, self.capacity, job);

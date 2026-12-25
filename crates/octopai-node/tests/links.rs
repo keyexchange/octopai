@@ -494,3 +494,80 @@ fn the_command_line_makes_usable_keys_and_certificates() {
     issued.verify(&fleet, system_time() + 29 * 86_400).unwrap();
     assert!(issued.verify(&fleet, system_time() + 31 * 86_400).is_err());
 }
+
+#[test]
+fn making_keys_and_certificates_never_overwrites_a_private_key() {
+    let folder = Folder::new();
+    let path = |name: &str| folder.at(name).display().to_string();
+    let (key, public, device) = (path("fleet.key"), path("fleet.json"), path("d.key"));
+
+    let (ok, text) = cli(&["links", "fleet-key", "--out", &key, "--public", &key]);
+    assert!(!ok, "one file for both keys is refused: {text}");
+    assert!(!Path::new(&key).exists(), "nothing is left behind");
+
+    // An existing public key is kept, and no private key without a public half appears.
+    std::fs::write(&public, "in use").unwrap();
+    assert!(!cli(&["links", "fleet-key", "--out", &key, "--public", &public]).0);
+    assert_eq!(std::fs::read_to_string(&public).unwrap(), "in use");
+    assert!(!Path::new(&key).exists());
+    std::fs::remove_file(&public).unwrap();
+
+    let (ok, text) = cli(&["links", "fleet-key", "--out", &key, "--public", &public]);
+    assert!(ok, "{text}");
+    let before = std::fs::read(&key).unwrap();
+    assert!(cli(&["links", "device-key", "--out", &device]).0);
+    let id = links::read_device_key(Path::new(&device)).unwrap();
+    let public_key = id.public().to_string();
+    let (ok, text) = cli(&[
+        "links",
+        "issue",
+        "--fleet-key",
+        &key,
+        "--name",
+        "n1",
+        "--role",
+        "node",
+        "--device",
+        &public_key,
+        "--out",
+        &key,
+    ]);
+    assert!(
+        !ok && text.contains("--out is the fleet key file"),
+        "{text}"
+    );
+    assert_eq!(std::fs::read(&key).unwrap(), before);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_node_without_its_own_certificate_keeps_its_links_off_until_it_gets_one() {
+    let pair = Pair::new();
+    let own = pair.folder.at("certificates/0.json");
+    // As after deleting the file and restarting. Node 1 has its own copy of both certificates.
+    let kept = pair.folder.at("kept");
+    std::fs::create_dir_all(&kept).unwrap();
+    for i in 0..2 {
+        let name = format!("{i}.json");
+        std::fs::copy(
+            pair.folder.at(&format!("certificates/{name}")),
+            kept.join(&name),
+        )
+        .unwrap();
+    }
+    std::fs::remove_file(&own).unwrap();
+    let a = state(pair.config(0));
+    let mut config = pair.config(1);
+    config.links.certificates_dir = Some(kept.clone());
+    let b = state(config);
+    links::start(&a).await.unwrap();
+    links::start(&b).await.unwrap();
+    let connected = |s: &SharedState| links_of(s)["peers"][0]["connected"] == json!(true);
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    assert!(!connected(&a) && !connected(&b), "the links stay off");
+
+    std::fs::copy(kept.join("0.json"), &own).unwrap();
+    eventually("the links to come up", async || {
+        connected(&a) && connected(&b)
+    })
+    .await;
+}

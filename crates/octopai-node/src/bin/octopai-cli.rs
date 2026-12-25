@@ -88,7 +88,7 @@ enum LinksCommand {
         /// File for the private key; must not exist yet
         #[arg(long)]
         out: PathBuf,
-        /// File for the public key, which every device needs
+        /// File for the public key, which every device needs; must not exist yet
         #[arg(long)]
         public: PathBuf,
     },
@@ -133,6 +133,17 @@ fn write_secret(path: &Path, text: &str) -> Result<()> {
         .with_context(|| format!("cannot write {}", path.display()))
 }
 
+/// Write a file that is not secret. Never replaces one.
+fn write_new(path: &Path, text: &str) -> Result<()> {
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .with_context(|| format!("cannot create {}", path.display()))?;
+    std::io::Write::write_all(&mut file, text.as_bytes())
+        .with_context(|| format!("cannot write {}", path.display()))
+}
+
 /// Run a `links` command on a thread with room for ML-DSA. Without optimization, its keys and
 /// signatures need more stack than the 1 MiB that Windows gives a program's first thread.
 fn run_links_with_room(command: LinksCommand) -> Result<()> {
@@ -149,8 +160,12 @@ fn run_links(command: LinksCommand) -> Result<()> {
         LinksCommand::FleetKey { out, public } => {
             let key = FleetKey::generate();
             write_secret(&out, &hex::encode(key.secret_bytes().as_slice()))?;
-            std::fs::write(&public, serde_json::to_string_pretty(&key.public())?)
-                .with_context(|| format!("cannot write {}", public.display()))?;
+            // If both paths name one file, this fails instead of replacing the private key.
+            // The key is of no use without its public half, so do not leave it behind.
+            if let Err(e) = write_new(&public, &serde_json::to_string_pretty(&key.public())?) {
+                let _ = std::fs::remove_file(&out);
+                return Err(e);
+            }
             println!(
                 "Fleet key written. Copy {} to every device.",
                 public.display()
@@ -177,6 +192,11 @@ fn run_links(command: LinksCommand) -> Result<()> {
             let role: Role = serde_json::from_value(json!(role)).context("unknown role")?;
             let device: DevicePublic = device.parse().context("not a device public key")?;
             let expires = system_time() + days * 24 * 3600;
+            let same_file = std::fs::canonicalize(&out)
+                .is_ok_and(|o| std::fs::canonicalize(&fleet_key).is_ok_and(|k| k == o));
+            if same_file {
+                bail!("--out is the fleet key file; choose another file for the certificate");
+            }
             let certificate = key.issue(&name, role, device, expires);
             std::fs::write(&out, serde_json::to_string_pretty(&certificate)?)
                 .with_context(|| format!("cannot write {}", out.display()))?;

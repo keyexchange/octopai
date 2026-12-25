@@ -1345,3 +1345,60 @@ fn a_record_survives_every_way_out_and_back() {
     node.reinstate(&from);
     back(node, "third", FAR * 2, FAR);
 }
+
+#[test]
+fn a_burst_of_forged_frames_does_not_hold_up_a_slow_relay_for_long() {
+    let links = [(LinkProfile::slow("lora", 100), 200)];
+    let fleet = TestFleet::new(6);
+    let mut relay = fleet.start(5, &links);
+    let ids: Vec<_> = fleet.keys.iter().map(DeviceKey::id).collect();
+    let t = Instant::now();
+    let forged = |number: u16, from: usize, to: usize, bytes: usize| {
+        let mut frame = vec![0u8; HEADER_BYTES + TAG_BYTES + bytes];
+        frame[..3].copy_from_slice(&[1, 3, 4]);
+        frame[3..11].copy_from_slice(&ids[from].0);
+        frame[11..19].copy_from_slice(&ids[to].0);
+        frame[29..31].copy_from_slice(&number.to_be_bytes());
+        Fragments::new([9, 9], number, frame, 200).unwrap()
+    };
+    let mut number = 0;
+    for from in 0..4 {
+        for to in (0..4).filter(|to| *to != from) {
+            for _ in 0..20 {
+                number += 1;
+                for p in forged(number, from, to, 1_000) {
+                    relay.engine.receive(0, b"", &p, t);
+                }
+            }
+        }
+    }
+    let queued = relay.engine.links[0].lanes[RELAY].len();
+    assert!(queued > 100, "only {queued} frames were queued");
+
+    // The first forged frame is being sent when the burst ends. It is finished, not cut off.
+    let first = relay.engine.next_packet(0, t).unwrap();
+    let later = t + relay.engine.links[0].relay_wait;
+    for p in forged(1_000, 4, 0, 10) {
+        relay.engine.receive(0, b"", &p, later); // Stands for a real frame.
+    }
+    let lane = &relay.engine.links[0].lanes[RELAY];
+    assert_eq!(lane.len(), 2, "the one under way and the new one");
+    assert_eq!(lane.back().unwrap().ends, (ids[4], ids[0]));
+    let rest = drain(&mut relay.engine, 0, later);
+    let mut reassembly = Reassembly::new(MAX_FRAME_BYTES, PARTIAL_TTL);
+    let whole: Vec<_> = std::iter::once(first)
+        .chain(rest)
+        .filter_map(|p| reassembly.add(b"", &p, later))
+        .collect();
+    assert_eq!(whole.len(), 2, "both frames arrive complete");
+}
+
+#[test]
+fn only_relayed_frames_go_stale() {
+    let (mut all, t) = connected(&[(LinkProfile::fast("wifi"), 1200)], 10);
+    let to = all[1].id;
+    let me = &mut all[0].engine;
+    me.send(to, b"own", Priority::Normal, t).unwrap();
+    me.links[0].drop_stale(t + ms(3_600_000));
+    assert_eq!(me.links[0].lanes[NORMAL].len(), 1);
+}
