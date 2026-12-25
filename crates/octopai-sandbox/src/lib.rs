@@ -22,11 +22,36 @@ use wasmi::{
     StoreLimits, StoreLimitsBuilder, Val,
 };
 
+/// Standard WebAssembly binary magic + version 1 header (`\0asm\x01\0\0\0`).
 pub const WASM_MAGIC: &[u8; 8] = b"\0asm\x01\0\0\0";
+/// Maximum uploaded `.wasm` binary size (`256 KiB`).
 pub const MAX_WASM_BYTES: usize = 256 * 1024;
+/// Minimum fuel budget accepted (or clamped to) by [`execute_wasm`].
+pub const MIN_FUEL_LIMIT: u64 = 100;
+/// Maximum fuel budget accepted (or clamped to) by [`execute_wasm`].
 pub const MAX_FUEL_LIMIT: u64 = 5_000_000;
+/// Minimum linear memory limit in 64 KiB WebAssembly pages (`1` = `64 KiB`).
+pub const MIN_MEMORY_PAGES: u32 = 1;
+/// Maximum linear memory limit in 64 KiB WebAssembly pages (`64` = `4 MiB`).
 pub const MAX_MEMORY_PAGES: u32 = 64; // 4 MiB
 const PAGE_BYTES: usize = 65_536;
+
+/// Validate execution limits explicitly without silently clamping out-of-range values.
+///
+/// Callers that prefer fail-closed rejection can invoke this before [`execute_wasm`].
+pub fn validate_wasm_limits(fuel_limit: u64, max_memory_pages: u32) -> Result<(), SandboxError> {
+    if !(MIN_FUEL_LIMIT..=MAX_FUEL_LIMIT).contains(&fuel_limit) {
+        return Err(SandboxError::InvalidRequest(format!(
+            "fuel_limit ({fuel_limit}) must be between {MIN_FUEL_LIMIT} and {MAX_FUEL_LIMIT}"
+        )));
+    }
+    if !(MIN_MEMORY_PAGES..=MAX_MEMORY_PAGES).contains(&max_memory_pages) {
+        return Err(SandboxError::InvalidRequest(format!(
+            "max_memory_pages ({max_memory_pages}) must be between {MIN_MEMORY_PAGES} and {MAX_MEMORY_PAGES}"
+        )));
+    }
+    Ok(())
+}
 
 #[derive(Debug, Error)]
 pub enum SandboxError {
@@ -172,6 +197,11 @@ pub fn inspect_wasm(bytes: &[u8]) -> Result<Vec<WasmExportSig>, SandboxError> {
 }
 
 /// Execute an exported integer/numeric function inside a fresh, isolated, fuel-metered store.
+///
+/// Out-of-range limits are clamped to `MIN_FUEL_LIMIT..=MAX_FUEL_LIMIT` (`100..=5_000_000`) and
+/// `MIN_MEMORY_PAGES..=MAX_MEMORY_PAGES` (`1..=64`), and the effective clamped limits are recorded
+/// on the returned [`WasmRunRecord`]. Call [`validate_wasm_limits`] first if out-of-range inputs
+/// should be rejected instead of clamped.
 pub fn execute_wasm(
     module_id: &str,
     wasm_bytes: &[u8],
@@ -183,8 +213,8 @@ pub fn execute_wasm(
     let start = Instant::now();
     let id = format!("wasm_{}", Uuid::new_v4().simple());
     let created_at = Utc::now().to_rfc3339();
-    let fuel = fuel_limit.clamp(100, MAX_FUEL_LIMIT);
-    let pages = max_memory_pages.clamp(1, MAX_MEMORY_PAGES);
+    let fuel = fuel_limit.clamp(MIN_FUEL_LIMIT, MAX_FUEL_LIMIT);
+    let pages = max_memory_pages.clamp(MIN_MEMORY_PAGES, MAX_MEMORY_PAGES);
 
     let reject = |msg: String| WasmRunRecord {
         id: id.clone(),
@@ -663,5 +693,25 @@ mod tests {
             assert_eq!(r.status, "ok", "gcd({a}, {b})");
             assert_eq!(r.result, Some(vec![want]), "gcd({a}, {b})");
         }
+    }
+
+    #[test]
+    fn validate_wasm_limits_and_clamping_behavior() {
+        assert!(validate_wasm_limits(MIN_FUEL_LIMIT, MIN_MEMORY_PAGES).is_ok());
+        assert!(validate_wasm_limits(MAX_FUEL_LIMIT, MAX_MEMORY_PAGES).is_ok());
+        assert!(validate_wasm_limits(MIN_FUEL_LIMIT - 1, 1).is_err());
+        assert!(validate_wasm_limits(MAX_FUEL_LIMIT + 1, 1).is_err());
+        assert!(validate_wasm_limits(1_000, 0).is_err());
+        assert!(validate_wasm_limits(1_000, MAX_MEMORY_PAGES + 1).is_err());
+
+        // execute_wasm records the clamped limits when given out-of-range values.
+        let mods = builtin_modules();
+        let math = &mods[0].1;
+        let low = execute_wasm("octo-math", math, "gcd", &[12, 8], 1, 0);
+        assert_eq!(low.fuel_limit, MIN_FUEL_LIMIT);
+        assert_eq!(low.memory_pages_limit, MIN_MEMORY_PAGES);
+        let high = execute_wasm("octo-math", math, "gcd", &[12, 8], u64::MAX, 999);
+        assert_eq!(high.fuel_limit, MAX_FUEL_LIMIT);
+        assert_eq!(high.memory_pages_limit, MAX_MEMORY_PAGES);
     }
 }

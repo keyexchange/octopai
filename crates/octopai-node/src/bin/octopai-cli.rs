@@ -1,5 +1,5 @@
 //! `octopai-cli` — Command-line client and offline codec/key utility for OctopAI.
-//! Authors: Ash Mozano (https://github.com/amozano), Lars Mæhlum (https://github.com/maehluml)
+//! Authors: Ash Mozano (<https://github.com/amozano>), Lars Mæhlum (<https://github.com/maehluml>)
 
 #![forbid(unsafe_code)]
 

@@ -176,10 +176,18 @@ jobs:
           test "$HC" != "null"
           docker run --rm --entrypoint /usr/local/bin/octopai-node octopai:ci --version | grep -Fq "$VER"
           docker run --rm --entrypoint /usr/local/bin/octopai-cli octopai:ci --version | grep -Fq "$VER"
-          if docker run --rm octopai:ci; then
+          set +e
+          ERR_OUT="$(docker run --rm octopai:ci 2>&1)"
+          RC=$?
+          set -e
+          if [ "$RC" -eq 0 ]; then
             echo "ERROR: production container started without OCTOPAI_MASTER_KEY" >&2
             exit 1
           fi
+          echo "$ERR_OUT" | grep -Fq "OCTOPAI_MASTER_KEY" || {
+            echo "ERROR: container failed for an unexpected reason (missing OCTOPAI_MASTER_KEY error): $ERR_OUT" >&2
+            exit 1
+          }
 
   hygiene:
     name: Repository hygiene and manifests
@@ -211,10 +219,25 @@ jobs:
             find crates -name 'build.rs' >&2
             exit 1
           fi
-          grep -Fq 'unsafe_code = "forbid"' Cargo.toml
-          for toml in crates/*/Cargo.toml; do
-            grep -Fq 'workspace = true' "$toml" || { echo "ERROR: $toml missing workspace lint inheritance" >&2; exit 1; }
-          done
+          python3 - <<'PY'
+          import glob, sys, tomllib
+
+          with open("Cargo.toml", "rb") as f:
+              root = tomllib.load(f)
+          ws_rust = root.get("workspace", {}).get("lints", {}).get("rust", {})
+          if ws_rust.get("unsafe_code") != "forbid":
+              sys.exit("ERROR: Cargo.toml [workspace.lints.rust] must set unsafe_code = \"forbid\"")
+
+          crates = sorted(glob.glob("crates/*/Cargo.toml"))
+          if not crates:
+              sys.exit("ERROR: no workspace crate Cargo.toml files found")
+          for path in crates:
+              with open(path, "rb") as f:
+                  data = tomllib.load(f)
+              if data.get("lints", {}).get("workspace") is not True:
+                  sys.exit(f"ERROR: {path} must set [lints] workspace = true")
+          print(f"Verified workspace unsafe_code=forbid lint inheritance across {len(crates)} crates.")
+          PY
           for root in crates/*/src/lib.rs crates/octopai-node/src/main.rs crates/octopai-node/src/bin/octopai-cli.rs; do
             grep -Fq '#![forbid(unsafe_code)]' "$root" || { echo "ERROR: $root missing #![forbid(unsafe_code)]" >&2; exit 1; }
           done

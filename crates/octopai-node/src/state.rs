@@ -161,7 +161,7 @@ struct RateLimiterInner {
 
 /// Bounded in-memory sliding-window rate limiter (per key, 60-second window).
 ///
-/// The table holds at most [`MAX_RATE_LIMIT_BUCKETS`] keys. When it is full and a new key arrives,
+/// The table holds at most `MAX_RATE_LIMIT_BUCKETS` keys. When it is full and a new key arrives,
 /// keys with no request in the last minute are dropped first; if every key is still live, the
 /// tenth that has been quiet the longest is dropped, taking keys that still have allowance left
 /// before any key that has used its allowance up. A client at its limit therefore keeps its

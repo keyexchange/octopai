@@ -127,19 +127,38 @@ impl Link for StreamLink {
     }
 
     fn send<'a>(&'a self, packet: &'a [u8]) -> BoxFuture<'a, io::Result<()>> {
+        /// Clears the writer slot and wakes `recv` if a write fails OR if the `send` future is
+        /// dropped (cancelled, e.g. by a caller timeout) before the full framed packet is flushed.
+        struct ResetOnDrop<'g> {
+            slot: &'g mut Option<Writer>,
+            broken: &'g Notify,
+            armed: bool,
+        }
+
+        impl Drop for ResetOnDrop<'_> {
+            fn drop(&mut self) {
+                if self.armed {
+                    *self.slot = None;
+                    self.broken.notify_one();
+                }
+            }
+        }
+
         Box::pin(async move {
             let mut slot = self.writer.lock().await;
-            let writer = slot.as_mut().ok_or(io::ErrorKind::NotConnected)?;
-            let written = async {
-                writer.write_all(&to_stream(packet)).await?;
-                writer.flush().await
+            if slot.is_none() {
+                return Err(io::ErrorKind::NotConnected.into());
             }
-            .await;
-            if written.is_err() {
-                *slot = None;
-                self.broken.notify_one();
-            }
-            written
+            let mut guard = ResetOnDrop {
+                slot: &mut slot,
+                broken: &self.broken,
+                armed: true,
+            };
+            let writer = guard.slot.as_mut().expect("checked is_some above");
+            writer.write_all(&to_stream(packet)).await?;
+            writer.flush().await?;
+            guard.armed = false;
+            Ok(())
         })
     }
 
@@ -181,5 +200,64 @@ impl Link for StreamLink {
                 }
             }
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::pin::Pin;
+    use std::task::{Context, Poll};
+    use std::time::Duration;
+
+    /// A stream whose writes always stall after accepting 0 bytes, simulating a hung serial port.
+    struct StalledStream;
+
+    impl AsyncRead for StalledStream {
+        fn poll_read(
+            self: Pin<&mut Self>,
+            _cx: &mut Context<'_>,
+            _buf: &mut tokio::io::ReadBuf<'_>,
+        ) -> Poll<io::Result<()>> {
+            Poll::Pending
+        }
+    }
+
+    impl AsyncWrite for StalledStream {
+        fn poll_write(
+            self: Pin<&mut Self>,
+            _cx: &mut Context<'_>,
+            _buf: &[u8],
+        ) -> Poll<io::Result<usize>> {
+            Poll::Pending
+        }
+
+        fn poll_flush(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+            Poll::Pending
+        }
+
+        fn poll_shutdown(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+            Poll::Pending
+        }
+    }
+
+    #[tokio::test]
+    async fn cancelled_send_clears_writer_slot_and_signals_broken() {
+        let link = StreamLink::new(LinkProfile::fast("stalled"), 200, StalledStream);
+        let timed_out = tokio::time::timeout(Duration::from_millis(20), link.send(b"hello")).await;
+        assert!(timed_out.is_err(), "stalled write must time out");
+
+        // After cancellation mid-write, the writer slot must be cleared so subsequent sends fail
+        // fast with NotConnected (and reopening links reconnect cleanly) instead of writing into a
+        // half-framed stream.
+        let err = link.send(b"next").await.unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::NotConnected);
+
+        // `recv` must also observe the `broken` notification instead of hanging forever.
+        let recv_err = tokio::time::timeout(Duration::from_millis(50), link.recv())
+            .await
+            .expect("recv must wake on broken notification")
+            .unwrap_err();
+        assert_eq!(recv_err.kind(), io::ErrorKind::BrokenPipe);
     }
 }
