@@ -428,6 +428,19 @@ fn numeric_environment_overrides_are_applied_or_stop_startup() {
         assert_eq!(read(&ok), expected, "{name}");
     }
 
+    let name = "OCTOPAI_TRUST_FREE_REJECTIONS_PER_DAY";
+    for bad in ["-1", "2.5", "three"] {
+        env.set(name, bad);
+        let err = AppConfig::default().apply_env().unwrap_err().to_string();
+        assert!(err.contains(name), "{bad}: {err}");
+    }
+    env.set(name, "0");
+    let mut ok = AppConfig::default();
+    ok.apply_env().unwrap();
+    ok.validate().unwrap();
+    env.remove(name);
+    assert_eq!(ok.trust.free_rejections_per_day, 0);
+
     // Environment variables override values loaded from TOML while leaving other TOML keys intact.
     let toml_path = std::env::temp_dir().join(format!(
         "octopai-trust-precedence-{}.toml",

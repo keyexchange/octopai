@@ -76,7 +76,11 @@ At node start, `recover_interrupted_tasks` refunds every escrow still `pending`,
 - Without a connected model the review status is `not_reviewed`, never `approved`.
 - A rejected answer has `status: "rejected"`. With `review.refund_on_reject = true` (default) the fee is refunded; the provider cost of the extra calls is still recorded in `model_calls`.
 - Reviews are signed by the reviewer arm key, stored append-only in `task_reviews`, and their digest is included in the BFT payload. `GET /api/v1/reviews/stats` shows each reviewer's reject rate and flags reviewers that never reject or always reject.
-- Reviews move the answering arm's trust score for default-workspace tasks: an approval raises it slightly, a rejection lowers it (see `trust_component` below). Non-default workspaces do not mutate shared arm trust, an arm slashed on its own task does not receive a positive bump, and refunded rejections from `agent`-role callers do not lower trust.
+- Reviews move the answering arm's trust score: an approval raises it slightly, a rejection lowers it (see `trust_component` below).
+  - Only tasks in the default workspace change trust through their result. Tasks from any workspace can still affect the shared arms in two ways: an arm caught equivocating is slashed, which lowers its trust, and completed tasks count towards the arm's average latency, which routing uses.
+  - A rejection that is refunded costs the caller nothing. For callers with the `agent` role, only a limited number of refunded rejections lower an arm's trust: in any 24 hours, `trust.free_rejections_per_day` (default `3`) plus one for each task the same user completed on that arm. A user's API keys share that user's allowance. Rejections that are paid for, and those made with the `operator` or `admin` role, always count. For an API key the key's own role decides, so an `agent` key is limited even if an admin owns it.
+  - An arm slashed during its own task does not also get the increase for completing it.
+  - At startup, stored trust scores outside `trust.min` and `trust.max` are permanently changed to the nearest bound, and the node logs a warning with the number of arms changed.
 
 The task record keeps these separate: `integrity.signed` / `integrity.bft_committed` (record integrity) versus `review.status` / `integrity.reviewed` (answer quality).
 
@@ -89,7 +93,7 @@ The task record keeps these separate: `integrity.signed` / `integrity.bft_commit
 Each candidate arm receives a `CandidateScore` combining five normalized components weighted by the chosen `strategy` (`balanced`, `lowest_latency`, `lowest_cost`, `highest_trust`, `privacy_first`):
 
 - `capability_component` — match against requested or inferred capability.
-- `trust_component` — arm `trust_score` in `[0, 1]`. It rises a little when a task completes (more when reviewers approved the answer) and falls when reviewers reject an answer or the arm is slashed. Provider failures and missed quorums do not change it. The amounts and bounds are set in the `[trust]` config section. Trust is one of five components, so a few rejections rarely outweigh a strong capability match; `highest_trust` reacts the most.
+- `trust_component` — arm `trust_score` in `[0, 1]`. It rises a little when a default-workspace task completes (more when reviewers approved the answer) and falls when reviewers reject an answer, within the limits described above, or the arm is slashed. Provider failures and missed quorums do not change it. The amounts and bounds are set in the `[trust]` config section. Trust is one of five components, so a few rejections rarely outweigh a strong capability match; `highest_trust` reacts the most.
 - `latency_component` — observed arm responsiveness (neutral when no prior runs exist).
 - `cost_component` — inverse of `base_cost_ukex` relative to budget.
 - `locality_component` — tier preference (`edge` / `enclave` / `core` / `cloud`).

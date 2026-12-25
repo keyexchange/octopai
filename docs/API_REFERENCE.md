@@ -236,6 +236,7 @@ curl -sf -X POST http://127.0.0.1:8080/api/v1/tasks/route \
 | `review` | `{ requested, status: "not_requested"\|"not_reviewed"\|"approved"\|"rejected"\|"inconclusive", reviews: [{ reviewer_arm_id, job, verdict, reason, model, same_model_as_executor, review_hash, signature_hex, reviewer_public_key_hex }], digest, answer_truncated?, warning? }`. `answer_truncated` is `true` when reviewers saw only the beginning of a long answer |
 | `integrity` | `{ signed, reviewed, bft_committed, bft_payload_includes_reviews, meaning }`: record integrity plus a plain-language `meaning` note explaining that signatures/BFT protect the record while only `review` evaluates answer quality |
 | `cost_ukex` / `held_ukex` | KEX fee actually charged / amount held in escrow while running |
+| `trust_allowance_used` | `true` if this was a refunded rejection by an `agent` caller that lowered the arm's trust and used part of the caller's daily allowance (`trust.free_rejections_per_day`), otherwise `false` |
 
 ---
 

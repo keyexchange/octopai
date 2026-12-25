@@ -259,7 +259,8 @@ In production, issue certificates from ACME / [Let's Encrypt](https://letsencryp
 | `[review] timeout_secs` | `20` | `20` |
 | `[trust] completed_delta` | `0.002` | `0.002` |
 | `[trust] approved_delta` | `0.005` | `0.005` |
-| `[trust] rejected_delta` | `-0.05` | `-0.05` |
+| `[trust] rejected_delta` | `-0.02` | `-0.02` |
+| `[trust] free_rejections_per_day` | `3` | `3` |
 | `[trust] slash_delta` | `-0.35` | `-0.35` |
 | `[trust] min` | `0.10` | `0.10` |
 | `[trust] max` | `0.999` | `0.999` |
@@ -282,11 +283,14 @@ timeout_secs = 20               # execute_timeout_secs + timeout_secs <= 58
 
 [trust]
 # How an arm's trust score (one input to routing) moves after each event.
+# Task results count only for tasks in the default workspace; slashing counts from any workspace.
 completed_delta = 0.002     # completed, not reviewed or review inconclusive
 approved_delta = 0.005      # completed, reviewers approved
-rejected_delta = -0.05      # reviewers rejected the answer
+rejected_delta = -0.02      # reviewers rejected the answer
+free_rejections_per_day = 3 # refunded rejections per agent user and arm that lower trust in 24 hours,
+                            # plus one for each task that user completed on the arm
 slash_delta = -0.35         # slashed for equivocation
-min = 0.10
+min = 0.10                  # at startup, stored scores outside min..max are changed to fit
 max = 0.999
 rehabilitate_floor = 0.80   # an admin rehabilitating an arm raises it to at least this
 ```
@@ -329,10 +333,11 @@ Environment variables override matching values from the TOML config file (invali
 | `OCTOPAI_REVIEW_TIMEOUT_SECS` | No | `20` | Parallel reviewer LLM timeout in seconds |
 | `OCTOPAI_TRUST_COMPLETED_DELTA` | No | `0.002` | Trust added when a task completes without an approving review (`0..=1`) |
 | `OCTOPAI_TRUST_APPROVED_DELTA` | No | `0.005` | Trust added when reviewers approve the answer (`0..=1`) |
-| `OCTOPAI_TRUST_REJECTED_DELTA` | No | `-0.05` | Trust change when reviewers reject the answer (`-1..=0`) |
+| `OCTOPAI_TRUST_REJECTED_DELTA` | No | `-0.02` | Trust change when reviewers reject the answer of a default-workspace task (`-1..=0`) |
+| `OCTOPAI_TRUST_FREE_REJECTIONS_PER_DAY` | No | `3` | Refunded rejections that lower an arm's trust per `agent`-role user in 24 hours, plus one for each task that user completed on the arm. Paid rejections and those made with the `operator` or `admin` role always count (`0` or more) |
 | `OCTOPAI_TRUST_SLASH_DELTA` | No | `-0.35` | Trust change when an arm is slashed for equivocation (`-1..=0`) |
-| `OCTOPAI_TRUST_MIN` | No | `0.10` | Lowest trust score an adjustment can leave (`0..=1`, below the maximum) |
-| `OCTOPAI_TRUST_MAX` | No | `0.999` | Highest trust score an adjustment can leave (`0..=1`) |
+| `OCTOPAI_TRUST_MIN` | No | `0.10` | Lowest trust score (`0..=1`, below the maximum). At startup, stored scores below it are permanently raised to it, with a warning in the log |
+| `OCTOPAI_TRUST_MAX` | No | `0.999` | Highest trust score (`0..=1`). At startup, stored scores above it are permanently lowered to it, with a warning in the log |
 | `OCTOPAI_TRUST_REHABILITATE_FLOOR` | No | `0.80` | Rehabilitating an arm raises its trust to at least this (between the minimum and maximum) |
 | `OCTOPAI_WEB_DIR` | No | `web/dist` | Path to compiled Studio UI static files |
 | `OCTOPAI_DOCS_DIR` | No | `docs/site` | Path to interactive Docs SPA |

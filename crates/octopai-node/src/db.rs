@@ -1311,11 +1311,47 @@ pub fn clamp_arm_trust_scores(
     if !trust.min.is_finite() || !trust.max.is_finite() || trust.min >= trust.max {
         return Ok(0);
     }
-    conn.execute(
+    let changed = conn.execute(
         "UPDATE arms SET trust_score = MAX(?1, MIN(?2, trust_score))
          WHERE trust_score < ?1 OR trust_score > ?2",
         params![trust.min, trust.max],
-    )
+    )?;
+    if changed > 0 {
+        tracing::warn!(
+            arms = changed,
+            min = trust.min,
+            max = trust.max,
+            "stored arm trust scores were outside the configured bounds and have been changed to fit; the old values are not kept"
+        );
+    }
+    Ok(changed)
+}
+
+/// Whether one more refunded rejection by this user may lower this arm's trust.
+///
+/// In any 24 hours, up to `trust.free_rejections_per_day` plus one for each task the user completed
+/// (and so paid for) on the arm may count. Only rejections that did count use up the allowance;
+/// they carry `trust_allowance_used` in their task record. Tasks started with an API key belong to
+/// the key's owner, so extra keys do not raise the limit.
+pub fn refunded_rejection_counts_in_tx(
+    tx: &Connection,
+    workspace_id: &str,
+    user_id: &str,
+    arm_id: &str,
+    trust: &crate::config::TrustConfig,
+) -> rusqlite::Result<bool> {
+    let since = (Utc::now() - chrono::Duration::hours(24)).to_rfc3339();
+    let (completed, used): (i64, i64) = tx.query_row(
+        "SELECT COALESCE(SUM(status = 'completed'), 0),
+                COALESCE(SUM(COALESCE(json_extract(record_json, '$.trust_allowance_used'), 0)), 0)
+         FROM tasks
+         WHERE workspace_id = ?1 AND user_id = ?2 AND created_at >= ?3
+           AND status IN ('completed', 'rejected')
+           AND json_extract(record_json, '$.selected_arm_id') = ?4",
+        params![workspace_id, user_id, since, arm_id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    Ok(used < i64::from(trust.free_rejections_per_day).saturating_add(completed))
 }
 
 /// Close any model calls for `task_id` that are still `started` (used when aborting a task after

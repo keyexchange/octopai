@@ -131,6 +131,10 @@ pub struct TrustConfig {
     pub approved_delta: f64,
     /// Added (so zero or negative) when reviewers reject the answer.
     pub rejected_delta: f64,
+    /// Refunded rejections per arm that lower trust for one `agent`-role user in any 24 hours,
+    /// on top of one for each task that user completed on that arm. Refunded rejections cost
+    /// nothing, so without a limit one user could sink an arm's trust for free.
+    pub free_rejections_per_day: u32,
     /// Added (so zero or negative) when the arm is slashed for equivocation.
     pub slash_delta: f64,
     /// Lowest score an adjustment can leave.
@@ -146,7 +150,8 @@ impl Default for TrustConfig {
         Self {
             completed_delta: 0.002,
             approved_delta: 0.005,
-            rejected_delta: -0.05,
+            rejected_delta: -0.02,
+            free_rejections_per_day: 3,
             slash_delta: -0.35,
             min: 0.10,
             max: 0.999,
@@ -550,6 +555,14 @@ impl AppConfig {
                         .parse::<f64>()
                         .with_context(|| format!("invalid {name}; set a decimal number"))?;
                 }
+            }
+        }
+        if let Ok(v) = std::env::var("OCTOPAI_TRUST_FREE_REJECTIONS_PER_DAY") {
+            if !v.trim().is_empty() {
+                self.trust.free_rejections_per_day =
+                    v.trim().parse::<u32>().with_context(|| {
+                        "invalid OCTOPAI_TRUST_FREE_REJECTIONS_PER_DAY; set an integer of 0 or more"
+                    })?;
             }
         }
         Ok(())

@@ -1874,8 +1874,10 @@ async fn run_task(
         // says nothing about the arm's answer, so neither changes it.
         // Guardrails:
         // - Non-default workspaces cannot mutate the shared global arm trust scores.
-        // - When a rejected task is refunded, Agent-role callers cannot drain trust for zero KEX.
+        // - A refunded rejection costs an Agent-role caller nothing, so only a limited number of
+        //   them lower trust (see `db::refunded_rejection_counts_in_tx`).
         // - An arm slashed during this task's BFT round never receives a positive trust bump.
+        let mut trust_allowance_used = false;
         if user.workspace_id == db::DEFAULT_WORKSPACE {
             let trust = &state.config.trust;
             let trust_delta = match (status.as_str(), review_status.as_str()) {
@@ -1883,6 +1885,17 @@ async fn run_task(
                 ("completed", _) => Some(trust.completed_delta),
                 ("rejected", _) if pay || user.role >= crate::state::Role::Operator => {
                     Some(trust.rejected_delta)
+                }
+                ("rejected", _) => {
+                    trust_allowance_used = db::refunded_rejection_counts_in_tx(
+                        &tx,
+                        &user.workspace_id,
+                        &user.id,
+                        &chosen_arm.id,
+                        trust,
+                    )
+                    .map_err(|e| ApiError::internal("trust_allowance", e))?;
+                    trust_allowance_used.then_some(trust.rejected_delta)
                 }
                 _ => None,
             };
@@ -1910,6 +1923,7 @@ async fn run_task(
                 "bft_ms": r2(bft_ms),
                 "settle_ms": r2(settle_ms),
             },
+            "trust_allowance_used": trust_allowance_used,
             "cost_ukex": if pay { cost_ukex } else { 0 },
             "bft_height": bft_height,
             "bft_commit_hash": bft_commit_hash,

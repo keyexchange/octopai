@@ -1441,7 +1441,7 @@ async fn trust_follows_review_outcomes_and_ignores_failures_that_do_not_judge_th
         ("plain", false, "completed", 0.002),
         ("GOOD", true, "completed", 0.005),
         ("unclear", true, "completed", 0.002),
-        ("BAD", true, "rejected", -0.05),
+        ("BAD", true, "rejected", -0.02),
     ] {
         set_arms(&state, "UPDATE arms SET trust_score = 0.5");
         let v = run_reason_task(&app, &h, &pid, prompt, review).await;
@@ -1545,7 +1545,7 @@ async fn a_rejected_answer_lowers_the_arms_routing_score() {
     };
     let before = trust_component();
     run_reason_task(&app, &h, &pid, "BAD", true).await;
-    assert_close(before - trust_component(), 0.024, "0.05 x 0.48 weight");
+    assert_close(before - trust_component(), 0.0096, "0.02 x 0.48 weight");
 }
 
 #[tokio::test]
@@ -1699,73 +1699,30 @@ async fn trust_isolation_and_bounds_hold_across_tenants_agents_and_slashes() {
         "non-default tenant must not mutate shared arm trust"
     );
 
-    // 3. A default-workspace Agent cannot drain trust on refunded rejected tasks (0 net KEX).
     let pid = add_provider(&app, &h, &fake.base, "fake-model").await;
-    let (st, uv) = req(
-        &app,
-        Method::POST,
-        "/api/v1/admin/users",
-        &h,
-        Some(json!({
-            "username": "agentone",
-            "display_name": "Agent One",
-            "password": "amber-current-reef-2026!",
-            "role": "agent"
-        })),
-    )
-    .await;
-    assert_eq!(st, StatusCode::CREATED, "{uv}");
-    let agent_wallet = uv["user"]["wallet_id"].as_str().unwrap().to_string();
-    state
-        .db
-        .lock()
-        .unwrap()
-        .execute(
-            "UPDATE accounts SET balance_ukex = 50000 WHERE id = ?1",
-            params![agent_wallet],
-        )
-        .unwrap();
-    let (ck, csrf) = csrf_headers(&app).await;
-    let login_resp = app
-        .clone()
-        .oneshot(
-            Request::post("/api/v1/auth/login")
-                .header("cookie", ck)
-                .header("x-csrf-token", &csrf)
-                .header(header::CONTENT_TYPE, "application/json")
-                .body(Body::from(
-                    json!({"username": "agentone", "password": "amber-current-reef-2026!"})
-                        .to_string(),
-                ))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(login_resp.status(), StatusCode::OK);
-    let agent_h = session_headers_from(login_resp).await;
-    set_arms(&state, "UPDATE arms SET trust_score = 0.50");
-    let v = run_reason_task(&app, &agent_h, &pid, "BAD", true).await;
-    assert_eq!(v["task"]["status"], "rejected", "{v}");
-    assert_close(
-        trust_of(&state, "arm-coral"),
-        0.50,
-        "refunded rejection from agent must not lower trust",
-    );
 
-    // 4. An arm slashed for equivocation on its own task does not also receive a positive bump.
+    // 3. An arm slashed for equivocation on its own task does not also receive a positive bump.
+    // Routing halves the score of an arm with a fault mode, so the other arms are taken out of
+    // routing to make arm-coral answer. They still vote. No reviewer is left, so no review.
     set_arms(
         &state,
         "UPDATE arms SET trust_score = 0.65, fault_mode = 'equivocate' WHERE id = 'arm-coral'",
     );
-    let v = run_reason_task(&app, &h, &pid, "GOOD", true).await;
+    set_arms(
+        &state,
+        "UPDATE arms SET circuit_state = 'open' WHERE id <> 'arm-coral'",
+    );
+    let v = run_reason_task(&app, &h, &pid, "plain", false).await;
+    assert_eq!(v["task"]["selected_arm_id"], "arm-coral", "{v}");
     assert_eq!(v["task"]["status"], "completed", "{v}");
     assert_close(
         trust_of(&state, "arm-coral"),
         0.30,
-        "slashed answering arm must not receive approved_delta",
+        "slashed answering arm must not receive completed_delta",
     );
+    set_arms(&state, "UPDATE arms SET circuit_state = 'closed'");
 
-    // 5. Rehabilitating an arm whose stored score is somehow above trust.max clamps it down.
+    // 4. Rehabilitating an arm whose stored score is somehow above trust.max clamps it down.
     set_arms(
         &state,
         "UPDATE arms SET trust_score = 0.95 WHERE id = 'arm-coral'",
@@ -1784,39 +1741,40 @@ async fn trust_isolation_and_bounds_hold_across_tenants_agents_and_slashes() {
         0.70,
         "rehabilitate clamps above trust.max",
     );
+}
 
-    // 6. When refund_on_reject is false, a paid Agent rejection still lowers trust.
-    let mut cfg_no_refund = base_cfg();
-    cfg_no_refund.review.refund_on_reject = false;
-    let (app2, state2) = app_with(cfg_no_refund);
-    let h2 = admin(&app2).await;
-    let pid2 = add_provider(&app2, &h2, &fake.base, "fake-model").await;
-    let (st, uv2) = req(
-        &app2,
+/// Create an `agent` user in the default workspace, give it KEX, and return its session headers.
+async fn add_agent(
+    app: &Router,
+    state: &SharedState,
+    h: &[(String, String)],
+    username: &str,
+) -> Vec<(String, String)> {
+    let (st, v) = req(
+        app,
         Method::POST,
         "/api/v1/admin/users",
-        &h2,
+        h,
         Some(json!({
-            "username": "agenttwo",
-            "display_name": "Agent Two",
+            "username": username,
+            "display_name": "Agent",
             "password": "amber-current-reef-2026!",
             "role": "agent"
         })),
     )
     .await;
-    assert_eq!(st, StatusCode::CREATED, "{uv2}");
-    let w2 = uv2["user"]["wallet_id"].as_str().unwrap().to_string();
-    state2
+    assert_eq!(st, StatusCode::CREATED, "{v}");
+    state
         .db
         .lock()
         .unwrap()
         .execute(
             "UPDATE accounts SET balance_ukex = 50000 WHERE id = ?1",
-            params![w2],
+            params![v["user"]["wallet_id"].as_str().unwrap()],
         )
         .unwrap();
-    let (ck, csrf) = csrf_headers(&app2).await;
-    let login_resp2 = app2
+    let (ck, csrf) = csrf_headers(app).await;
+    let resp = app
         .clone()
         .oneshot(
             Request::post("/api/v1/auth/login")
@@ -1824,21 +1782,144 @@ async fn trust_isolation_and_bounds_hold_across_tenants_agents_and_slashes() {
                 .header("x-csrf-token", &csrf)
                 .header(header::CONTENT_TYPE, "application/json")
                 .body(Body::from(
-                    json!({"username": "agenttwo", "password": "amber-current-reef-2026!"})
+                    json!({"username": username, "password": "amber-current-reef-2026!"})
                         .to_string(),
                 ))
                 .unwrap(),
         )
         .await
         .unwrap();
-    assert_eq!(login_resp2.status(), StatusCode::OK);
-    let agent_h2 = session_headers_from(login_resp2).await;
-    set_arms(&state2, "UPDATE arms SET trust_score = 0.50");
-    let v2 = run_reason_task(&app2, &agent_h2, &pid2, "BAD", true).await;
-    assert_eq!(v2["task"]["status"], "rejected", "{v2}");
+    assert_eq!(resp.status(), StatusCode::OK);
+    session_headers_from(resp).await
+}
+
+#[tokio::test]
+async fn refunded_agent_rejections_lower_trust_only_within_the_daily_allowance() {
+    let fake = verdict_provider().await;
+    let (app, state) = app_with(base_cfg());
+    let h = admin(&app).await;
+    let pid = add_provider(&app, &h, &fake.base, "fake-model").await;
+    let agent = add_agent(&app, &state, &h, "agentone").await;
+    let (st, key) = req(
+        &app,
+        Method::POST,
+        "/api/v1/auth/api-keys",
+        &agent,
+        Some(json!({"label": "agent key", "role": "agent"})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED, "{key}");
+    let key_h = vec![(
+        "authorization".to_string(),
+        format!("Bearer {}", key["key"].as_str().unwrap()),
+    )];
+    let other = add_agent(&app, &state, &h, "agenttwo").await;
+
+    set_arms(&state, "UPDATE arms SET trust_score = 0.5");
+    let steps = [
+        (&agent, "BAD", -0.02, "first free rejection"),
+        (&agent, "BAD", -0.02, "second free rejection"),
+        (&key_h, "BAD", -0.02, "third, through the user's API key"),
+        (&key_h, "BAD", 0.0, "a key does not add to the allowance"),
+        (&agent, "BAD", 0.0, "allowance used up"),
+        (&agent, "GOOD", 0.005, "a completed task is paid for"),
+        (&agent, "BAD", -0.02, "so one more rejection counts"),
+        (&agent, "BAD", 0.0, "and no more"),
+        (&other, "BAD", -0.02, "each user has an own allowance"),
+        (&h, "BAD", -0.02, "operators and admins are not limited"),
+    ];
+    let mut want = 0.5;
+    for (who, prompt, change, what) in steps {
+        let v = run_reason_task(&app, who, &pid, prompt, true).await;
+        assert_eq!(v["task"]["selected_arm_id"], "arm-coral", "{what}: {v}");
+        let status = if prompt == "BAD" {
+            "rejected"
+        } else {
+            "completed"
+        };
+        assert_eq!(v["task"]["status"], status, "{what}: {v}");
+        want += change;
+        assert_close(trust_of(&state, "arm-coral"), want, what);
+    }
+
+    // The allowance is per arm and covers the last 24 hours.
+    {
+        let conn = state.db.lock().unwrap();
+        let user_id: String = conn
+            .query_row(
+                "SELECT id FROM users WHERE username = 'agentone'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let counts = |arm: &str| {
+            db::refunded_rejection_counts_in_tx(
+                &conn,
+                db::DEFAULT_WORKSPACE,
+                &user_id,
+                arm,
+                &state.config.trust,
+            )
+            .unwrap()
+        };
+        assert!(!counts("arm-coral"));
+        assert!(counts("arm-pearl"));
+        let old = (chrono::Utc::now() - chrono::Duration::hours(25)).to_rfc3339();
+        conn.execute(
+            "UPDATE tasks SET created_at = ?1 WHERE user_id = ?2",
+            params![old, user_id],
+        )
+        .unwrap();
+        assert!(counts("arm-coral"));
+    }
+    run_reason_task(&app, &agent, &pid, "BAD", true).await;
     assert_close(
-        trust_of(&state2, "arm-coral"),
-        0.45,
-        "non-refunded agent rejection lowers trust",
+        trust_of(&state, "arm-coral"),
+        want - 0.02,
+        "allowance renewed after 24 hours",
+    );
+}
+
+#[tokio::test]
+async fn an_arm_that_is_mostly_rejected_loses_trust_even_when_only_agents_use_it() {
+    let fake = verdict_provider().await;
+    let (app, state) = app_with(base_cfg());
+    let h = admin(&app).await;
+    let pid = add_provider(&app, &h, &fake.base, "fake-model").await;
+    let agent = add_agent(&app, &state, &h, "agentone").await;
+    set_arms(&state, "UPDATE arms SET trust_score = 0.5");
+    // Two rejections for every approval. Rejections over the limit must not use up the allowance,
+    // or later ones would never count and the approvals would raise the arm's trust.
+    for _ in 0..6 {
+        for prompt in ["BAD", "BAD", "GOOD"] {
+            let v = run_reason_task(&app, &agent, &pid, prompt, true).await;
+            assert_eq!(v["task"]["selected_arm_id"], "arm-coral", "{v}");
+        }
+    }
+    // Six approvals, and 3 + 5 of the twelve rejections (the last approval came after them all).
+    assert_close(
+        trust_of(&state, "arm-coral"),
+        0.5 + 6.0 * 0.005 - 8.0 * 0.02,
+        "mostly rejected",
+    );
+}
+
+#[tokio::test]
+async fn paid_agent_rejections_always_lower_trust() {
+    let fake = verdict_provider().await;
+    let mut cfg = base_cfg();
+    cfg.review.refund_on_reject = false;
+    cfg.trust.free_rejections_per_day = 0;
+    let (app, state) = app_with(cfg);
+    let h = admin(&app).await;
+    let pid = add_provider(&app, &h, &fake.base, "fake-model").await;
+    let agent = add_agent(&app, &state, &h, "agentone").await;
+    set_arms(&state, "UPDATE arms SET trust_score = 0.5");
+    let v = run_reason_task(&app, &agent, &pid, "BAD", true).await;
+    assert_eq!(v["task"]["status"], "rejected", "{v}");
+    assert_close(
+        trust_of(&state, "arm-coral"),
+        0.48,
+        "paid rejection lowers trust",
     );
 }
