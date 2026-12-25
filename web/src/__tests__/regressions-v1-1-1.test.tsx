@@ -163,11 +163,12 @@ describe('1.1.1 regression suite', () => {
   });
 
   it('gives tab lists one tab stop, arrow-key movement, and a labelled panel', async () => {
-    installFetchStub((url) => {
+    const fetchStub = installFetchStub((url) => {
       if (url === '/api/v1/codec/history') return jsonResponse({ history: [] });
       return jsonResponse({});
     });
     render(<CodecsView userRole="operator" notify={vi.fn()} />);
+    await waitFor(() => expect(fetchStub).toHaveBeenCalledWith('/api/v1/codec/history', expect.anything()));
     const toonTab = screen.getByRole('tab', { name: 'TOON Studio' });
     const glTab = screen.getByRole('tab', { name: 'Graphlink v2' });
     expect(screen.getByRole('tablist', { name: 'Codec' })).toBeTruthy();
@@ -197,10 +198,13 @@ describe('1.1.1 regression suite', () => {
     // Other keys leave the selection alone.
     fireEvent.keyDown(toonTab, { key: 'a' });
     expect(toonTab.getAttribute('aria-selected')).toBe('true');
+    await act(async () => {
+      await Promise.resolve();
+    });
   });
 
   it('marks toggle buttons as pressed or not for screen readers', async () => {
-    installFetchStub((url) => {
+    const fetchStub = installFetchStub((url) => {
       if (url === '/api/v1/codec/history') return jsonResponse({ history: [] });
       if (url === '/api/v1/memory') {
         return jsonResponse({
@@ -219,6 +223,7 @@ describe('1.1.1 regression suite', () => {
       return jsonResponse({});
     });
     const codecs = render(<CodecsView userRole="operator" notify={vi.fn()} />);
+    await waitFor(() => expect(fetchStub).toHaveBeenCalledWith('/api/v1/codec/history', expect.anything()));
     await userEvent.click(screen.getByRole('tab', { name: 'Graphlink v2' }));
     const modes = within(screen.getByRole('group', { name: 'Delta precision' }));
     expect(modes.getByRole('button', { name: 'i8' }).getAttribute('aria-pressed')).toBe('true');

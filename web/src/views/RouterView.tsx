@@ -2,12 +2,13 @@
 // Authors: Ash Mozano (https://github.com/amozano), Lars Mæhlum (https://github.com/maehluml) — Apache-2.0
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { Compass, Eye, Search, Send, ShieldCheck } from 'lucide-react';
+import { Compass, Eye, Search, Send, ShieldCheck, XCircle } from 'lucide-react';
 import {
   CopyButton,
   EmptyState,
   ErrorBanner,
   JsonBlock,
+  LoadingBlock,
   StatusPill,
   TabList,
   tabPanelProps,
@@ -122,6 +123,7 @@ export function RouterView({
   const [requireBft, setRequireBft] = useState(true);
   const [reviewAnswer, setReviewAnswer] = useState(false);
   const [compressPayload, setCompressPayload] = useState(true);
+  const [runInBackground, setRunInBackground] = useState(false);
   const [maxBudgetKex, setMaxBudgetKex] = useState('0.05');
   const [mandateId, setMandateId] = useState('');
   const [providerId, setProviderId] = useState('');
@@ -138,8 +140,10 @@ export function RouterView({
   const [activeSettlement, setActiveSettlement] = useState<LedgerEntry | null>(null);
   const [resultTab, setResultTab] = useState<ResultTab>('output');
   const [tasks, setTasks] = useState<TaskRecord[]>([]);
+  const [loadingTasks, setLoadingTasks] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [dispatching, setDispatching] = useState(false);
+  const [cancellingId, setCancellingId] = useState<string | null>(null);
   const [errMsg, setErrMsg] = useState<string | null>(null);
   const inspectSeqRef = useRef(0);
 
@@ -148,25 +152,29 @@ export function RouterView({
   }, [initialCapability]);
 
   const loadData = useCallback(async () => {
-    const [taskRes, ledgerRes, provRes] = await Promise.allSettled([
-      api.listTasks(50),
-      api.getLedgerOverview(),
-      api.listProviders(),
-    ]);
-    if (taskRes.status === 'fulfilled') {
-      setTasks(taskRes.value.tasks ?? []);
-    } else {
-      setErrMsg(errorMessage(taskRes.reason));
-    }
-    if (ledgerRes.status === 'fulfilled') {
-      setMandates((ledgerRes.value.mandates ?? []).filter(isMandateActive));
-    }
-    if (provRes.status === 'fulfilled') {
-      setProviders(
-        provRes.value.filter(
-          (p) => p.kind === 'openai_compat' || p.kind === 'anthropic' || p.kind === 'gemini',
-        ),
-      );
+    try {
+      const [taskRes, ledgerRes, provRes] = await Promise.allSettled([
+        api.listTasks(50),
+        api.getLedgerOverview(),
+        api.listProviders(),
+      ]);
+      if (taskRes.status === 'fulfilled') {
+        setTasks(taskRes.value.tasks ?? []);
+      } else {
+        setErrMsg(errorMessage(taskRes.reason));
+      }
+      if (ledgerRes.status === 'fulfilled') {
+        setMandates((ledgerRes.value.mandates ?? []).filter(isMandateActive));
+      }
+      if (provRes.status === 'fulfilled') {
+        setProviders(
+          provRes.value.filter(
+            (p) => p.kind === 'openai_compat' || p.kind === 'anthropic' || p.kind === 'gemini',
+          ),
+        );
+      }
+    } finally {
+      setLoadingTasks(false);
     }
   }, []);
 
@@ -229,44 +237,82 @@ export function RouterView({
 
     setDispatching(true);
     onMoodFlash('thinking');
+    const reqPayload = {
+      prompt: promptText.trim(),
+      ...(capability ? { capability } : {}),
+      strategy,
+      require_bft: requireBft,
+      compress_payload: compressPayload,
+      max_budget_ukex: budgetUkex,
+      mandate_id: mandateId || null,
+      preferred_provider_id: providerId || null,
+      context_json: parsedContext,
+      ...(reviewAnswer ? { review: true } : {}),
+    };
     try {
-      const res = await api.routeTask({
-        prompt: promptText.trim(),
-        ...(capability ? { capability } : {}),
-        strategy,
-        require_bft: requireBft,
-        compress_payload: compressPayload,
-        max_budget_ukex: budgetUkex,
-        mandate_id: mandateId || null,
-        preferred_provider_id: providerId || null,
-        context_json: parsedContext,
-        ...(reviewAnswer ? { review: true } : {}),
-      });
-      // A task opened from history while this one was running must not replace the new result.
-      inspectSeqRef.current += 1;
-      setActiveTask(res.task);
-      setActiveSettlement(res.settlement);
-      setPreviewCandidates(res.candidates ?? []);
-      setInferredCap(res.task.capability);
-      setScoredStrategy(strategy);
-      setResultTab('output');
-      onPulseArm(res.task.selected_arm_id);
-      onMoodFlash(res.task.status === 'completed' ? 'joy' : 'alert');
-      notify({
-        title:
-          res.task.status === 'completed'
-            ? `Completed on ${res.task.selected_arm_name ?? 'Unknown'}`
-            : `Task ended: ${(res.task.status ?? 'failed').replace(/_/g, ' ')}`,
-        message: `${formatMs(res.task.latency_ms)} · ${formatKexCompact(res.task.cost_ukex)}`,
-        tone: res.task.status === 'completed' ? 'good' : 'bad',
-        sticker: res.task.status === 'completed' ? 'routed' : 'slashed',
-      });
+      if (runInBackground) {
+        const res = await api.submitTask(reqPayload);
+        inspectSeqRef.current += 1;
+        setActiveTask(res.task);
+        setActiveSettlement(null);
+        setInferredCap(res.task.capability);
+        setScoredStrategy(strategy);
+        setResultTab('output');
+        onPulseArm(res.task.selected_arm_id);
+        onMoodFlash('calm');
+        notify({
+          title: `Queued on ${res.task.selected_arm_name ?? 'Unknown'}`,
+          message: `Task ${res.task.id} is running in the background.`,
+          tone: 'info',
+          sticker: 'routed',
+        });
+      } else {
+        const res = await api.routeTask(reqPayload);
+        // A task opened from history while this one was running must not replace the new result.
+        inspectSeqRef.current += 1;
+        setActiveTask(res.task);
+        setActiveSettlement(res.settlement);
+        setPreviewCandidates(res.candidates ?? []);
+        setInferredCap(res.task.capability);
+        setScoredStrategy(strategy);
+        setResultTab('output');
+        onPulseArm(res.task.selected_arm_id);
+        onMoodFlash(res.task.status === 'completed' ? 'joy' : 'alert');
+        notify({
+          title:
+            res.task.status === 'completed'
+              ? `Completed on ${res.task.selected_arm_name ?? 'Unknown'}`
+              : `Task ended: ${(res.task.status ?? 'failed').replace(/_/g, ' ')}`,
+          message: `${formatMs(res.task.latency_ms)} · ${formatKexCompact(res.task.cost_ukex)}`,
+          tone: res.task.status === 'completed' ? 'good' : 'bad',
+          sticker: res.task.status === 'completed' ? 'routed' : 'slashed',
+        });
+      }
       await Promise.all([loadData(), Promise.resolve(onRefreshStatus())]);
     } catch (err) {
       onMoodFlash('alert');
       setErrMsg(errorMessage(err));
     } finally {
       setDispatching(false);
+    }
+  };
+
+  const handleCancelTask = async (id: string) => {
+    setCancellingId(id);
+    setErrMsg(null);
+    try {
+      const res = await api.cancelTask(id);
+      setActiveTask((prev) => (prev && prev.id === id ? res.task : prev));
+      notify({
+        title: 'Task cancelled',
+        message: `Task ${id} stopped and any held escrow was released.`,
+        tone: 'warn',
+      });
+      await Promise.all([loadData(), Promise.resolve(onRefreshStatus())]);
+    } catch (err) {
+      setErrMsg(errorMessage(err));
+    } finally {
+      setCancellingId(null);
     }
   };
 
@@ -497,6 +543,18 @@ export function RouterView({
               />
               Review answer before the vote
             </label>
+            <label
+              className="inline-flex items-center gap-2 cursor-pointer text-secondary"
+              title="Return immediately with a running task ID so you can inspect or cancel it while it runs."
+            >
+              <input
+                type="checkbox"
+                checked={runInBackground}
+                onChange={(e) => setRunInBackground(e.target.checked)}
+                className="accent-[var(--teal)] h-4 w-4"
+              />
+              Run in background
+            </label>
           </div>
 
           <div>
@@ -529,7 +587,13 @@ export function RouterView({
               disabled={!canRoute || dispatching}
             >
               <Send className="h-4 w-4" />
-              {dispatching ? 'Dispatching…' : 'Route & Execute Task'}
+              {dispatching
+                ? runInBackground
+                  ? 'Submitting…'
+                  : 'Dispatching…'
+                : runInBackground
+                  ? 'Submit Background Task'
+                  : 'Route & Execute Task'}
             </button>
           </div>
           {!canRoute ? (
@@ -680,14 +744,27 @@ export function RouterView({
               </div>
             </div>
 
-            <TabList
-              idBase="router-result"
-              label="Task result"
-              tabs={RESULT_TABS}
-              active={resultTab}
-              onChange={setResultTab}
-              tabClassName="octo-tab capitalize"
-            />
+            <div className="flex flex-wrap items-center gap-2">
+              {activeTask.status === 'running' && canRoute ? (
+                <button
+                  type="button"
+                  className="octo-btn octo-btn-danger octo-btn-sm"
+                  disabled={cancellingId === activeTask.id}
+                  onClick={() => void handleCancelTask(activeTask.id)}
+                >
+                  <XCircle className="h-3.5 w-3.5" />
+                  {cancellingId === activeTask.id ? 'Cancelling…' : 'Cancel Task'}
+                </button>
+              ) : null}
+              <TabList
+                idBase="router-result"
+                label="Task result"
+                tabs={RESULT_TABS}
+                active={resultTab}
+                onChange={setResultTab}
+                tabClassName="octo-tab capitalize"
+              />
+            </div>
           </div>
 
           {/* 5-stage waterfall bar */}
@@ -850,7 +927,9 @@ export function RouterView({
           </div>
         </div>
 
-        {filteredTasks.length === 0 ? (
+        {loadingTasks && tasks.length === 0 ? (
+          <LoadingBlock label="Loading task history…" />
+        ) : filteredTasks.length === 0 ? (
           <EmptyState
             compact
             mood="cozy"
@@ -874,6 +953,7 @@ export function RouterView({
                   <th>Cost</th>
                   <th>BFT</th>
                   <th>Time</th>
+                  <th scope="col"><span className="sr-only">Actions</span></th>
                 </tr>
               </thead>
               <tbody>
@@ -910,6 +990,21 @@ export function RouterView({
                       {t.bft_height != null ? `#${t.bft_height}` : '—'}
                     </td>
                     <td className="text-muted whitespace-nowrap">{formatDateTime(t.created_at)}</td>
+                    <td className="text-right whitespace-nowrap">
+                      {t.status === 'running' && canRoute ? (
+                        <button
+                          type="button"
+                          className="octo-btn octo-btn-danger octo-btn-sm"
+                          disabled={cancellingId === t.id}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void handleCancelTask(t.id);
+                          }}
+                        >
+                          {cancellingId === t.id ? 'Cancelling…' : 'Cancel'}
+                        </button>
+                      ) : null}
+                    </td>
                   </tr>
                 ))}
               </tbody>

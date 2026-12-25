@@ -54,7 +54,7 @@ describe('core Studio views', () => {
         notify={notify}
       />,
     );
-    expect(screen.getAllByText('No runs yet').length).toBeGreaterThanOrEqual(2);
+    await waitFor(() => expect(screen.getAllByText('No runs yet').length).toBeGreaterThanOrEqual(2));
     expect(screen.getByText('No live events yet')).toBeTruthy();
 
     await userEvent.click(screen.getByRole('button', { name: 'Run First Task' }));

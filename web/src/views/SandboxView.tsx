@@ -338,6 +338,9 @@ export function SandboxView({ userRole, onRefreshStatus, notify }: SandboxViewPr
             >
               {uploading ? 'Validating…' : 'Upload & Validate'}
             </button>
+            {!canExec ? (
+              <p className="text-[11px] text-muted">Uploading custom modules requires operator or admin role.</p>
+            ) : null}
           </form>
         </div>
 
