@@ -437,6 +437,7 @@ impl AppState {
         secret_box: SecretBox,
         identity: HybridIdentity,
     ) -> anyhow::Result<SharedState> {
+        crate::db::clamp_arm_trust_scores(&conn, &config.trust)?;
         let (events_tx, _) = broadcast::channel(512);
         let (shutdown_tx, _) = watch::channel(false);
         let background_semaphore = Arc::new(Semaphore::new(config.background.slots as usize));

@@ -17,7 +17,8 @@ All notable changes to **OctopAI** are recorded in this file. The format follows
 
 ### Added
 
-- **Rejected answers lower an arm's trust:** when reviewers reject an answer, the answering arm's trust score drops by `0.05`; when they approve it, it rises by `0.005`. Previously a rejection left trust unchanged, so an arm that was often rejected kept its routing score. Tasks completed without an approving review still add `0.002`. Provider failures and missed quorums do not change trust.
+- **Rejected answers lower an arm's trust:** when reviewers reject an answer, the answering arm's trust score drops by `0.02`; when they approve it, it rises by `0.005`. Previously a rejection left trust unchanged, so an arm that was often rejected kept its routing score. Tasks completed without an approving review still add `0.002`. Provider failures and missed quorums do not change trust. Only tasks in the default workspace count.
+- **Limit on free rejections:** a refunded rejection costs an `agent` caller nothing, so only some of them lower trust: 3 per user and arm in 24 hours (`trust.free_rejections_per_day`), plus one for each task that user completed on that arm. Rejections that are paid for, and those made with the `operator` or `admin` role, always count.
 - **Trust settings:** the amounts, bounds, slash penalty, and rehabilitation floor were fixed in the code and are now in a `[trust]` config section with `OCTOPAI_TRUST_*` overrides. Apart from the review changes above, the defaults match the old values. Out-of-range values stop the node at startup.
 - **Reviewers that always reject:** `GET /api/v1/reviews/stats` flags a reviewer with at least 20 approve or reject verdicts and no approvals (`always_rejects`), since such a reviewer now lowers other arms' trust.
 
@@ -27,6 +28,9 @@ All notable changes to **OctopAI** are recorded in this file. The format follows
 
 ### Fixed
 
+- **Trust bounds:** `trust.min` and `trust.max` now also apply at startup, to new arms, and when an arm is rehabilitated. Stored scores outside the bounds are permanently changed to fit at startup, with a warning in the log.
+- **Slashed arms:** an arm slashed during its own task no longer also gets the trust increase for completing it.
+- **Reviewers that never reject:** `never_rejects` in `GET /api/v1/reviews/stats` counts only approve and reject verdicts, so a reviewer that mostly abstains is no longer flagged.
 - **Cut-off answers:** an answer that stopped at the output limit was marked `completed`, paid, and raised the arm's trust. It now has status `truncated`, the fee is refunded, trust is unchanged, and no reviewers are paid for it. Task records also show `stop_reason`.
 - **Ollama cloud models:** models named `:cloud` or `-cloud` were treated as local because Ollama serves them on a local address, so `memory_sharing = "local_only"` sent them workspace memories. They now count as cloud models.
 - **Replies without text:** the tokens and cost of a reply that contained no text were lost. They are now recorded on the failed call.

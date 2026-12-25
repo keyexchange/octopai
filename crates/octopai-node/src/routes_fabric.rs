@@ -74,9 +74,13 @@ pub async fn set_arm_fault(
     let changed = if rehab {
         conn.execute(
             "UPDATE arms SET status = 'healthy', circuit_state = 'closed', fault_mode = 'none',
-                             trust_score = MAX(trust_score, ?2)
+                             trust_score = MIN(?3, MAX(trust_score, ?2))
              WHERE id = ?1",
-            params![id, state.config.trust.rehabilitate_floor],
+            params![
+                id,
+                state.config.trust.rehabilitate_floor,
+                state.config.trust.max
+            ],
         )
     } else {
         conn.execute(
@@ -222,15 +226,16 @@ pub async fn create_arm(
         None,
     )
     .map_err(|e| ApiError::internal("arm_stake_alloc", e))?;
+    let initial_trust = 0.90_f64.clamp(state.config.trust.min, state.config.trust.max);
     tx.execute(
         "INSERT INTO arms (id, name, emoji, role, specialty, accent, tier, did, public_key_hex, sealed_seed,
                            capabilities_json, status, trust_score, base_cost_ukex, stake_ukex, wallet_id, endpoint_url, sort_order)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 'healthy', 0.90, ?12, 10000000, ?13, ?14, 200)",
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 'healthy', ?15, ?12, 10000000, ?13, ?14, 200)",
         params![
             id, name, emoji, req.role.trim().to_lowercase(), req.specialty.trim(),
             accent, tier, arm_key.did_key(), arm_key.public_key_hex(), sealed,
             serde_json::to_string(&caps).unwrap_or_else(|_| "[]".into()),
-            req.base_cost_ukex, wallet_id, endpoint
+            req.base_cost_ukex, wallet_id, endpoint, initial_trust
         ],
     )
     .map_err(|e| ApiError::internal("arm_ins", e))?;

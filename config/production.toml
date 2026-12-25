@@ -76,10 +76,13 @@ timeout_secs = 20
 
 [trust]
 # How an arm's trust score (one input to routing) moves after each event.
+# Task results count only for tasks in the default workspace; slashing counts from any workspace.
 completed_delta = 0.002     # completed, not reviewed or review inconclusive
 approved_delta = 0.005      # completed, reviewers approved
-rejected_delta = -0.05      # reviewers rejected the answer
+rejected_delta = -0.02      # reviewers rejected the answer
+free_rejections_per_day = 3 # refunded rejections per agent user and arm that lower trust in 24 hours,
+                            # plus one for each task that user completed on the arm
 slash_delta = -0.35         # slashed for equivocation
-min = 0.10
+min = 0.10                  # at startup, stored scores outside min..max are changed to fit
 max = 0.999
 rehabilitate_floor = 0.80   # an admin rehabilitating an arm raises it to at least this

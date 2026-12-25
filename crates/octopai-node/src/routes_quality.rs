@@ -13,7 +13,8 @@ use rusqlite::{params, OptionalExtension};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-/// A reviewer with at least this many reviews and zero rejections is flagged.
+/// Approve/reject verdicts needed before a reviewer that has never rejected is flagged.
+/// Abstentions are not counted so an abstaining reviewer is not mistaken for one that rubber-stamps.
 pub const NEVER_REJECTS_MIN_REVIEWS: i64 = 20;
 /// Approve/reject verdicts needed before a reviewer that has never approved is flagged. Abstentions
 /// are not counted: they do not lower an arm's trust.
@@ -347,7 +348,7 @@ pub async fn review_stats(
                 "abstain": abstain,
                 "reject_rate": if decided > 0 { Some(((reject as f64 / decided as f64) * 1000.0).round() / 1000.0) } else { None },
                 "same_model_as_executor": same,
-                "never_rejects": total >= NEVER_REJECTS_MIN_REVIEWS && reject == 0,
+                "never_rejects": decided >= NEVER_REJECTS_MIN_REVIEWS && reject == 0,
                 "always_rejects": decided >= ALWAYS_REJECTS_MIN_VERDICTS && approve == 0,
             }))
         })
