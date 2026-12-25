@@ -53,7 +53,7 @@ flowchart TB
 
 | Threat | Boundary | Mitigation in `v1.1.1` | Status |
 |---|---|---|---|
-| Memory corruption / UB | Rust runtime | `#![forbid(unsafe_code)]` in all 8 workspace crates; zero `build.rs` scripts | `IMPLEMENTED` |
+| Memory corruption / UB | Rust runtime | `#![forbid(unsafe_code)]` in all 9 workspace crates; zero `build.rs` scripts | `IMPLEMENTED` |
 | Credential stuffing / weak passwords | `/api/v1/auth/*` | Argon2id (19 MiB, t=2, p=1, unique 16-byte CSPRNG salt), 12–256 char policy, common-password rejection, per-client rate limiting (separate auth and API buckets; `X-Forwarded-For` honored only from `OCTOPAI_TRUSTED_PROXIES`). IPv6 clients are limited per `/64`. The limiter tracks at most 10,000 clients and makes room by dropping expired records first, then clients that still have allowance left (quietest first), and currently limited clients last, so a flood of addresses cannot lock new clients out. The limit is not exact under that pressure: records of clients below their limit can be dropped when the table is full, so a client that spreads its requests while thousands of other addresses arrive can exceed its limit. Changing a password ends that user's sessions and revokes their API keys. | `IMPLEMENTED` |
 | Session hijacking & fixation | Browser cookies | Opaque CSPRNG tokens stored BLAKE3-hashed in SQLite; rotated on login; `HttpOnly`, `SameSite=Lax`, `Path=/`, and `__Host-` + `Secure` over HTTPS; inactivity + absolute expiry; logout invalidates **all** active sessions for the user | `IMPLEMENTED` |
 | Cross-site request forgery (CSRF) & CSWSH | Cookie-auth writes & WS | `GET /api/v1/auth/csrf` sets `HttpOnly` cookie and returns token in JSON; `X-CSRF-Token` required on every cookie-authenticated `POST`; cookie-authenticated `GET /api/v1/voice/ws` upgrades validate `Origin` against the allow-list and fail closed (`403`) on missing or cross-origin `Origin` headers | `IMPLEMENTED` |
@@ -68,8 +68,25 @@ flowchart TB
 | SSRF & DNS rebinding | Outbound adapters | Scheme allow-list (`http`/`https`), pins validated DNS answers for the outbound request (`resolve_to_addrs`), blocks redirects, trailing-dot FQDNs, `0.0.0.0/8`, `169.254.0.0/16`, `fe80::/10`, `::1`, IPv4-compatible IPv6, NAT64 `64:ff9b::/96`, documentation/benchmarking/reserved, and private ranges unless `OCTOPAI_ALLOW_PRIVATE_UPSTREAMS=true`; Gemini `model` IDs restricted to `[A-Za-z0-9._-]` (1–128 chars, no `..`) | `IMPLEMENTED` |
 | Secret exposure at rest / in logs | Providers & audit | Provider API keys sealed with AES-256-GCM under `OCTOPAI_MASTER_KEY`; `GET` returns only `has_api_key` and `key_hint`; secrets excluded from `/api/v1/audit` and logs | `IMPLEMENTED` |
 | Harvest-now-decrypt/forge-later | Provenance & anchors | Hybrid Ed25519 + FIPS 204 ML-DSA-65 signatures on finalized BFT blocks, task provenance, products, and Merkle anchors | `IMPLEMENTED` |
+| Eavesdropping, forgery and replay on direct links | `[links]` (off by default) | Noise `KK` (X25519, ChaCha20-Poly1305, BLAKE2s) between devices with a valid hybrid-signed certificate; each message accepted once; removal takes effect at once on the device where it is made; relays forward only between enrolled devices, once per frame, and cannot read content | `IMPLEMENTED` |
+| Events from other nodes | `[links]` | Accepted only from enrolled devices with the role `node`, for configured key expressions, at most 600 per minute and device, into the default workspace, marked with their sender | `IMPLEMENTED` |
 | Hardware-level microVM isolation | Host OS | Optional Firecracker microVM / KVM orchestration (operators can deploy `octopai-node` inside a VM today) | `PLANNED` |
 | Enterprise SSO & phishing-resistant MFA | Identity | OAuth2/OIDC federation, WebAuthn/FIDO2 MFA, and live HIBP k-anonymity password check | `PLANNED` |
+
+---
+
+## Direct Links: What Is Not Protected
+
+These limits apply when `[links]` is on. [docs/RADIO_LINKS.md](docs/RADIO_LINKS.md) has the details.
+
+- **No post-quantum key exchange.** Certificates have hybrid signatures, but session keys rest on X25519 alone. Someone who records traffic now could read it with a future quantum computer.
+- **No protection against jamming or traffic analysis.** Relays and listeners see device IDs, sizes and timing.
+- **New sessions can be delayed** by someone who keeps forging handshakes. Existing sessions go on, because their renewal travels inside them.
+- **Relayed traffic can be stopped** by forged frames that use up a relay's allowance for two devices. Direct links are not affected.
+- **Messages can be held back** and let through once, up to about 70 minutes later. Commands that must not act late need a time or sequence of their own.
+- **The hop count is not authenticated,** so someone in reach can shorten how far a frame is relayed.
+- **Each device has its own list.** A removed device can still talk to devices whose list has not been updated, until its certificate expires.
+- **Keep the fleet key offline.** Whoever has it can enrol devices.
 
 ---
 
@@ -83,6 +100,7 @@ flowchart TB
 | Password hashing | **Argon2id** | Memory-hard KDF with unique 16-byte OS-CSPRNG salt per user |
 | Secrets at rest | **AES-256-GCM** | Authenticated encryption for external provider API keys; unique nonce per seal |
 | Transport security | **TLS 1.3 / 1.2 (`rustls`)** | Enabled via `OCTOPAI_TLS_CERT` and `OCTOPAI_TLS_KEY` (startup fails closed if only one is set) |
+| Direct link sessions | **Noise `KK`: X25519, ChaCha20-Poly1305, BLAKE2s** | Through [`snow`](https://github.com/mcginty/snow); new keys for each session, replaced after an hour or 2^20 messages. Not post-quantum |
 | Token comparison | **Constant-time equality** | Used when verifying BLAKE3-hashed `oct_...` Bearer API keys and session tokens |
 | Randomness | **OS CSPRNG** | Used for keys, salts, session tokens, CSRF tokens, and `x402` nonces |
 

@@ -352,7 +352,8 @@ curl -sf -X POST http://127.0.0.1:8080/api/v1/marketplace/products/<product-id>/
 |---|---|---|---|
 | `GET` | `/api/v1/mesh/events?limit=50&key_expr=octopai/**` | `viewer+` | Query WAL-backed mesh events and topic counts |
 | `POST` | `/api/v1/mesh/publish` | `operator+` | `{ key_expr, payload }` — persists and broadcasts to SSE |
-| `GET` | `/api/v1/events` | `viewer+` | SSE stream (`mesh`, `task`, `bft`, `ledger`, `heartbeat`) A user may hold `security.max_streams_per_user` (default `8`) live streams and voice sockets, and the node `security.max_streams_total` (default `256`); beyond that the reply is `429` with code `too_many_streams`. A stream ends within `security.stream_recheck_seconds` (default `30`) of logout, deactivation, session expiry, or API key revocation, and when the node shuts down. |
+| `GET` | `/api/v1/links` | `viewer+` in the default workspace | Direct links to other devices: `{ "enabled": false }`, or each enrolled device with its links. See below |
+| `GET` | `/api/v1/events` | `viewer+` | SSE stream (`mesh`, `link`, `task`, `bft`, `ledger`, `heartbeat`) A user may hold `security.max_streams_per_user` (default `8`) live streams and voice sockets, and the node `security.max_streams_total` (default `256`); beyond that the reply is `429` with code `too_many_streams`. A stream ends within `security.stream_recheck_seconds` (default `30`) of logout, deactivation, session expiry, or API key revocation, and when the node shuts down. |
 | `GET` | `/api/v1/voice/ws` | `viewer+` (cookie or Bearer) | WebSocket for 16 kHz 16-bit mono PCM binary frames or JSON `turn` messages (`transcript`, optional `stt_ms`, `tts_ms`); cookie-authenticated upgrades fail closed (`403`) on missing or cross-origin `Origin` headers Counts toward the same stream limits as `/api/v1/events`. Frames and messages are limited to 256 KiB. The socket closes after 60 seconds without a frame, or when more than 50 frames arrive within one second. |
 | `POST` | `/api/v1/voice/probe` | `operator+` | HTTP turn-latency probe (`{ transcript, stt_ms?, tts_ms? }`) compared against the 300 ms design budget |
 | `POST` | `/mcp` | `agent+` | MCP `2026-07-28` stateless JSON-RPC 2.0 (echoes `MCP-Protocol-Version` & `MCP-Thread-Id`) The `octopai_graphlink_delta` tool accepts at most 100 KB per text. An unsupported version returns `400` with error `-32022`. |
@@ -369,6 +370,29 @@ curl -sf -X POST http://127.0.0.1:8080/api/v1/marketplace/products/<product-id>/
 | `POST` | `/api/v1/admin/users` | `admin` | Create user with explicit role in admin's workspace |
 | `POST` | `/api/v1/admin/users/{id}/deactivate` | `admin` | Deactivate user and immediately revoke all sessions and API keys |
 | `GET` | `/api/v1/audit` | `admin` | Security and action audit log (no secrets logged) |
+
+`GET /api/v1/links` when `[links]` is on (values are examples):
+
+```json
+{
+  "enabled": true,
+  "device": { "id": "b1946ac92492d234", "name": "node-1" },
+  "key_exprs": ["fleet/**"],
+  "peers": [{
+    "name": "node-2", "id": "591785b794601e21", "role": "node",
+    "certificate_expires": 1806192000,
+    "connected": true, "via_relay": false, "last_heard_ms": 412.0,
+    "links": [{ "link": "wifi", "up": true, "round_trip_ms": 3.1, "loss": 0.0 }]
+  }],
+  "events": { "delivered": 12, "undelivered": 0, "missed": 0, "too_large": 0, "received": 9, "refused": 0 }
+}
+```
+
+- `connected`: there is a session. The device may have gone out of reach since; `links` and `last_heard_ms` show that.
+- `via_relay`: no link reaches the device directly, but it answers through another device.
+- `round_trip_ms`, `loss` (0 to 1, over the last 10 checks) and `last_heard_ms` are `null` until there is something to report.
+- `events` counts since the node started. `delivered` counts each node that an event reached; that node may still have refused it (`refused` there). `missed` counts events of any kind that came too fast to look at.
+- Other workspaces get `403`.
 
 ```bash
 # Stream live SSE events

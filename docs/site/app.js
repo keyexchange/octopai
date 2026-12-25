@@ -1664,7 +1664,7 @@
   let activeExpTab = "endpoints";
   let activeMat = "all";
 
-  if (epTallyTag) epTallyTag.textContent = `${DATA.ENDPOINTS.length} routes · 8 crates`;
+  if (epTallyTag) epTallyTag.textContent = `${DATA.ENDPOINTS.length} routes · ${DATA.CRATES.length} crates`;
 
   function makeSubAcc(headNodes, bodyNodes, openDefault) {
     const box = el("div", { class: openDefault ? "sub-acc is-open" : "sub-acc" });

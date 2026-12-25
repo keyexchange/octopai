@@ -3,7 +3,7 @@
 **Authors:** [Ash Mozano](https://github.com/amozano) and [Lars Mæhlum](https://github.com/maehluml) · **Version:** `1.1.1` · **License:** [Apache-2.0](../LICENSE)
 
 > **TL;DR**
-> - OctopAI is an **8-crate [Rust](https://rustup.rs/) workspace** (`#![forbid(unsafe_code)]`, zero `build.rs`) paired with a **React 19 + Vite + Tailwind CSS v4 + TypeScript** Studio (`web/`, requires [Node.js](https://nodejs.org/en/download) `20.19+` or `22.12+` and [npm](https://docs.npmjs.com/downloading-and-installing-node-js-and-npm)) and a zero-dependency **Docs SPA** (`docs/site/`).
+> - OctopAI is an **9-crate [Rust](https://rustup.rs/) workspace** (`#![forbid(unsafe_code)]`, zero `build.rs`) paired with a **React 19 + Vite + Tailwind CSS v4 + TypeScript** Studio (`web/`, requires [Node.js](https://nodejs.org/en/download) `20.19+` or `22.12+` and [npm](https://docs.npmjs.com/downloading-and-installing-node-js-and-npm)) and a zero-dependency **Docs SPA** (`docs/site/`).
 > - Two binaries ship from `crates/octopai-node`: `octopai-node` (Axum 0.8 + `rustls` TLS 1.3 / 1.2 + [SQLite](https://www.sqlite.org/download.html) WAL) and `octopai-cli`.
 > - Extend OctopAI with **custom Wasm actors** (zero host imports, `<= 256 KiB`), **custom arms** (`POST /api/v1/arms`), **MCP/A2A tools**, or **SSRF-guarded provider adapters**.
 
@@ -21,6 +21,7 @@ flowchart TB
   LED["octopai-ledger (i128 · Escrow · AP2 · x402 · Market)"]
   MEM["octopai-memory (3-Tier Paging · Hybrid Search)"]
   SBX["octopai-sandbox (wasmi · Fuel · Built-in Kernels)"]
+  LNK["octopai-link (Direct Links · Sessions · Relaying)"]
   COD["octopai-codec (TOON 1.0 · Graphlink v2)"]
   CRY["octopai-crypto (Ed25519 · ML-DSA-65 · BLAKE3 · Argon2id · AES-GCM)"]
 
@@ -29,6 +30,7 @@ flowchart TB
   NODE --> LED
   NODE --> MEM
   NODE --> SBX
+  NODE --> LNK
   NODE --> COD
   NODE --> CRY
   FAB --> COD
@@ -37,6 +39,7 @@ flowchart TB
   LED --> CRY
   MEM --> COD
   SBX --> CRY
+  LNK --> CRY
 ```
 
 | Crate | Path | Responsibility | Status |
@@ -48,6 +51,7 @@ flowchart TB
 | `octopai-memory` | `crates/octopai-memory` | 3-tier OS-paged memory (Working / Semantic / Archival), 256-d deterministic encoder, 1-bit binary prefilter, lexical + cosine hybrid search, TOON+LZ4 paging | `IMPLEMENTED` |
 | `octopai-sandbox` | `crates/octopai-sandbox` | [`wasmi`](https://github.com/wasmi-labs/wasmi) fuel-metered Wasm runtime, linear-memory page limiter, 4 built-in `.wasm` kernels, custom `.wasm` validator/runner | `IMPLEMENTED` |
 | `octopai-fabric` | `crates/octopai-fabric` | 8-arm registry, 5-strategy `O(N+M)` router, circuit breakers, Zenoh-style key-expression mesh, MCP `2026-07-28` hub, A2A `1.0` handler, 300 ms voice-loop budgeter, SSRF-guarded adapters | `IMPLEMENTED` |
+| `octopai-link` | `crates/octopai-link` | Direct links between enrolled devices: certificates, Noise sessions, relaying, packets, UDP and byte-stream drivers. The `ble` feature adds a Bluetooth LE driver that has not been tested on hardware | `IMPLEMENTED` (Bluetooth `UNTESTED`) |
 | `octopai-node` | `crates/octopai-node` | `octopai-node` HTTP/TLS/SSE/WS server, SQLite WAL persistence, auth/RBAC/CSRF/rate-limit/CSP, static serving, and `octopai-cli` binary | `IMPLEMENTED` |
 
 ---

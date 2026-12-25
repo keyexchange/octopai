@@ -220,9 +220,44 @@ Key tables in `crates/octopai-node/src/db.rs` (28 total) cover node metadata (`n
 
 ---
 
-## 9. Component Status Matrix
+## 9. Direct Links Between Devices
 
-Every row uses strictly `IMPLEMENTED` or `PLANNED` (no `PROTOTYPE` stubs ship in `octopai-node` `v1.1.1`).
+`octopai-link` carries encrypted messages between enrolled devices over several links at once. It is separate from the HTTPS API and off by default in the node.
+
+```mermaid
+flowchart TB
+  APP["Application or octopai-node events"]
+  MESH["Mesh: queues, probes, acknowledgements"]
+  NODE["Node: certificates, sessions, relay rules (no I/O, no clock)"]
+  PKT["Packets: splitting, reassembly, stream framing"]
+  UDP["UDP"]
+  SER["Byte streams and serial ports"]
+  BLE["Bluetooth LE (untested)"]
+
+  APP --> MESH
+  MESH --> NODE
+  MESH --> PKT
+  PKT --> UDP
+  PKT --> SER
+  PKT --> BLE
+```
+
+| Decision | Reason |
+|---|---|
+| Noise `KK` instead of TLS | Radios lose packets and give no reliable stream. Two short messages are enough, since both keys are known from the certificates |
+| Sessions in a state machine without I/O or clock | Every order of events can be tested, and time can be made up |
+| Several live sessions per peer | When both sides start at once, neither has to guess which session the other kept |
+| Encryption when a message leaves the queue | A removed device gets nothing that was still waiting, and counters follow the order of sending |
+| COBS framing on byte streams | A zero byte always marks a packet's start, so noise costs at most the packets it touches |
+| Settings per link | A check every second is right for Wi-Fi and far too much for LoRa |
+
+Links change nothing in consensus, the ledger or the task pipeline. See [RADIO_LINKS.md](RADIO_LINKS.md) for use, limits and what has been tested.
+
+---
+
+## 10. Component Status Matrix
+
+Rows use `IMPLEMENTED` or `PLANNED` (no `PROTOTYPE` stubs ship in `octopai-node` `v1.1.1`). `UNTESTED` marks a driver that is written but has never run on its hardware.
 
 | Component | Tier | Scope | Status |
 |---|---|---|---|
@@ -240,9 +275,12 @@ Every row uses strictly `IMPLEMENTED` or `PLANNED` (no `PROTOTYPE` stubs ship in
 | MCP `2026-07-28` stateless server + external server registry | 3 | Built-in (`octopai-fabric`, `octopai-node`) | `IMPLEMENTED` |
 | A2A `1.0` Agent Card + JSON-RPC 2.0 handler | 3 | Built-in (`octopai-fabric`, `octopai-node`) | `IMPLEMENTED` |
 | TOON 1.0 & Graphlink v2 (`f32`, `i8`, `bit1`) | 3 | Built-in (`octopai-codec`) | `IMPLEMENTED` |
-| WAL-backed key-expression mesh & HTTPS peer status probing | 2 | Built-in (registry + `/api/v1/status`; no forwarding) | `IMPLEMENTED` |
+| WAL-backed key-expression mesh & HTTPS peer status probing | 2 | Built-in (registry + `/api/v1/status`) | `IMPLEMENTED` |
+| Direct links over UDP and byte streams, with relaying and event forwarding (off by default) | 2 | Built-in (`octopai-link`, `octopai-node`); tested on loopback, in-memory streams and pseudo-terminals | `IMPLEMENTED` |
+| Serial radios (LoRa, 900 MHz) through the byte-stream driver | 2 | Built-in (`octopai-link`); no modem tested yet | `UNTESTED` |
+| Bluetooth LE driver | 2 | Optional `ble` feature of `octopai-link`; not in `octopai-node` | `UNTESTED` |
 | Zenoh REST provider registration (no outbound forwarding yet) | 2 | Registry only (`octopai-node`) | `IMPLEMENTED` |
-| Live Zenoh REST forwarding & cross-node peer forwarding | 2 | Roadmap (`v1.3.x`) | `PLANNED` |
+| Live Zenoh REST forwarding & cross-node task forwarding | 2 | Roadmap (`v1.3.x`) | `PLANNED` |
 | Native Zenoh / [NATS](https://docs.nats.io/running-a-nats-service/introduction/installation) / [Apache Iggy](https://iggy.rs/) / Iroh broker transport | 2 | Roadmap (`v1.3.x`) | `PLANNED` |
 | OctopAI-BFT (local validator arms, slashing, ML-DSA-65 QC) | 2 | Built-in (`octopai-bft`) | `IMPLEMENTED` |
 | Cross-node distributed BFT validator sets over mTLS | 2 | Roadmap (`v1.3.x`) | `PLANNED` |

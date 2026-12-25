@@ -210,9 +210,11 @@ OctopAI separates what ships inside `octopai-node` `v1.1.1` from what runs as an
 | Hybrid crypto, auth, RBAC, CSRF, TLS 1.3 / 1.2, [SQLite](https://www.sqlite.org/download.html) WAL | Built-in (`octopai-crypto`, `octopai-node`) | `IMPLEMENTED` | Ed25519 + FIPS 204 ML-DSA-65, Argon2id, AES-256-GCM, `rustls` |
 | External LLM adapters (`openai_compat`, `anthropic`, `gemini`) | Optional external adapter | `IMPLEMENTED` | Connects to [Ollama](https://ollama.com/download), [`llama.cpp`](https://github.com/ggml-org/llama.cpp), [`BitNet.cpp`](https://github.com/microsoft/BitNet), [`mistral.rs`](https://github.com/EricLBuehler/mistral.rs), [vLLM](https://docs.vllm.ai/en/latest/getting_started/installation/), [LM Studio](https://lmstudio.ai/download), or cloud APIs; bring your own server/key |
 | External [Qdrant](https://qdrant.tech/documentation/guides/installation/) & Zenoh REST registration | Provider registry only | `IMPLEMENTED` | SSRF-guarded endpoint & sealed-key registration only; live Qdrant vector sync and Zenoh REST forwarding are `PLANNED` |
+| Direct links between devices: UDP and serial streams, relaying, `GET /api/v1/links` | Built-in (`octopai-link`, `octopai-node`), off by default | `IMPLEMENTED` | Tested on loopback, in-memory streams and pseudo-terminals. Not yet tested on radio hardware, LoRa modems included. Session keys are not post-quantum. See [Radio Links](docs/RADIO_LINKS.md) |
+| Bluetooth LE driver | Optional feature of `octopai-link` | `UNTESTED` | Written and compiles; not yet tested on hardware |
 | Substrate / Polkadot-SDK Merkle anchor export | Built-in export / external chain | `IMPLEMENTED` | Exports signed Merkle checkpoints via `GET /api/v1/ledger/anchor`; live parachain submission is `PLANNED` |
 | Native Firecracker microVM host & WASI 0.3 runner | External runtime / roadmap | `PLANNED` | Run `octopai-node` inside Firecracker on Linux hosts today; direct hypervisor orchestration is planned |
-| External Zenoh/[NATS](https://docs.nats.io/running-a-nats-service/introduction/installation)/[Apache Iggy](https://iggy.rs/) native broker transport | External broker / roadmap | `PLANNED` | Built-in mesh uses WAL-backed key expressions plus HTTPS peer registry and `/api/v1/status` probing (no task/event forwarding yet) |
+| External Zenoh/[NATS](https://docs.nats.io/running-a-nats-service/introduction/installation)/[Apache Iggy](https://iggy.rs/) native broker transport | External broker / roadmap | `PLANNED` | Built-in mesh uses WAL-backed key expressions plus HTTPS peer registry and `/api/v1/status` probing (no task forwarding; events can be carried over direct links) |
 | External STT/TTS engines (Kyutai, Pulse, Lightning, Kokoro) | Optional external service | `PLANNED` | Voice WebSocket measures PCM audio and accepts transcripts; plug in external STT/TTS servers |
 | OAuth2/OIDC SSO, WebAuthn MFA, live HIBP check | Identity roadmap | `PLANNED` | `v1.1.1` uses Argon2id passwords, server-side sessions, and scoped Bearer API keys |
 
@@ -239,6 +241,7 @@ Read the full model in [docs/ECONOMICS.md](docs/ECONOMICS.md).
 
 - **Memory safety:** Every workspace crate sets `#![forbid(unsafe_code)]` with zero `build.rs` scripts.
 - **Cryptography:** Ed25519 + FIPS 204 ML-DSA-65 hybrid signatures, BLAKE3 hash chains and Merkle trees, Argon2id password hashing (unique 16-byte CSPRNG salt), AES-256-GCM encryption at rest for external provider keys, and `rustls` TLS 1.3 / 1.2.
+- **Direct links (optional):** Noise `KK` sessions between devices enrolled with hybrid-signed certificates. No post-quantum key exchange, and no protection against jamming or traffic analysis.
 - **Web hardening:** Server-side opaque sessions (`HttpOnly`, `SameSite=Lax`, `__Host-` + `Secure` over HTTPS), CSRF tokens bound to the server-side session on every cookie-authenticated write, strict method allow-list (`GET`, `HEAD`, `POST`, `OPTIONS`), a Content Security Policy that only runs same-origin scripts (`default-src 'self'; script-src 'self'`; inline styles are still allowed), parameterized SQL, and zero `innerHTML` in the UI or Docs SPA.
 - **Load limits:** Per-client rate limits, separate slots for tasks, background tasks, and memory searches, caps on open streams per user and per node, and caps on stored items per workspace.
 - **Isolation & SSRF defense:** `wasmi` rejects any uploaded `.wasm` requesting host imports and enforces deterministic fuel and memory-page limits. Outbound URLs block link-local/metadata addresses and private ranges unless `OCTOPAI_ALLOW_PRIVATE_UPSTREAMS=true` is explicitly set.
@@ -255,7 +258,8 @@ Open the **standalone interactive HTML SPA** at `/docs/` on a running node (for 
 |---|---|---|
 | [User Guide](docs/USER_GUIDE.md) | End users & operators | First-run setup, all 9 Studio views, fault drills, shortcuts, troubleshooting, FAQ |
 | [Installation Guide](docs/INSTALLATION.md) | Operators & SREs | Source build, Podman/Docker containers, Compose, TLS 1.3 / 1.2, systemd, Kubernetes, env vars, adapters, backups |
-| [Developer Guide](docs/DEVELOPER_GUIDE.md) | Contributors & builders | 8-crate map, `web/` architecture, `octopai-cli`, custom Wasm actors, adapters, tests, releases |
+| [Radio Links](docs/RADIO_LINKS.md) | Operators & builders | Enrolling devices, direct links over UDP and serial radios, limits, what has been tested, manual hardware tests |
+| [Developer Guide](docs/DEVELOPER_GUIDE.md) | Contributors & builders | 9-crate map, `web/` architecture, `octopai-cli`, custom Wasm actors, adapters, tests, releases |
 | [Architecture](docs/ARCHITECTURE.md) | Architects & engineers | 5-tier design, Blueprint evolution, `O(N+M)` math, BFT state machine, memory, SQLite WAL, status matrix |
 | [API Reference](docs/API_REFERENCE.md) | Integrators | Every REST, SSE, WebSocket, MCP, and A2A endpoint, RBAC matrix, error codes, `curl` examples |
 | [Protocols](docs/PROTOCOLS.md) | Protocol engineers | MCP `2026-07-28`, A2A `1.0`, TOON grammar, Graphlink v2 framing, key expressions, PCM voice loop |
@@ -287,7 +291,7 @@ Open the **standalone interactive HTML SPA** at `/docs/` on a running node (for 
 octopai/
 ├── .github/workflows/       # CI: Rust on Linux and Windows, web, docs, and hygiene checks
 ├── VERSION                  # Canonical SemVer (1.1.1)
-├── Cargo.toml               # 8-crate Rust workspace (#![forbid(unsafe_code)])
+├── Cargo.toml               # 9-crate Rust workspace (#![forbid(unsafe_code)])
 ├── Containerfile            # Multi-stage container image
 ├── compose.yaml             # Two local nodes + optional adapter profile
 ├── config/                  # local_mesh.toml & production.toml
@@ -299,6 +303,7 @@ octopai/
 │   ├── octopai-memory/      # 3-tier OS-paged memory & hybrid search
 │   ├── octopai-sandbox/     # wasmi fuel-metered Wasm runtime & built-in kernels
 │   ├── octopai-fabric/      # 8-arm router, mesh, MCP, A2A, voice budgeter, adapters
+│   ├── octopai-link/        # Encrypted direct links: UDP, serial radios, Bluetooth LE (untested)
 │   └── octopai-node/        # Axum 0.8 server (octopai-node) & CLI (octopai-cli)
 ├── web/                     # React 19 + Vite + Tailwind CSS v4 + TypeScript Studio
 ├── assets/brand/            # Otti mascot, hero artwork, favicons, manifest, SVGs

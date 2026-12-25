@@ -521,6 +521,14 @@ sqlite3 /var/lib/octopai/octopai.db ".backup '/var/backups/octopai-snap.db'"`
       invariants: ["Explicit execution_engine tag (local-kernel:<arm> vs provider:<name>)", "SSRF pins validated DNS answers and blocks metadata, 0.0.0.0/8, NAT64, IPv4-compat IPv6, and private ranges by default", "Wildcard matching for * and **"]
     },
     {
+      name: "octopai-link",
+      path: "crates/octopai-link",
+      tier: "Tier 2",
+      deps: ["octopai-crypto", "snow 0.10", "socket2 0.6", "tokio 1", "serial2-tokio 0.1 (serial ports)", "btleplug 0.13 + bluer 0.17 (optional ble feature)"],
+      summary: "Encrypted direct links between enrolled devices over several links at once: hybrid-signed certificates, Noise KK sessions, relaying, UDP and byte-stream drivers. Tested on loopback, in-memory streams and pseudo-terminals; no radio hardware tested yet. The Bluetooth LE driver has never run on an adapter.",
+      invariants: ["Off by default in octopai-node", "Each message accepted once", "Relays forward once per frame, at most 4 hops, limited per pair", "Session keys are not post-quantum", "No protection against jamming or traffic analysis"]
+    },
+    {
       name: "octopai-node",
       path: "crates/octopai-node",
       tier: "Tier 5",
@@ -599,6 +607,7 @@ sqlite3 /var/lib/octopai/octopai.db ".backup '/var/backups/octopai-snap.db'"`
 
     { m: "GET", p: "/api/v1/mesh/events", cat: "protocols", role: "viewer", desc: "Queries WAL-backed mesh events matching Zenoh-style key_expr (* and **).", req: "Query: limit=50, key_expr=octopai/**", res: '{ "events": ["MeshEvent"], "topics": [{ "key_expr", "count" }] }', codes: "200, 401", curl: 'curl -sf -H "Authorization: Bearer $OCTOPAI_API_KEY" "http://127.0.0.1:8080/api/v1/mesh/events?key_expr=octopai/**"' },
     { m: "POST", p: "/api/v1/mesh/publish", cat: "protocols", role: "operator", desc: "Publishes a JSON event to a key expression, persists to WAL, and broadcasts over SSE.", req: '{ "key_expr": "octopai/fabric/note", "payload": {} }', res: '{ "event": "MeshEvent" }', codes: "201, 400", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_API_KEY" -H "Content-Type: application/json" -d \'{"key_expr":"octopai/fabric/ping","payload":{"ok":true}}\' http://127.0.0.1:8080/api/v1/mesh/publish' },
+    { m: "GET", p: "/api/v1/links", cat: "protocols", role: "viewer", desc: "Direct links to other enrolled devices: up or down, round-trip time and loss for each link. Default workspace only. Links are off by default.", req: "None", res: '{ "enabled": false } | { "enabled": true, "device", "key_exprs", "peers": [{ "name", "connected", "via_relay", "links": [{ "link", "up", "round_trip_ms", "loss" }] }], "events" }', codes: "200, 401, 403", curl: 'curl -sf -H "Authorization: Bearer $OCTOPAI_API_KEY" http://127.0.0.1:8080/api/v1/links' },
     { m: "GET", p: "/api/v1/events", cat: "protocols", role: "viewer", desc: "Live Server-Sent Events stream (mesh, task, bft, ledger, heartbeat).", req: "None", res: "text/event-stream", codes: "200, 401", curl: 'curl -N -H "Authorization: Bearer $OCTOPAI_API_KEY" http://127.0.0.1:8080/api/v1/events' },
     { m: "GET", p: "/api/v1/voice/ws", cat: "protocols", role: "viewer", desc: "WebSocket (cookie or Bearer key) for 16 kHz 16-bit mono PCM frames or JSON turn messages. Fails closed (403) on missing or cross-origin Origin headers for cookie auth.", req: 'Binary PCM (32,000 B/s) or { "type": "turn", "transcript", "stt_ms?", "tts_ms?" }', res: "Streamed RMS energy, ZCR VAD, stage timings vs 300 ms budget", codes: "101, 401, 403", curl: "# Connect via authenticated browser WebSocket to ws://127.0.0.1:8080/api/v1/voice/ws" },
     { m: "POST", p: "/api/v1/voice/probe", cat: "protocols", role: "operator", desc: "HTTP-based voice turn latency probe compared against the 300 ms design budget.", req: '{ "transcript": "string", "stt_ms?": "number", "tts_ms?": "number" }', res: "Measured stage timings and 300 ms budget comparison", codes: "200, 400", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_API_KEY" -H "Content-Type: application/json" -d \'{"transcript":"Check quorum","stt_ms":110,"tts_ms":90}\' http://127.0.0.1:8080/api/v1/voice/probe' },
@@ -776,9 +785,11 @@ Merkle Anchor (GET /api/v1/ledger/anchor):
     ["MCP 2026-07-28 stateless server + MRTR + 8 tools", "Tier 3", "Built-in", "IMPLEMENTED"],
     ["A2A 1.0 Agent Card + JSON-RPC 2.0 handler", "Tier 3", "Built-in", "IMPLEMENTED"],
     ["TOON 1.0 & Graphlink v2 (f32, i8, bit1 + LZ4)", "Tier 3", "Built-in", "IMPLEMENTED"],
-    ["WAL-backed key-expression mesh & HTTPS peer status probing", "Tier 2", "Built-in (no forwarding)", "IMPLEMENTED"],
+    ["WAL-backed key-expression mesh & HTTPS peer status probing", "Tier 2", "Built-in", "IMPLEMENTED"],
+    ["Direct links over UDP and byte streams, off by default (no radio hardware tested yet)", "Tier 2", "Built-in", "IMPLEMENTED"],
+    ["Serial radios (LoRa, 900 MHz) and Bluetooth LE for direct links", "Tier 2", "Drivers written", "UNTESTED"],
     ["Zenoh REST provider registration (no outbound forwarding)", "Tier 2", "Registry only", "IMPLEMENTED"],
-    ["Live Zenoh REST & cross-node peer forwarding", "Tier 2", "Roadmap v1.3.x", "PLANNED"],
+    ["Live Zenoh REST & cross-node task forwarding", "Tier 2", "Roadmap v1.3.x", "PLANNED"],
     ["Native Zenoh / NATS / Apache Iggy / Iroh transport", "Tier 2", "Roadmap v1.3.x", "PLANNED"],
     ["OctopAI-BFT (in-process 8-arm set, slashing, ML-DSA-65)", "Tier 2", "Built-in", "IMPLEMENTED"],
     ["Cross-node distributed BFT validator sets over mTLS", "Tier 2", "Roadmap v1.3.x", "PLANNED"],

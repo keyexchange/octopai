@@ -32,6 +32,8 @@ All notable changes to **OctopAI** are recorded in this file. The format follows
 - **Background tasks:** `POST /api/v1/tasks` starts a task and answers at once with its ID, so work can take longer than the 60-second request limit. Background tasks have their own slots and time limit in a new `[background]` config section, and an `Idempotency-Key` header makes retries safe.
 - **Cancel:** `POST /api/v1/tasks/{id}/cancel` stops a running task and refunds its fee. A2A `tasks/cancel` now does the same. At shutdown, background tasks are stopped and refunded right away instead of at the next start.
 - **Daily spend limit:** `providers.daily_spend_limit_usd_micros` (`OCTOPAI_DAILY_SPEND_LIMIT_USD_MICROS`) caps the real cost of model calls in any 24 hours. Mandates limit KEX, which is given back when a task fails or is rejected, so retries could spend real money without end. The default `0` keeps the old behaviour.
+- **Direct links between devices:** the new crate `octopai-link` carries encrypted messages between enrolled devices over UDP and serial streams, using several links at once and other enrolled devices as relays. A Bluetooth LE driver is included behind the `ble` feature. Tested on loopback, in-memory streams and pseudo-terminals. **No radio hardware has been tested yet**, neither LoRa modems nor Bluetooth. Session keys are not post-quantum, and there is no protection against jamming. See `docs/RADIO_LINKS.md`.
+- **Events between nodes:** a new `[links]` config section, off by default, carries events for chosen key expressions between nodes. They arrive with the type `link`. `GET /api/v1/links` shows each device and link, and `octopai-cli links` makes keys and certificates.
 
 ### Fixed
 
