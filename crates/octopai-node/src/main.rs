@@ -13,6 +13,7 @@ use octopai_node::build_router;
 use octopai_node::config::AppConfig;
 use octopai_node::db;
 use octopai_node::state::AppState;
+use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use std::fs::File;
 use std::io::BufReader;
@@ -71,7 +72,7 @@ fn load_tls_config(cert_path: &PathBuf, key_path: &PathBuf) -> Result<rustls::Se
     let mut cert_reader = BufReader::new(
         File::open(cert_path).with_context(|| format!("open TLS cert {}", cert_path.display()))?,
     );
-    let certs: Vec<CertificateDer<'static>> = rustls_pemfile::certs(&mut cert_reader)
+    let certs: Vec<CertificateDer<'static>> = CertificateDer::pem_reader_iter(&mut cert_reader)
         .collect::<std::result::Result<Vec<_>, _>>()
         .context("parse TLS certificate PEM")?;
     if certs.is_empty() {
@@ -80,9 +81,8 @@ fn load_tls_config(cert_path: &PathBuf, key_path: &PathBuf) -> Result<rustls::Se
     let mut key_reader = BufReader::new(
         File::open(key_path).with_context(|| format!("open TLS key {}", key_path.display()))?,
     );
-    let key: PrivateKeyDer<'static> = rustls_pemfile::private_key(&mut key_reader)
-        .context("parse TLS private key PEM")?
-        .ok_or_else(|| anyhow::anyhow!("no private key found in {}", key_path.display()))?;
+    let key: PrivateKeyDer<'static> = PrivateKeyDer::from_pem_reader(&mut key_reader)
+        .with_context(|| format!("parse TLS private key PEM in {}", key_path.display()))?;
 
     let mut cfg = rustls::ServerConfig::builder_with_provider(Arc::new(tls_provider()))
         .with_protocol_versions(&[&rustls::version::TLS13, &rustls::version::TLS12])

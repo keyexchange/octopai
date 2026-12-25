@@ -754,7 +754,7 @@ async fn regression_error_paths_and_edge_validation_coverage() {
     )
     .await;
     assert_eq!(st, StatusCode::OK);
-    assert!(body.contains("-32002"));
+    assert!(body.contains("-32602"));
 
     let (st, _, body) = req(
         &app,

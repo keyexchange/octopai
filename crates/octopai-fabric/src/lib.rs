@@ -33,6 +33,28 @@ pub enum FabricError {
     Upstream(String),
     #[error("invalid key expression: {0}")]
     InvalidKeyExpr(String),
+    /// The provider answered, and may bill for it, but sent no text. Usage is kept so the call can
+    /// still be accounted for.
+    #[error("upstream provider error: {message}")]
+    NoText {
+        message: String,
+        usage: TokenUsage,
+        reported_model: Option<String>,
+    },
+}
+
+impl FabricError {
+    /// Usage and model reported with a reply that could not be used, if there was such a reply.
+    pub fn billed(&self) -> (TokenUsage, Option<String>) {
+        match self {
+            Self::NoText {
+                usage,
+                reported_model,
+                ..
+            } => (usage.clone(), reported_model.clone()),
+            _ => (TokenUsage::default(), None),
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -980,6 +1002,37 @@ pub struct LlmResponse {
     pub usage: TokenUsage,
     /// Model name echoed back by the provider, if any (may differ from the requested alias).
     pub reported_model: Option<String>,
+    /// Why the model stopped, in the provider's own words (`stop`, `length`, `end_turn`, ...).
+    pub stop_reason: Option<String>,
+}
+
+impl LlmResponse {
+    /// True when the provider says the answer stopped at a length limit instead of ending.
+    pub fn is_cut_off(&self) -> bool {
+        self.stop_reason
+            .as_deref()
+            .is_some_and(|r| CUT_OFF_REASONS.iter().any(|c| c.eq_ignore_ascii_case(r)))
+    }
+}
+
+/// OpenAI-compatible, Anthropic, and Gemini names for "stopped at a length limit". `MAX_TOKENS`
+/// (Gemini) differs from Anthropic's name only in case.
+const CUT_OFF_REASONS: &[&str] = &["length", "max_tokens", "model_context_window_exceeded"];
+
+fn extract_stop_reason(kind: &str, body: &Value) -> Option<String> {
+    let v = match kind {
+        "openai_compat" => &body["choices"][0]["finish_reason"],
+        "anthropic" => &body["stop_reason"],
+        _ => &body["candidates"][0]["finishReason"],
+    };
+    // Stored on the task record, so an odd upstream cannot make it arbitrarily long.
+    v.as_str().map(|s| s.chars().take(64).collect())
+}
+
+/// Join text parts in order. `None` when there are none.
+fn join_text<'a>(parts: impl Iterator<Item = &'a str>) -> Option<String> {
+    let parts: Vec<&str> = parts.collect();
+    (!parts.is_empty()).then(|| parts.concat())
 }
 
 const MAX_REPORTED_TOKENS: i64 = 1_000_000_000;
@@ -1016,27 +1069,25 @@ fn extract_provider_text(kind: &str, body: &Value) -> Result<String, FabricError
         "anthropic" => body["content"]
             .as_array()
             .and_then(|blocks| {
-                blocks.iter().find_map(|b| {
+                join_text(blocks.iter().filter_map(|b| {
+                    // Thinking and tool blocks are not part of the answer.
                     let ty = b.get("type").and_then(Value::as_str);
-                    if matches!(ty, Some("thinking" | "redacted_thinking")) {
-                        return None;
-                    }
                     if ty.is_some() && ty != Some("text") {
                         return None;
                     }
-                    b.get("text").and_then(Value::as_str).map(str::to_string)
-                })
+                    b.get("text").and_then(Value::as_str)
+                }))
             })
             .ok_or_else(|| FabricError::Upstream("missing content text".into())),
         _ => body["candidates"][0]["content"]["parts"]
             .as_array()
             .and_then(|parts| {
-                parts.iter().find_map(|p| {
+                join_text(parts.iter().filter_map(|p| {
                     if p.get("thought").and_then(Value::as_bool) == Some(true) {
                         return None;
                     }
-                    p.get("text").and_then(Value::as_str).map(str::to_string)
-                })
+                    p.get("text").and_then(Value::as_str)
+                }))
             })
             .ok_or_else(|| FabricError::Upstream("missing candidate text".into())),
     }
@@ -1140,15 +1191,28 @@ pub async fn call_llm(req: &LlmRequest<'_>) -> Result<LlmResponse, FabricError> 
         .map_err(FabricError::Upstream)?;
     let body: Value = serde_json::from_slice(&raw)
         .map_err(|e| FabricError::Upstream(format!("invalid JSON: {e}")))?;
-    let text = extract_provider_text(kind, &body)?;
+    // Usage is read before the text: a reply without text is billed like any other.
+    let usage = parse_provider_usage(kind, &body);
     let reported_model = body["model"]
         .as_str()
         .or_else(|| body["modelVersion"].as_str())
         .map(str::to_string);
+    let text = match extract_provider_text(kind, &body) {
+        Ok(t) => t,
+        Err(FabricError::Upstream(message)) => {
+            return Err(FabricError::NoText {
+                message,
+                usage,
+                reported_model,
+            })
+        }
+        Err(e) => return Err(e),
+    };
     Ok(LlmResponse {
         text,
-        usage: parse_provider_usage(kind, &body),
+        usage,
         reported_model,
+        stop_reason: extract_stop_reason(kind, &body),
     })
 }
 
@@ -1184,6 +1248,15 @@ pub async fn call_llm_provider(
 /// as opposed to registry-only entries (`qdrant`, `zenoh_rest`).
 pub fn is_inference_provider_kind(kind: &str) -> bool {
     matches!(kind, "openai_compat" | "anthropic" | "gemini")
+}
+
+/// True when a prompt sent to `model` at `base_url` stays on this machine or a private network.
+/// The address alone is not enough: Ollama serves its cloud models, named `<model>:cloud` or
+/// `<model>:<size>-cloud`, through the same local address as local ones and forwards the prompt.
+/// Any other local proxy that forwards requests cannot be detected here.
+pub fn is_local_model(base_url: &str, model: &str) -> bool {
+    let model = model.trim().to_ascii_lowercase();
+    !(model.ends_with(":cloud") || model.ends_with("-cloud")) && is_local_upstream(base_url)
 }
 
 /// True when the upstream host is this machine or a private network (loopback, RFC 1918,
@@ -2049,5 +2122,77 @@ mod usage_and_locality_tests {
             extract_provider_text("gemini", &gem_body).unwrap(),
             "Final Gemini answer"
         );
+    }
+
+    #[test]
+    fn cloud_models_behind_a_local_address_are_not_local() {
+        let ollama = "http://127.0.0.1:11434/v1";
+        for m in ["llama3", "qwen3:8b", "cloud-notes:7b"] {
+            assert!(is_local_model(ollama, m), "{m}");
+        }
+        for m in ["glm-5:cloud", "gpt-oss:120b-cloud", " GLM-5:Cloud "] {
+            assert!(!is_local_model(ollama, m), "{m}");
+        }
+        assert!(!is_local_model("https://api.openai.com/v1", "llama3"));
+    }
+
+    #[test]
+    fn cut_off_answers_are_recognised_for_every_provider() {
+        for (kind, body, cut) in [
+            (
+                "openai_compat",
+                json!({"choices": [{"finish_reason": "length"}]}),
+                true,
+            ),
+            (
+                "openai_compat",
+                json!({"choices": [{"finish_reason": "stop"}]}),
+                false,
+            ),
+            ("anthropic", json!({"stop_reason": "max_tokens"}), true),
+            ("anthropic", json!({"stop_reason": "end_turn"}), false),
+            (
+                "gemini",
+                json!({"candidates": [{"finishReason": "MAX_TOKENS"}]}),
+                true,
+            ),
+            (
+                "gemini",
+                json!({"candidates": [{"finishReason": "STOP"}]}),
+                false,
+            ),
+            // An unreported reason is unknown, not a cut-off.
+            ("openai_compat", json!({"choices": [{}]}), false),
+        ] {
+            let r = LlmResponse {
+                text: String::new(),
+                usage: TokenUsage::default(),
+                reported_model: None,
+                stop_reason: extract_stop_reason(kind, &body),
+            };
+            assert_eq!(r.is_cut_off(), cut, "{kind}: {body}");
+        }
+    }
+
+    #[test]
+    fn every_text_part_of_an_answer_is_kept() {
+        let anthropic = json!({"content": [
+            {"type": "text", "text": "First. "},
+            {"type": "tool_use", "id": "t1", "name": "x", "input": {}},
+            {"type": "text", "text": "Second."}
+        ]});
+        assert_eq!(
+            extract_provider_text("anthropic", &anthropic).unwrap(),
+            "First. Second."
+        );
+        let gemini = json!({"candidates": [{"content": {"parts": [
+            {"text": "First. "}, {"thought": true, "text": "hidden"}, {"text": "Second."}
+        ]}}]});
+        assert_eq!(
+            extract_provider_text("gemini", &gemini).unwrap(),
+            "First. Second."
+        );
+        // No text part at all is still an error, not an empty answer.
+        assert!(extract_provider_text("anthropic", &json!({"content": []})).is_err());
     }
 }

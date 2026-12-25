@@ -13,6 +13,9 @@ export type ApiErrorCode =
   | 'rate_limited'
   | 'payment_required'
   | 'mandate_exceeded'
+  | 'spend_limit_reached'
+  | 'task_cancelled'
+  | 'task_interrupted'
   | 'sandbox_trap'
   | 'quorum_failed'
   | 'upstream_error'
@@ -180,7 +183,9 @@ export type TaskStatus =
   | 'completed'
   | 'failed'
   | 'rejected'
+  | 'truncated'
   | 'quorum_failed'
+  | 'cancelled'
   | 'interrupted';
 
 export type ReviewStatus = 'not_requested' | 'not_reviewed' | 'approved' | 'rejected' | 'inconclusive';

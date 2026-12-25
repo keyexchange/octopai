@@ -12,7 +12,7 @@ use axum::Json;
 use chrono::Utc;
 use octopai_bft::compute_quorum;
 use octopai_crypto::{
-    blake3_hex, hash_password, random_hex, random_token, validate_password_strength,
+    blake3_hex, ct_eq, hash_password, random_hex, random_token, validate_password_strength,
     verify_password,
 };
 use octopai_fabric::{build_agent_card, OCTOPAI_VERSION};
@@ -173,19 +173,75 @@ pub async fn agent_card(State(state): State<SharedState>) -> Json<Value> {
     ))
 }
 
-pub async fn csrf_token(State(state): State<SharedState>, headers: HeaderMap) -> Response {
+pub async fn csrf_token(
+    State(state): State<SharedState>,
+    headers: HeaderMap,
+) -> ApiResult<Response> {
     let existing = get_cookie(&headers, state.csrf_cookie_name()).filter(|t| {
         t.len() == 64
             && t.bytes()
                 .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
     });
-    let token = existing.unwrap_or_else(|| random_hex(32));
-    let cookie = state.format_cookie(state.csrf_cookie_name(), &token, 86_400);
+    let session_bound = if let Some(raw_sess) = get_cookie(&headers, state.session_cookie_name()) {
+        let sess_hash = blake3_hex(raw_sess.as_bytes());
+        let now = Utc::now().timestamp();
+        let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+        let row: Option<(i64, i64, i64, String)> = conn
+            .query_row(
+                "SELECT u.active, s.last_seen_unix, s.expires_at_unix, s.csrf_hash
+                 FROM sessions s
+                 JOIN users u ON u.id = s.user_id
+                 WHERE s.token_hash = ?1",
+                params![sess_hash],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .optional()
+            .map_err(|e| ApiError::internal("csrf_sess", e))?;
+        match row {
+            Some((active, last_seen, expires_at, stored_hash))
+                if active != 0
+                    && now < expires_at
+                    && now - last_seen <= state.config.security.session_idle_seconds =>
+            {
+                let token = match existing.as_deref() {
+                    Some(tok)
+                        if !stored_hash.is_empty()
+                            && ct_eq(
+                                stored_hash.as_bytes(),
+                                blake3_hex(tok.as_bytes()).as_bytes(),
+                            ) =>
+                    {
+                        tok.to_string()
+                    }
+                    _ => {
+                        let fresh = random_hex(32);
+                        let fresh_hash = blake3_hex(fresh.as_bytes());
+                        conn.execute(
+                            "UPDATE sessions SET csrf_hash = ?1 WHERE token_hash = ?2",
+                            params![fresh_hash, sess_hash],
+                        )
+                        .map_err(|e| ApiError::internal("csrf_update", e))?;
+                        fresh
+                    }
+                };
+                let max_age = (expires_at - now).max(1);
+                Some((token, max_age))
+            }
+            _ => None,
+        }
+    } else {
+        None
+    };
+    let (token, max_age) = match session_bound {
+        Some(pair) => pair,
+        None => (existing.unwrap_or_else(|| random_hex(32)), 86_400),
+    };
+    let cookie = state.format_cookie(state.csrf_cookie_name(), &token, max_age);
     let mut resp = Json(json!({ "csrf_token": token })).into_response();
     if let Ok(hv) = HeaderValue::from_str(&cookie) {
         resp.headers_mut().append(header::SET_COOKIE, hv);
     }
-    resp
+    Ok(resp)
 }
 
 pub async fn me(State(state): State<SharedState>, headers: HeaderMap) -> ApiResult<Json<Value>> {
@@ -235,6 +291,8 @@ fn issue_session_response(
 ) -> ApiResult<Response> {
     let raw_session = random_token(32);
     let sess_hash = blake3_hex(raw_session.as_bytes());
+    let new_csrf = random_hex(32);
+    let csrf_hash = blake3_hex(new_csrf.as_bytes());
     let now = Utc::now().timestamp();
     let exp = now + state.config.security.session_ttl_seconds;
     {
@@ -244,19 +302,22 @@ fn issue_session_response(
             params![now],
         );
         conn.execute(
-            "INSERT INTO sessions (token_hash, user_id, created_at_unix, last_seen_unix, expires_at_unix)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![sess_hash, user.id, now, now, exp],
+            "INSERT INTO sessions (token_hash, user_id, created_at_unix, last_seen_unix, expires_at_unix, csrf_hash)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![sess_hash, user.id, now, now, exp, csrf_hash],
         )
         .map_err(|e| ApiError::internal("insert_session", e))?;
     }
-    let new_csrf = random_hex(32);
     let sess_cookie = state.format_cookie(
         state.session_cookie_name(),
         &raw_session,
         state.config.security.session_ttl_seconds,
     );
-    let csrf_cookie = state.format_cookie(state.csrf_cookie_name(), &new_csrf, 86_400);
+    let csrf_cookie = state.format_cookie(
+        state.csrf_cookie_name(),
+        &new_csrf,
+        state.config.security.session_ttl_seconds,
+    );
     let mut resp = (
         status,
         Json(json!({ "user": user, "csrf_token": new_csrf })),
