@@ -84,7 +84,7 @@ const DEFAULT_WORKSPACE_ID = 'ws_default';
 function taskStatusTone(status: string): 'good' | 'info' | 'warn' | 'bad' {
   if (status === 'completed') return 'good';
   if (status === 'running') return 'info';
-  if (status === 'interrupted' || status === 'truncated') return 'warn';
+  if (status === 'interrupted' || status === 'truncated' || status === 'cancelled') return 'warn';
   return 'bad';
 }
 

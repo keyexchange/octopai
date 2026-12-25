@@ -525,9 +525,14 @@ fn migrate_v1_1(conn: &Connection) -> Result<()> {
     add_column_if_missing(conn, "sessions", "csrf_hash", "TEXT NOT NULL DEFAULT ''")?;
     add_column_if_missing(conn, "a2a_tasks", "message_key", "TEXT")?;
     add_column_if_missing(conn, "a2a_tasks", "message_hash", "TEXT")?;
+    add_column_if_missing(conn, "a2a_tasks", "task_id", "TEXT")?;
+    add_column_if_missing(conn, "tasks", "idempotency_key", "TEXT")?;
+    add_column_if_missing(conn, "tasks", "request_hash", "TEXT")?;
     conn.execute_batch(
         "CREATE UNIQUE INDEX IF NOT EXISTS idx_a2a_message ON a2a_tasks(workspace_id, message_key)
-         WHERE message_key IS NOT NULL;",
+         WHERE message_key IS NOT NULL;
+         CREATE UNIQUE INDEX IF NOT EXISTS idx_tasks_idempotency ON tasks(workspace_id, idempotency_key)
+         WHERE idempotency_key IS NOT NULL;",
     )?;
     conn.execute_batch(
         "

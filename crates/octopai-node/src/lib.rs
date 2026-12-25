@@ -80,7 +80,14 @@ pub fn build_router(state: SharedState) -> Router {
         )
         .route("/api/v1/model-calls", get(routes_quality::list_model_calls))
         .route("/api/v1/reviews/stats", get(routes_quality::review_stats))
-        .route("/api/v1/tasks", get(routes_fabric::list_tasks))
+        .route(
+            "/api/v1/tasks",
+            get(routes_fabric::list_tasks).post(routes_fabric::submit_task),
+        )
+        .route(
+            "/api/v1/tasks/{id}/cancel",
+            post(routes_fabric::cancel_task),
+        )
         .route("/api/v1/tasks/{id}", get(routes_fabric::get_task))
         .route("/api/v1/tasks/route", post(routes_fabric::route_task))
         .route(

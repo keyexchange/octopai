@@ -21,6 +21,8 @@ All notable changes to **OctopAI** are recorded in this file. The format follows
 - **Trust settings:** the amounts, bounds, slash penalty, and rehabilitation floor were fixed in the code and are now in a `[trust]` config section with `OCTOPAI_TRUST_*` overrides. Apart from the review changes above, the defaults match the old values. Out-of-range values stop the node at startup.
 - **Reviewers that always reject:** `GET /api/v1/reviews/stats` flags a reviewer with at least 20 approve or reject verdicts and no approvals (`always_rejects`), since such a reviewer now lowers other arms' trust.
 
+- **Background tasks:** `POST /api/v1/tasks` starts a task and answers at once with its ID, so work can take longer than the 60-second request limit. Background tasks have their own slots and time limit in a new `[background]` config section, and an `Idempotency-Key` header makes retries safe.
+- **Cancel:** `POST /api/v1/tasks/{id}/cancel` stops a running task and refunds its fee. A2A `tasks/cancel` now does the same. At shutdown, background tasks are stopped and refunded right away instead of at the next start.
 - **Daily spend limit:** `providers.daily_spend_limit_usd_micros` (`OCTOPAI_DAILY_SPEND_LIMIT_USD_MICROS`) caps the real cost of model calls in any 24 hours. Mandates limit KEX, which is given back when a task fails or is rejected, so retries could spend real money without end. The default `0` keeps the old behaviour.
 
 ### Fixed
@@ -30,7 +32,7 @@ All notable changes to **OctopAI** are recorded in this file. The format follows
 - **Replies without text:** the tokens and cost of a reply that contained no text were lost. They are now recorded on the failed call.
 - **Answers in several parts:** only the first text part of an Anthropic or Gemini answer was kept. All parts are now joined.
 - **MCP `2026-07-28`:** the endpoint claimed this version but lacked `server/discover` and the required `resultType`, `ttlMs`, and `cacheScope` fields. `initialize` now answers with `2025-11-25`, the last version that has it, notifications get `202`, a missing resource gives `-32602`, and an unsupported version gives `-32022`.
-- **Repeated A2A messages:** sending a `message.messageId` again ran and charged a second task. It now returns the first one. A2A tasks are recorded before the work starts, so a caller that disconnects can still find the result. `tasks/cancel` no longer reports running work as canceled.
+- **Repeated A2A messages:** sending a `message.messageId` again ran and charged a second task. It now returns the first one. A2A tasks are recorded before the work starts, so a caller that disconnects can still find the result.
 - **Partial reviews:** reviews of answers longer than 12,000 characters are marked `answer_truncated`.
 - **Vectors of different length** are no longer compared as if they matched.
 

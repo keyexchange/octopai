@@ -1,5 +1,6 @@
 //! Structured, leak-free HTTP API errors. Internal/SQL details are logged server-side only.
 
+use crate::state::StopReason;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
@@ -83,6 +84,13 @@ impl ApiError {
             message: msg.into(),
         }
     }
+    pub fn background_slots_full() -> Self {
+        Self {
+            message: "All background task slots are in use. Try again when one has finished."
+                .into(),
+            ..Self::rate_limited()
+        }
+    }
     pub fn upstream(msg: impl Into<String>) -> Self {
         Self {
             status: StatusCode::BAD_GATEWAY,
@@ -96,6 +104,23 @@ impl ApiError {
             status: StatusCode::INTERNAL_SERVER_ERROR,
             code: "internal_error",
             message: "An unexpected server error occurred.".into(),
+        }
+    }
+}
+
+impl From<StopReason> for ApiError {
+    fn from(reason: StopReason) -> Self {
+        let (code, message) = match reason {
+            StopReason::Cancelled => ("task_cancelled", "The task was cancelled."),
+            StopReason::Shutdown => (
+                "task_interrupted",
+                "The node is shutting down. The task was stopped and its fee refunded.",
+            ),
+        };
+        Self {
+            status: StatusCode::CONFLICT,
+            code,
+            message: message.into(),
         }
     }
 }

@@ -252,6 +252,8 @@ In production, issue certificates from ACME / [Let's Encrypt](https://letsencryp
 | `[providers] max_output_tokens` | `1024` | `1024` |
 | `[providers] execute_timeout_secs` | `30` | `30` |
 | `[providers] daily_spend_limit_usd_micros` | `0` (no limit) | `0` (no limit) |
+| `[background] slots` | `16` | `16` (`1..=256`) |
+| `[background] execute_timeout_secs` | `600` | `600` (`1..=3600`) |
 | `[review] refund_on_reject` | `true` | `true` |
 | `[review] default_reviewers` | `2` | `2` (`1..=3`) |
 | `[review] timeout_secs` | `20` | `20` |
@@ -319,6 +321,8 @@ Environment variables override matching values from the TOML config file (invali
 | `OCTOPAI_MAX_REFERENCE_CHARS` | No | `8000` | Character budget for fenced memories plus attached `context_json` |
 | `OCTOPAI_MAX_OUTPUT_TOKENS` | No | `1024` | Max output tokens per task execution call (`1..=32768`) |
 | `OCTOPAI_DAILY_SPEND_LIMIT_USD_MICROS` | No | `0` | Most that model calls may cost in any 24 hours, in millionths of a US dollar. `0` means no limit. With a limit, models without a price are refused |
+| `OCTOPAI_BACKGROUND_SLOTS` | No | `16` | Background tasks that may run at once (`1..=256`), separate from ordinary tasks |
+| `OCTOPAI_BACKGROUND_EXECUTE_TIMEOUT_SECS` | No | `600` | Timeout for the execution call of a background task (`1..=3600`) |
 | `OCTOPAI_EXECUTE_TIMEOUT_SECS` | No | `30` | Task execution LLM timeout in seconds (`execute + review <= 58`) |
 | `OCTOPAI_REVIEW_REFUND_ON_REJECT` | No | `true` | Refund held KEX escrow when reviewers reject an answer |
 | `OCTOPAI_REVIEW_DEFAULT_REVIEWERS` | No | `2` | Default reviewer arm count (`1..=3`) when `review: true` |

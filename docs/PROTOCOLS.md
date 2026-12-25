@@ -65,12 +65,14 @@ stateDiagram-v2
   submitted --> working: Routed to arm
   working --> completed: Artifact + signature
   working --> failed: Execution / quorum error
+  working --> canceled: tasks/cancel
   completed --> [*]
+  canceled --> [*]
   failed --> [*]
 ```
 
 - **Retries:** send a unique `message.messageId`. If the reply is lost, sending the same message again returns the first task, still `working` or finished, without running or charging twice. The ID is checked per user. After an error reply nothing was charged, and the same ID may be sent again.
-- **Cancel:** `tasks/cancel` cannot stop running work yet and answers with error `-32002`.
+- **Cancel:** `tasks/cancel` stops running work and refunds the fee. A task that has already ended answers with error `-32002`.
 
 ```bash
 curl -sf -X POST http://127.0.0.1:8080/a2a \
