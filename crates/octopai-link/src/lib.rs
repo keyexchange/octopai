@@ -6,6 +6,32 @@
 //! [`Link`]). Losing a link moves traffic to another. A device out of reach is served through
 //! enrolled devices in between, which cannot read what they pass on.
 //!
+//! ```no_run
+//! use octopai_link::{
+//!     system_time, DeviceKey, FleetKey, Link, Mesh, Message, Node, Priority, Role, UdpLink,
+//! };
+//!
+//! # async fn example() -> Result<(), Box<dyn std::error::Error>> {
+//! // Offline, once per fleet and device.
+//! let fleet = FleetKey::generate();
+//! let ground = DeviceKey::generate();
+//! let raider = DeviceKey::generate();
+//! let expires = system_time() + 90 * 24 * 3600;
+//! let cert = fleet.issue("raider-1", Role::Vehicle, raider.public(), expires);
+//!
+//! // On the ground station.
+//! let mut node = Node::new(ground);
+//! node.enroll(cert, &fleet.public(), system_time())?;
+//! let wifi = UdpLink::bind("wifi", "0.0.0.0:7400".parse()?, vec!["192.0.2.7:7400".parse()?]);
+//! let (mesh, mut inbox) = Mesh::start(node, vec![wifi.await?.boxed()]);
+//!
+//! mesh.send("raider-1", b"status?", Priority::Normal).await?;
+//! let arrived: bool = mesh.send_reliable("raider-1", b"land", Priority::Urgent).await?;
+//! let Message { from, payload } = inbox.recv().await?;
+//! # let _ = (arrived, from, payload);
+//! # Ok(())
+//! # }
+//! ```
 //!
 //! # What to know before relying on it
 //!
@@ -22,9 +48,9 @@
 //!   date when a list changes, relays included.
 
 #![forbid(unsafe_code)]
-#![allow(dead_code)] // The drivers that use the rest follow.
 
 mod cert;
+mod drivers;
 mod engine;
 mod frame;
 mod limits;
@@ -37,6 +63,9 @@ pub use cert::{
     check_name, Certificate, DeviceId, DeviceKey, DevicePublic, EnrolError, FleetKey, FleetPublic,
     KeyError, Role, UnixSeconds, MAX_NAME_BYTES,
 };
+#[cfg(feature = "ble")]
+pub use drivers::ble;
+pub use drivers::{StreamLink, UdpLink};
 pub use engine::{LinkStatus, Order, PeerStatus, Priority, Received, MAX_PAYLOAD_BYTES};
 pub use frame::{HOP_LIMIT, MAX_FRAME_BYTES};
 pub use link::{BoxFuture, Link, LinkProfile, Packet};
