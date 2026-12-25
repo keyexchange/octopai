@@ -468,7 +468,7 @@ sqlite3 /var/lib/octopai/octopai.db ".backup '/var/backups/octopai-snap.db'"`
       name: "octopai-crypto",
       path: "crates/octopai-crypto",
       tier: "Tier 1",
-      deps: ["ed25519-dalek 2.1", "fips204 0.4", "blake3 1.5", "argon2 0.5", "aes-gcm 0.10", "subtle 2.6", "zeroize 1.8", "bs58 0.5"],
+      deps: ["ed25519-dalek 2.1", "fips204 0.5.2", "blake3 1.5", "argon2 0.5", "aes-gcm 0.10", "subtle 2.6", "zeroize 1.8", "bs58 0.5"],
       summary: "Hybrid Ed25519 + FIPS 204 ML-DSA-65 signatures, did:key encoding, BLAKE3 hashing & Merkle trees, Argon2id, AES-256-GCM sealing, capability tokens, and constant-time checks.",
       invariants: ["#![forbid(unsafe_code)]", "Strict Ed25519 verification (verify_strict)", "Unique 16-byte OS-CSPRNG salt per Argon2id hash", "Unique nonce per AES-256-GCM seal", "Constant-time comparison for API keys & sessions"]
     },
@@ -524,7 +524,7 @@ sqlite3 /var/lib/octopai/octopai.db ".backup '/var/backups/octopai-snap.db'"`
       name: "octopai-node",
       path: "crates/octopai-node",
       tier: "Tier 5",
-      deps: ["axum 0.8", "tokio 1", "rustls 0.23", "rusqlite 0.32 (bundled)", "tower-http 0.6", "clap 4", "toml 0.8"],
+      deps: ["axum 0.8", "tokio 1", "rustls 0.23", "rusqlite 0.44 (bundled)", "tower-http 0.6", "clap 4", "toml 0.8"],
       summary: "Ships octopai-node (HTTP/TLS 1.3 / 1.2, SQLite WAL, auth/RBAC/CSRF/rate-limit/CSP, SSE, 16 kHz PCM WebSocket, static serving) and octopai-cli.",
       invariants: ["Method allow-list: GET, HEAD, POST, OPTIONS", "100% parameterized SQL", "Canonical path-boundary check; dotfiles blocked", "Fails closed in production without OCTOPAI_MASTER_KEY"]
     }
@@ -557,6 +557,8 @@ sqlite3 /var/lib/octopai/octopai.db ".backup '/var/backups/octopai-snap.db'"`
 
     { m: "POST", p: "/api/v1/tasks/preview-route", cat: "fabric", role: "viewer", desc: "Dry-run 5-component arm scoring without charging the ledger.", req: '{ "prompt": "string", "capability?": "string", "strategy?": "balanced|lowest_latency|lowest_cost|highest_trust|privacy_first", "max_budget_ukex?": "int" }', res: '{ "inferred_capability": "string", "strategy": "string", "candidates": ["CandidateScore"] }', codes: "200, 400", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_API_KEY" -H "Content-Type: application/json" -d \'{"prompt":"Compress this vector delta","strategy":"lowest_cost"}\' http://127.0.0.1:8080/api/v1/tasks/preview-route' },
     { m: "POST", p: "/api/v1/tasks/route", cat: "fabric", role: "agent", desc: "Atomically reserves escrow & mandate cap, executes with fenced reference grounding, optionally runs parallel arm reviews & BFT record finality, and settles.", req: '{ "prompt", "capability?", "strategy?", "require_bft?", "compress_payload?", "max_budget_ukex?", "mandate_id?", "preferred_provider_id?", "context_json?", "review?", "reviewers?" }', res: '{ "task": "TaskRecord", "candidates": [], "bft_round": "BftRound|null", "compression": "obj|null", "settlement": "LedgerEntry|null" }', codes: "201, 400, 403, 404, 502", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_API_KEY" -H "Content-Type: application/json" -d \'{"prompt":"Compare tiered memory paging","capability":"reason","strategy":"balanced","require_bft":true,"review":false,"max_budget_ukex":50000}\' http://127.0.0.1:8080/api/v1/tasks/route' },
+    { m: "POST", p: "/api/v1/tasks", cat: "fabric", role: "agent", desc: "Starts a background task and answers at once (202) with its record. An Idempotency-Key header makes retries safe.", req: "Same body as /api/v1/tasks/route", res: '{ "task": "TaskRecord (status: running)" }' },
+    { m: "POST", p: "/api/v1/tasks/{id}/cancel", cat: "fabric", role: "agent", desc: "Stops a running task and refunds its fee. Allowed for the user who started it and for operators.", req: "Path: id", res: '{ "task": "TaskRecord" }' },
     { m: "GET", p: "/api/v1/tasks", cat: "fabric", role: "viewer", desc: "Lists recent tasks in the caller's workspace (supports ?limit=50).", req: "Query: limit (optional)", res: '{ "tasks": ["TaskRecord"], "total": "integer" }', codes: "200, 401", curl: 'curl -sf -H "Authorization: Bearer $OCTOPAI_API_KEY" "http://127.0.0.1:8080/api/v1/tasks?limit=20"' },
     { m: "GET", p: "/api/v1/tasks/{id}", cat: "fabric", role: "viewer", desc: "Fetches a single task record, candidate scores, and associated BFT round.", req: "Path: id", res: '{ "task": "TaskRecord", "candidates": [], "bft_round": "BftRound|null" }', codes: "200, 404", curl: 'curl -sf -H "Authorization: Bearer $OCTOPAI_API_KEY" http://127.0.0.1:8080/api/v1/tasks/<id>' },
     { m: "GET", p: "/api/v1/model-calls", cat: "fabric", role: "viewer", desc: "Lists external LLM calls in the caller's workspace with tokens, real USD cost, status, and errors.", req: "Query: task_id?, limit?", res: '{ "model_calls": ["ModelCallRecord"] }', codes: "200, 401", curl: 'curl -sf -H "Authorization: Bearer $OCTOPAI_API_KEY" "http://127.0.0.1:8080/api/v1/model-calls?limit=50"' },
@@ -717,6 +719,9 @@ Merkle Anchor (GET /api/v1/ledger/anchor):
     ["OCTOPAI_MEMORY_SHARING", "local_only", "local_only", "Who may receive workspace memories: none, local_only, or all"],
     ["OCTOPAI_MAX_REFERENCE_CHARS", "8000", "8000", "Character budget for fenced memories + attached context_json"],
     ["OCTOPAI_MAX_OUTPUT_TOKENS", "1024", "1024", "Max output tokens per task execution call (1..=32768)"],
+    ["OCTOPAI_DAILY_SPEND_LIMIT_USD_MICROS", "0", "0", "Most that model calls may cost in any 24 hours, in millionths of a US dollar (0 = no limit)"],
+    ["OCTOPAI_BACKGROUND_SLOTS", "16", "16", "Background tasks that may run at once (1..=256)"],
+    ["OCTOPAI_BACKGROUND_EXECUTE_TIMEOUT_SECS", "600", "600", "Timeout for the execution call of a background task (1..=3600)"],
     ["OCTOPAI_EXECUTE_TIMEOUT_SECS", "30", "30", "Task execution LLM timeout (execute + review must be <= 58 s)"],
     ["OCTOPAI_REVIEW_REFUND_ON_REJECT", "true", "true", "Refund held KEX escrow when reviewers reject an answer"],
     ["OCTOPAI_REVIEW_DEFAULT_REVIEWERS", "2", "2", "Default reviewer arm count (1..=3) when review: true"],
@@ -792,6 +797,7 @@ Merkle Anchor (GET /api/v1/ledger/anchor):
     ["forbidden", "HTTP 403", "Role or workspace_id cannot perform this action.", "Verify caller role (admin > operator > agent > viewer) and resource ownership."],
     ["csrf_failed", "HTTP 403", "Missing or stale X-CSRF-Token on cookie-authenticated POST.", "Call GET /api/v1/auth/csrf and send X-CSRF-Token, or authenticate with Bearer (takes precedence over cookies and skips CSRF)."],
     ["mandate_exceeded", "HTTP 403", "AP2 mandate cap, category, revocation, or TTL rejected the spend.", "Check remaining ceiling and allowed_categories, or create a fresh mandate."],
+    ["spend_limit_reached", "HTTP 403", "The node's daily limit for model costs would be exceeded, or the model has no price.", "Add the model's price, wait, or raise providers.daily_spend_limit_usd_micros."],
     ["not_found", "HTTP 404", "Resource ID does not exist in the caller's workspace.", "Confirm the ID and workspace scope."],
     ["(plain text)", "HTTP 405", "HTTP method outside GET, HEAD, POST, OPTIONS (middleware rejection).", "Use GET or POST endpoints (for example POST /api/v1/memory/{id}/delete)."],
     ["(empty body)", "HTTP 408", "Request exceeded the 60 s HTTP timeout (middleware rejection).", "Check GET /api/v1/tasks; detached task pipelines still finish or refund safely."],

@@ -43,7 +43,7 @@ flowchart LR
 
 ### 2.1 Rust + Axum 0.8 + SQLite WAL
 
-Python excels at model research, and external Python/C++ model servers remain first-class via `openai_compat`. For the **routing, consensus, and accounting core**, however, garbage-collection pauses, dynamic typing, and multi-process sprawl hurt tail latency and auditability. Axum `0.8` on Tokio and Hyper `1` with `rustls` `0.23` and bundled `rusqlite` `0.32` (WAL mode) delivers one binary, one database file, and `[workspace.lints.rust] unsafe_code = "forbid"`.
+Python excels at model research, and external Python/C++ model servers remain first-class via `openai_compat`. For the **routing, consensus, and accounting core**, however, garbage-collection pauses, dynamic typing, and multi-process sprawl hurt tail latency and auditability. Axum `0.8` on Tokio and Hyper `1` with `rustls` `0.23` and bundled `rusqlite` `0.44` (WAL mode) delivers one binary, one database file, and `[workspace.lints.rust] unsafe_code = "forbid"`.
 
 ### 2.2 `wasmi` Today, WASI 0.3 & Firecracker Next
 

@@ -296,6 +296,39 @@ pub async fn route_task(
     Ok((StatusCode::CREATED, Json(res)))
 }
 
+/// Start a task and answer at once with its record. `202` for a new task, `200` when the
+/// `Idempotency-Key` was used before.
+pub async fn submit_task(
+    State(state): State<SharedState>,
+    headers: HeaderMap,
+    Json(req): Json<RouteTaskReq>,
+) -> ApiResult<(StatusCode, Json<Value>)> {
+    let user = authenticate(&state, &headers, Role::Agent, true)?;
+    let key = match headers.get("idempotency-key") {
+        Some(v) => Some(v.to_str().map_err(|_| {
+            ApiError::bad_request("Idempotency-Key must contain only visible ASCII characters.")
+        })?),
+        None => None,
+    };
+    let (task, is_new) = crate::pipeline::submit_task(&state, &user, req, key).await?;
+    let status = if is_new {
+        StatusCode::ACCEPTED
+    } else {
+        StatusCode::OK
+    };
+    Ok((status, Json(json!({ "task": task }))))
+}
+
+pub async fn cancel_task(
+    State(state): State<SharedState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> ApiResult<Json<Value>> {
+    let user = authenticate(&state, &headers, Role::Agent, true)?;
+    let task = crate::pipeline::cancel_task(&state, &user, &id).await?;
+    Ok(Json(json!({ "task": task })))
+}
+
 #[derive(Deserialize)]
 pub struct ListQuery {
     pub limit: Option<usize>,

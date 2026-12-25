@@ -3,13 +3,14 @@
 
 use crate::db;
 use crate::error::{ApiError, ApiResult};
+use crate::pipeline::execute_observed_task;
 use crate::routes_fabric::{
     exec_wasm_inner, execute_routed_task, insert_memory_inner, load_workspace_memories,
     CreateMemoryReq, RouteTaskReq, WasmExecReq,
 };
 use crate::state::{
-    authenticate, can_see_mesh_event, check_model_name, stream_credential, Role, SharedState,
-    StreamCredential, StreamPermit, MAX_MEMORY_QUERY_BYTES,
+    authenticate, can_see_mesh_event, check_model_name, stream_credential, AuthUser, Role,
+    SharedState, StreamCredential, StreamPermit, MAX_MEMORY_QUERY_BYTES,
 };
 use axum::body::Body;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
@@ -21,6 +22,7 @@ use axum::Json;
 use chrono::Utc;
 use futures_util::stream::Stream;
 use octopai_codec::{context_delta, encode_toon_report, QuantMode};
+use octopai_crypto::blake3_hex;
 use octopai_fabric::{
     analyze_pcm16_frame, build_agent_card, infer_capability, key_expr_matches, mcp_builtin_catalog,
     resolve_and_pin_client, score_arms, validate_key_expr, validate_upstream_url, RoutingStrategy,
@@ -311,14 +313,66 @@ fn rpc_err_from_api(id: Value, e: &ApiError) -> Value {
     })
 }
 
+/// The last MCP version that opens with an `initialize` handshake. Answered for older clients;
+/// `2026-07-28` removed the handshake.
+const MCP_HANDSHAKE_VERSION: &str = "2025-11-25";
+const MCP_SUPPORTED_VERSIONS: [&str; 2] = [MCP_PROTOCOL_VERSION, MCP_HANDSHAKE_VERSION];
+
+/// The first version named by the request, in the header or in `_meta`, that this node does not
+/// speak. `initialize` is exempt: it negotiates the version in its own parameters.
+fn unsupported_mcp_version(headers: &HeaderMap, method: &str, params: &Value) -> Option<String> {
+    if method == "initialize" {
+        return None;
+    }
+    let in_header = headers
+        .get("mcp-protocol-version")
+        .map(|v| v.to_str().unwrap_or("(unreadable)"));
+    let in_meta = params["_meta"]["io.modelcontextprotocol/protocolVersion"].as_str();
+    [in_header, in_meta]
+        .into_iter()
+        .flatten()
+        .find(|v| !MCP_SUPPORTED_VERSIONS.contains(v))
+        .map(|v| v.chars().take(64).collect())
+}
+
+/// Add the result fields `2026-07-28` requires. Older clients ignore them.
+fn complete_mcp_result(method: &str, body: &mut Value) {
+    let Some(result) = body.get_mut("result").and_then(Value::as_object_mut) else {
+        return;
+    };
+    result.insert("resultType".into(), json!("complete"));
+    // The catalogue is compiled in, so it is the same for everyone until the node is upgraded.
+    // Resources show live and partly private data.
+    let cache = match method {
+        "server/discover" | "tools/list" | "resources/list" | "prompts/list" => {
+            Some((3_600_000, "public"))
+        }
+        "resources/read" => Some((0, "private")),
+        _ => None,
+    };
+    if let Some((ttl_ms, scope)) = cache {
+        result.insert("ttlMs".into(), json!(ttl_ms));
+        result.insert("cacheScope".into(), json!(scope));
+    }
+}
+
 pub async fn mcp_endpoint(
     State(state): State<SharedState>,
     headers: HeaderMap,
     Json(req): Json<JsonRpcReq>,
 ) -> ApiResult<Response> {
     let user = authenticate(&state, &headers, Role::Agent, true)?;
-    let id = req.id.unwrap_or(Value::Null);
     let params = req.params.unwrap_or_else(|| json!({}));
+    if req.id.is_none() && req.method.starts_with("notifications/") {
+        return Ok(StatusCode::ACCEPTED.into_response());
+    }
+    let id = req.id.unwrap_or(Value::Null);
+    if let Some(requested) = unsupported_mcp_version(&headers, &req.method, &params) {
+        let mut body = rpc_err(id, -32022, "Unsupported protocol version");
+        body["error"]["data"] =
+            json!({ "supported": MCP_SUPPORTED_VERSIONS, "requested": requested });
+        return Ok((StatusCode::BAD_REQUEST, Json(body)).into_response());
+    }
     let thread_id = headers
         .get("mcp-thread-id")
         .and_then(|v| v.to_str().ok())
@@ -332,13 +386,23 @@ pub async fn mcp_endpoint(
         .unwrap_or_else(|| format!("thr_{}", &Uuid::new_v4().simple().to_string()[..16]));
 
     let cat = mcp_builtin_catalog();
-    let body = match req.method.as_str() {
+    let mut body = match req.method.as_str() {
+        "server/discover" => rpc_ok(
+            id,
+            json!({
+                "supportedVersions": MCP_SUPPORTED_VERSIONS,
+                "capabilities": { "tools": {}, "resources": {}, "prompts": {} },
+                "_meta": {
+                    "io.modelcontextprotocol/serverInfo": { "name": "octopai", "version": OCTOPAI_VERSION }
+                }
+            }),
+        ),
         "initialize" => rpc_ok(
             id,
             json!({
-                "protocolVersion": MCP_PROTOCOL_VERSION,
+                "protocolVersion": MCP_HANDSHAKE_VERSION,
                 "serverInfo": { "name": "octopai", "version": OCTOPAI_VERSION },
-                "capabilities": { "tools": {}, "resources": {}, "prompts": {}, "stateless": true, "mrtr": true }
+                "capabilities": { "tools": {}, "resources": {}, "prompts": {} }
             }),
         ),
         "ping" => rpc_ok(id, json!({})),
@@ -396,7 +460,7 @@ pub async fn mcp_endpoint(
                         "contents": [{ "uri": uri, "mimeType": "application/json", "text": v.to_string() }]
                     }),
                 ),
-                None => rpc_err(id, -32002, "Resource not found"),
+                None => rpc_err(id, -32602, "Resource not found"),
             }
         }
         "tools/call" => {
@@ -540,6 +604,7 @@ pub async fn mcp_endpoint(
         }
         _ => rpc_err(id, -32601, format!("Method '{}' not found", req.method)),
     };
+    complete_mcp_result(&req.method, &mut body);
 
     let mut resp = Json(body).into_response();
     resp.headers_mut().insert(
@@ -555,6 +620,150 @@ pub async fn mcp_endpoint(
 // ---------------------------------------------------------------------------
 // A2A 1.0 (Opaque-Peer Agent-to-Agent JSON-RPC 2.0)
 // ---------------------------------------------------------------------------
+
+/// Longest accepted A2A `messageId`, in bytes.
+const MAX_A2A_MESSAGE_ID_BYTES: usize = 256;
+
+enum A2aOpen {
+    /// A new task was recorded as `working` and still has to be run.
+    New(String),
+    /// This message was received before; here is its task as it stands now.
+    Known(Value),
+    /// The message ID was used before with other text.
+    DifferentMessage,
+}
+
+/// Record an A2A task before its work starts. A message ID the same user already sent returns the
+/// first task instead, so a client that retries after a lost reply does not pay twice.
+fn open_a2a_task(
+    state: &SharedState,
+    user: &AuthUser,
+    message_id: Option<&str>,
+    text: &str,
+) -> ApiResult<A2aOpen> {
+    // User IDs contain no colon, so two users cannot produce the same key.
+    let key = message_id.map(|m| format!("{}:{m}", user.id));
+    let hash = blake3_hex(text.as_bytes());
+    let a2a_id = format!("a2a_{}", Uuid::new_v4().simple());
+    let now = Utc::now().to_rfc3339();
+    let task = json!({
+        "id": a2a_id,
+        "kind": "task",
+        "status": { "state": "working", "timestamp": now },
+    });
+    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(k) = key.as_deref() {
+        let known: Option<(String, String)> = conn
+            .query_row(
+                "SELECT message_hash, task_json FROM a2a_tasks WHERE workspace_id = ?1 AND message_key = ?2",
+                params![user.workspace_id, k],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+            .map_err(|e| ApiError::internal("a2a_known", e))?;
+        if let Some((known_hash, task)) = known {
+            if known_hash != hash {
+                return Ok(A2aOpen::DifferentMessage);
+            }
+            return serde_json::from_str(&task)
+                .map(A2aOpen::Known)
+                .map_err(|e| ApiError::internal("a2a_known_json", e));
+        }
+    }
+    conn.execute(
+        "INSERT INTO a2a_tasks (id, workspace_id, status, task_json, created_at, message_key, message_hash)
+         VALUES (?1, ?2, 'working', ?3, ?4, ?5, ?6)",
+        params![a2a_id, user.workspace_id, task.to_string(), now, key, hash],
+    )
+    .map_err(|e| ApiError::internal("a2a_ins", e))?;
+    Ok(A2aOpen::New(a2a_id))
+}
+
+/// Run the routed task behind an A2A task and store the outcome. After an error the A2A task is
+/// removed: nothing was charged, so the client may send the same message again.
+async fn run_a2a_task(
+    state: &SharedState,
+    user: &AuthUser,
+    a2a_id: &str,
+    text: String,
+) -> ApiResult<Value> {
+    let req = RouteTaskReq {
+        prompt: text,
+        strategy: Some(RoutingStrategy::Balanced),
+        require_bft: Some(true),
+        compress_payload: Some(true),
+        ..RouteTaskReq::default()
+    };
+    let (tx, reserved) = tokio::sync::oneshot::channel::<Value>();
+    // Link the A2A task to the routed one as soon as that exists, so it can be cancelled.
+    let link = async {
+        if let Ok(task) = reserved.await {
+            let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+            if let Err(e) = conn.execute(
+                "UPDATE a2a_tasks SET task_id = ?1 WHERE id = ?2",
+                params![task["id"].as_str(), a2a_id],
+            ) {
+                tracing::warn!(a2a_id, error = %e, "could not link A2A task; it cannot be cancelled");
+            }
+        }
+    };
+    let (routed, ()) = tokio::join!(execute_observed_task(state, user, req, Some(tx)), link);
+    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+    let routed = match routed {
+        Ok(v) => v,
+        Err(e) if e.code == "task_cancelled" => {
+            let task = json!({
+                "id": a2a_id,
+                "kind": "task",
+                "status": { "state": "canceled", "timestamp": Utc::now().to_rfc3339() },
+            });
+            conn.execute(
+                "UPDATE a2a_tasks SET status = 'canceled', task_json = ?1 WHERE id = ?2",
+                params![task.to_string(), a2a_id],
+            )
+            .map_err(|e| ApiError::internal("a2a_cancel", e))?;
+            return Ok(task);
+        }
+        Err(e) => {
+            conn.execute("DELETE FROM a2a_tasks WHERE id = ?1", params![a2a_id])
+                .map_err(|e| ApiError::internal("a2a_del", e))?;
+            return Err(e);
+        }
+    };
+    let t = &routed["task"];
+    let state_str = if t["status"] == "completed" {
+        "completed"
+    } else {
+        "failed"
+    };
+    let a2a_task = json!({
+        "id": a2a_id,
+        "kind": "task",
+        "status": { "state": state_str, "timestamp": Utc::now().to_rfc3339() },
+        "artifacts": [{
+            "artifactId": format!("art_{}", &Uuid::new_v4().simple().to_string()[..12]),
+            "name": "octopai-routed-result",
+            "parts": [
+                { "kind": "text", "text": t["output_text"] },
+                { "kind": "data", "data": {
+                    "provenance_hash": t["provenance_hash"],
+                    "ed25519_sig": t["ed25519_sig"],
+                    "pq_sig_fingerprint": t["pq_sig_fingerprint"],
+                    "bft_height": t["bft_height"],
+                    "latency_ms": t["latency_ms"],
+                    "review_status": t["review"]["status"],
+                    "task_status": t["status"],
+                }}
+            ]
+        }]
+    });
+    conn.execute(
+        "UPDATE a2a_tasks SET status = ?1, task_json = ?2 WHERE id = ?3",
+        params![state_str, a2a_task.to_string(), a2a_id],
+    )
+    .map_err(|e| ApiError::internal("a2a_upd", e))?;
+    Ok(a2a_task)
+}
 
 pub async fn a2a_endpoint(
     State(state): State<SharedState>,
@@ -592,63 +801,37 @@ pub async fn a2a_endpoint(
                     "message.parts[].text is required",
                 )));
             }
-            let routed = match execute_routed_task(
-                &state,
-                &user,
-                RouteTaskReq {
-                    prompt: text,
-                    capability: None,
-                    strategy: Some(RoutingStrategy::Balanced),
-                    require_bft: Some(true),
-                    compress_payload: Some(true),
-                    max_budget_ukex: None,
-                    mandate_id: None,
-                    preferred_provider_id: None,
-                    context_json: None,
-                    review: None,
-                    reviewers: None,
-                },
-            )
-            .await
-            {
-                Ok(v) => v,
+            let message_id = params["message"]["messageId"]
+                .as_str()
+                .filter(|s| !s.is_empty());
+            if message_id.is_some_and(|m| m.len() > MAX_A2A_MESSAGE_ID_BYTES) {
+                return Ok(Json(rpc_err(
+                    id,
+                    -32602,
+                    format!("message.messageId must be at most {MAX_A2A_MESSAGE_ID_BYTES} bytes"),
+                )));
+            }
+            let a2a_id = match open_a2a_task(&state, &user, message_id, &text)? {
+                A2aOpen::New(a2a_id) => a2a_id,
+                A2aOpen::Known(task) => return Ok(Json(rpc_ok(id, task))),
+                A2aOpen::DifferentMessage => {
+                    return Ok(Json(rpc_err(
+                        id,
+                        -32602,
+                        "message.messageId was already used for a different message",
+                    )))
+                }
+            };
+            // Runs on its own task, so the result is recorded even if the caller goes away.
+            let (st, u) = (state.clone(), user.clone());
+            let done = tokio::spawn(async move { run_a2a_task(&st, &u, &a2a_id, text).await })
+                .await
+                .map_err(|e| ApiError::internal("a2a_join", e))?;
+            match done {
+                Ok(task) => Ok(Json(rpc_ok(id, task))),
                 // A failed task is reported in the protocol's own error shape, not as an HTTP error.
-                Err(e) => return Ok(Json(rpc_err_from_api(id, &e))),
-            };
-            let t = &routed["task"];
-            let a2a_id = format!("a2a_{}", Uuid::new_v4().simple());
-            let now = Utc::now().to_rfc3339();
-            let state_str = if t["status"] == "completed" {
-                "completed"
-            } else {
-                "failed"
-            };
-            let a2a_task = json!({
-                "id": a2a_id,
-                "kind": "task",
-                "status": { "state": state_str, "timestamp": now },
-                "artifacts": [{
-                    "artifactId": format!("art_{}", &Uuid::new_v4().simple().to_string()[..12]),
-                    "name": "octopai-routed-result",
-                    "parts": [
-                        { "kind": "text", "text": t["output_text"] },
-                        { "kind": "data", "data": {
-                            "provenance_hash": t["provenance_hash"],
-                            "ed25519_sig": t["ed25519_sig"],
-                            "pq_sig_fingerprint": t["pq_sig_fingerprint"],
-                            "bft_height": t["bft_height"],
-                            "latency_ms": t["latency_ms"],
-                            "review_status": t["review"]["status"],
-                        }}
-                    ]
-                }]
-            });
-            let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
-            let _ = conn.execute(
-                "INSERT INTO a2a_tasks (id, workspace_id, status, task_json, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![a2a_id, user.workspace_id, state_str, a2a_task.to_string(), now],
-            );
-            Ok(Json(rpc_ok(id, a2a_task)))
+                Err(e) => Ok(Json(rpc_err_from_api(id, &e))),
+            }
         }
         "tasks/get" => {
             let tid = params["id"].as_str().unwrap_or("");
@@ -668,35 +851,63 @@ pub async fn a2a_endpoint(
         }
         "tasks/cancel" => {
             let tid = params["id"].as_str().unwrap_or("");
-            let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
-            let row: Option<String> = conn
-                .query_row(
-                    "SELECT task_json FROM a2a_tasks WHERE id = ?1 AND workspace_id = ?2",
-                    params![tid, user.workspace_id],
-                    |r| r.get(0),
-                )
-                .optional()
-                .map_err(|e| ApiError::internal("a2a_c", e))?;
-            let Some(s) = row else {
+            let load = || -> ApiResult<Option<(Value, Option<String>)>> {
+                let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+                let row: Option<(String, Option<String>)> = conn
+                    .query_row(
+                        "SELECT task_json, task_id FROM a2a_tasks WHERE id = ?1 AND workspace_id = ?2",
+                        params![tid, user.workspace_id],
+                        |r| Ok((r.get(0)?, r.get(1)?)),
+                    )
+                    .optional()
+                    .map_err(|e| ApiError::internal("a2a_c", e))?;
+                Ok(row.map(|(task, routed)| {
+                    (
+                        serde_json::from_str(&task).unwrap_or_else(|_| json!({})),
+                        routed,
+                    )
+                }))
+            };
+            let Some((task, routed_id)) = load()? else {
                 return Ok(Json(rpc_err(id, -32001, "A2A task not found")));
             };
-            let mut v: Value = serde_json::from_str(&s).unwrap_or_else(|_| json!({}));
-            if matches!(
-                v["status"]["state"].as_str(),
-                Some("completed") | Some("failed") | Some("canceled")
-            ) {
+            if task["status"]["state"] != "working" {
                 return Ok(Json(rpc_err(
                     id,
                     -32002,
                     "Terminal task cannot be canceled",
                 )));
             }
-            v["status"]["state"] = json!("canceled");
-            let _ = conn.execute(
-                "UPDATE a2a_tasks SET status = 'canceled', task_json = ?1 WHERE id = ?2 AND workspace_id = ?3",
-                params![v.to_string(), tid, user.workspace_id],
-            );
-            Ok(Json(rpc_ok(id, v)))
+            let Some(routed_id) = routed_id else {
+                return Ok(Json(rpc_err(
+                    id,
+                    -32002,
+                    "Task is still starting and cannot be canceled yet; try again",
+                )));
+            };
+            if let Err(e) = crate::pipeline::cancel_task(&state, &user, &routed_id).await {
+                // It ended in the meantime: fall through and report its state.
+                if e.code != "conflict" {
+                    return Ok(Json(rpc_err_from_api(id, &e)));
+                }
+            }
+            // The A2A record is written just after the routed task has settled.
+            for _ in 0..40 {
+                match load()? {
+                    Some((t, _)) if t["status"]["state"] == "canceled" => {
+                        return Ok(Json(rpc_ok(id, t)))
+                    }
+                    Some((t, _)) if t["status"]["state"] == "working" => {
+                        tokio::time::sleep(Duration::from_millis(25)).await;
+                    }
+                    _ => break,
+                }
+            }
+            Ok(Json(rpc_err(
+                id,
+                -32002,
+                "Task ended before it could be canceled; read its state with tasks/get",
+            )))
         }
         _ => Ok(Json(rpc_err(
             id,
