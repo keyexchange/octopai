@@ -35,6 +35,8 @@ All notable changes to **OctopAI** are recorded in this file. The format follows
 - **Daily spend limit:** `providers.daily_spend_limit_usd_micros` (`OCTOPAI_DAILY_SPEND_LIMIT_USD_MICROS`) caps the real cost of model calls in any 24 hours. Mandates limit KEX, which is given back when a task fails or is rejected, so retries could spend real money without end. The default `0` keeps the old behaviour.
 - **Direct links between devices:** the new crate `octopai-link` carries encrypted messages between enrolled devices over UDP and serial streams, using several links at once and other enrolled devices as relays. A Bluetooth LE driver is included behind the `ble` feature. Tested on loopback, in-memory streams and pseudo-terminals. **No radio hardware has been tested yet**, neither LoRa modems nor Bluetooth. Session keys are not post-quantum, and there is no protection against jamming. See `docs/RADIO_LINKS.md`.
 - **Events between nodes:** a new `[links]` config section, off by default, carries events for chosen key expressions between nodes. They arrive with the type `link`. `GET /api/v1/links` shows each device and link, and `octopai-cli links` makes keys and certificates.
+- **Session-bound CSRF tokens:** `GET /api/v1/auth/csrf` binds the CSRF token hash (`sessions.csrf_hash`) to the active server-side session so tokens cannot be reused across sessions (resolving the `1.1.1` deferral note).
+- **CI and deployment baseline:** added `.github/workflows/ci.yml` for Linux and Windows checks, raised Kubernetes `terminationGracePeriodSeconds` and systemd `TimeoutStopSec` to `75` seconds, set `octopai-tls` secret `defaultMode: 288` (`0440`), and added RFC 6962 Merkle proof and `CapabilityGrant` delegation tests in `octopai-crypto`.
 
 ### Fixed
 
@@ -52,6 +54,8 @@ All notable changes to **OctopAI** are recorded in this file. The format follows
 - **Memory search under load:** scoring no longer blocks other requests, and the number of searches that run at once is limited (one per CPU, from 2 to 8), so a burst of searches cannot use up the node's memory. Tasks wait for a free slot instead of failing.
 - **Leftover rollback journal:** a database with a rollback journal left by a crash is recovered at startup.
 - **Database file mode:** on Unix, the database file is set to `0600` before the identity keys are written to it, not after.
+- **Model ID validation & built-in Wasm refresh:** aligned non-Gemini model ID validation across `POST /api/v1/providers` and `POST /api/v1/arms/{id}/model`, and refreshed built-in Wasm module bytecode on startup so upgraded nodes pick up kernel fixes.
+- **Rust crypto & SQLite dependency upgrades:** upgraded `fips204` to `0.5.2`, upgraded `rusqlite` to `0.44` (bundling SQLite `>= 3.54.0`), and replaced `rustls-pemfile` with `rustls::pki_types::pem::PemObject`.
 - **Cryptography and web test dependencies:** upgraded `ed25519-dalek` to `3.0.0` (removing `curve25519-dalek 4.1.3` / `RUSTSEC-2026-0620` and standardizing on `curve25519-dalek 5.1.0`), moved `serde_json` to `[dev-dependencies]` in `octopai-bft`, upgraded web dev dependencies (`vitest` `5.1.2`, `@vitest/coverage-v8` `5.1.2`, `jsdom` `29.1.1`, `tailwindcss` `4.3.5`, `@tailwindcss/vite` `4.3.5`) to clear npm audit advisories, and added `cargo-deny`, `npm audit`, MSRV `1.89`, container build, manifest validation, version lockstep, and Rust/web coverage thresholds to CI.
 
 ---

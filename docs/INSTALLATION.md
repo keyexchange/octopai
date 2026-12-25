@@ -96,6 +96,20 @@ cargo build --release --workspace
 ./target/release/octopai-node --config config/local_mesh.toml
 ```
 
+### `octopai-node` CLI Flags
+
+CLI flags are applied **after** TOML and `OCTOPAI_*` environment overrides (`Code defaults < TOML file < OCTOPAI_* env < CLI flags`):
+
+| Flag | Env Equivalent | Purpose |
+|---|---|---|
+| `--config <path>` | `OCTOPAI_CONFIG` | Path to a TOML configuration file |
+| `--bind <addr:port>` | `OCTOPAI_BIND` | Override listen socket address (for example `127.0.0.1:8443`) |
+| `--node-id <id>` | `OCTOPAI_NODE_ID` | Override node identifier |
+| `--data-dir <dir>` | `OCTOPAI_DATA_DIR` | Override SQLite WAL data directory |
+| `--tls-cert <path>` | `OCTOPAI_TLS_CERT` | Override PEM TLS certificate chain path |
+| `--tls-key <path>` | `OCTOPAI_TLS_KEY` | Override PEM TLS private key path |
+| `--version` / `--help` | — | Print binary version or usage help |
+
 ### Single-Binary + Static Bundle Layout
 
 To copy a built release to a server without Rust or Node.js installed, place the binaries in `/usr/local/bin`, configuration in `/etc/octopai`, static assets in `/opt/octopai`, and SQLite state in `/var/lib/octopai` (matching `config/production.toml` and `deploy/octopai.service`):
@@ -297,7 +311,7 @@ rehabilitate_floor = 0.80   # an admin rehabilitating an arm raises it to at lea
 
 ### Environment Variable Reference
 
-Environment variables override matching values from the TOML config file (invalid `OCTOPAI_*` values fail closed at startup; check `./target/release/octopai-node --help` and `config/production.toml` for exact precedence):
+Environment variables override matching values from the TOML config file (invalid `OCTOPAI_*` values fail closed at startup; check `./target/release/octopai-node --help` and `config/production.toml` for exact precedence). Note that `[background]`, `[trust]`, `[links]`, and `OCTOPAI_DAILY_SPEND_LIMIT_USD_MICROS` are `[Unreleased]` on `main` (see [CHANGELOG.md](../CHANGELOG.md)):
 
 | Variable | Required | Example / Default | Purpose |
 |---|---|---|---|
@@ -339,6 +353,7 @@ Environment variables override matching values from the TOML config file (invali
 | `OCTOPAI_TRUST_MIN` | No | `0.10` | Lowest trust score (`0..=1`, below the maximum). At startup, stored scores below it are permanently raised to it, with a warning in the log |
 | `OCTOPAI_TRUST_MAX` | No | `0.999` | Highest trust score (`0..=1`). At startup, stored scores above it are permanently lowered to it, with a warning in the log |
 | `OCTOPAI_TRUST_REHABILITATE_FLOOR` | No | `0.80` | Rehabilitating an arm raises its trust to at least this (between the minimum and maximum) |
+| `OCTOPAI_LINKS_ENABLED` | No | `false` | Overrides `[links].enabled` (`[Unreleased]` on `main`); enables encrypted direct links when `true` |
 | `OCTOPAI_WEB_DIR` | No | `web/dist` | Path to compiled Studio UI static files |
 | `OCTOPAI_DOCS_DIR` | No | `docs/site` | Path to interactive Docs SPA |
 | `OCTOPAI_BRAND_DIR` | No | `assets/brand` | Path to brand assets served under `/brand/*` |
@@ -508,11 +523,29 @@ curl -sf -H "Authorization: Bearer $OCTOPAI_API_KEY" http://127.0.0.1:8080/api/v
 curl -sf -H "Authorization: Bearer $OCTOPAI_API_KEY" \
   http://127.0.0.1:8080/api/v1/ledger/anchor > "anchor-$(date -u +%Y%m%dT%H%M%SZ).json"
 
-# 3. Take a consistent online SQLite snapshot
+# 3. Take a consistent online SQLite snapshot (on a host with sqlite3 installed)
 sqlite3 /var/lib/octopai/octopai.db ".backup '/var/backups/octopai-$(date -u +%Y%m%dT%H%M%SZ).db'"
 ```
 
-Store a backup of `OCTOPAI_MASTER_KEY` separately in your secrets manager. Without it, stored provider API keys cannot be decrypted after a restore (you would need to re-enter them).
+> **Container note:** The minimal Alpine runtime image built by `Containerfile` omits the `sqlite3` CLI (`ca-certificates`, `curl`, and `tzdata` only). To back up a containerized node, either run `sqlite3` from the host or an ephemeral maintenance container mounting `/var/lib/octopai`, or stop the container cleanly before copying the volume directory.
+
+Store a backup of `OCTOPAI_MASTER_KEY` separately in your secrets manager. Without it, stored provider API keys and sealed node signing keys cannot be decrypted after a restore.
+
+### Restore Procedure
+
+1. Stop `octopai-node` (or scale `StatefulSet/octopai` to `0` in Kubernetes) so no process holds the SQLite WAL open.
+2. Remove any leftover `octopai.db-wal` and `octopai.db-shm` files from `/var/lib/octopai` so stale WAL frames are never replayed over the restored snapshot.
+3. Copy the verified snapshot into `/var/lib/octopai/octopai.db` and enforce owner-only permissions (`chown octopai:octopai /var/lib/octopai/octopai.db && chmod 0600 /var/lib/octopai/octopai.db`).
+4. Ensure the exact matching `OCTOPAI_MASTER_KEY` (paired with that snapshot) is present in `/etc/octopai/octopai.env` or the Kubernetes Secret.
+5. Start `octopai-node` and confirm `GET /readyz` returns `ready: true`, `GET /api/v1/bft/verify` returns `valid: true`, and `GET /api/v1/ledger/verify` returns `balanced: true` and `chain_valid: true`.
+
+### Rollback Procedure
+
+Schema migrations in `crates/octopai-node/src/db.rs` (`migrate_v1_1`) are additive and forward-only; there is no automatic down-migration. To roll back a release cleanly:
+
+1. Stop the upgraded `octopai-node`.
+2. Restore the pre-upgrade SQLite backup taken before upgrading (following the Restore Procedure above, including removing `-wal`/`-shm` files).
+3. Restore the previous `octopai-node` binary (or container image digest) and matching static bundles (`web/dist`, `docs/site`, `assets/brand`), then start and re-verify `/readyz`, `/api/v1/bft/verify`, and `/api/v1/ledger/verify`.
 
 ### Upgrade Procedure
 

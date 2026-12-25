@@ -16,7 +16,7 @@ Thank you for helping build OctopAI and the KeyExchange.org ecosystem. This guid
 
 - **Bug reports:** Open a GitHub issue with your OS, `octopai-node` version, exact reproduction steps, and redacted logs (never paste API keys, cookies, or `OCTOPAI_MASTER_KEY`).
 - **Security vulnerabilities:** Do **not** open a public issue. Follow the coordinated disclosure steps in [SECURITY.md](SECURITY.md).
-- **Documentation & examples:** Clarify guides in `docs/`, add tested `curl` snippets, or improve accessibility in `docs/site/`.
+- **Documentation & examples:** Clarify guides in `docs/`, add tested [`curl`](https://curl.se/download.html) snippets, or improve accessibility in `docs/site/`.
 - **Code & adapters:** Fix bugs, write deterministic Wasm kernels, add optional provider adapters, or expand property and integration tests.
 
 ---
@@ -123,9 +123,9 @@ OctopAI follows **Semantic Versioning 2.0.0**:
 ## Pull Request Checklist
 
 - [ ] Change matches the scope of a linked issue or stays small and focused.
-- [ ] `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo test --workspace` pass.
+- [ ] `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, and `cargo test --workspace --locked` pass.
 - [ ] `web/` type-check, tests, and build pass (if frontend files changed).
-- [ ] New or changed endpoints are reflected in [docs/API_REFERENCE.md](docs/API_REFERENCE.md) and [docs/site/index.html](docs/site/index.html).
+- [ ] New or changed endpoints are reflected in [docs/API_REFERENCE.md](docs/API_REFERENCE.md) and [docs/site/data.js](docs/site/data.js).
 - [ ] No secrets, private keys, local machine paths, or personal data appear in the diff.
 - [ ] Component status tables accurately distinguish `IMPLEMENTED`, `PROTOTYPE`, and `PLANNED`.
 - [ ] Docs note whether any latency or sizing number is a **design budget**, a **formula**, or a **measured** result with reproduction steps.

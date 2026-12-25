@@ -159,7 +159,7 @@ Run deterministic, zero-I/O WebAssembly actors inside `wasmi`:
 ### 2.9 Settings
 
 - **Providers (`admin`):** Connect optional LLM adapters (`openai_compat` for Ollama, `llama.cpp`, `BitNet.cpp`, `mistral.rs`, vLLM, OpenAI; `anthropic`; `gemini`) or register `qdrant` / `zenoh_rest` endpoints (registration only in `v1.1.1`; live sync and forwarding are planned). API keys are encrypted with AES-256-GCM; after saving, you only ever see `has_api_key` and a masked hint like `••••1234`.
-- **API Keys:** Mint scoped `oct_...` Bearer keys (`viewer`, `agent`, or `operator` in Studio; `admin` API keys can also be minted via `octopai-cli` or `POST /api/v1/auth/api-keys` with `role: "admin"` by an admin — keys can never exceed your own role). Copy the key immediately—it is displayed once and stored only as a BLAKE3 hash.
+- **API Keys:** Mint scoped `oct_...` Bearer keys (`viewer`, `agent`, or `operator` in Studio; `admin` API keys can be minted via `POST /api/v1/auth/api-keys` with `role: "admin"` using a signed-in admin browser session — API keys cannot create or revoke API keys, and keys can never exceed your own role). Copy the key immediately—it is displayed once and stored only as a BLAKE3 hash.
 - **Users (`admin`):** Create workspace users and deactivate accounts (immediately revoking all sessions and API keys).
 - **Audit Log (`admin`):** Review security and administrative events with zero secrets logged.
 

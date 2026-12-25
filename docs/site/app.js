@@ -15,6 +15,13 @@
   let REDUCED_MOTION = Boolean(motionQuery && motionQuery.matches);
   const utf8 = new TextEncoder();
 
+  // ---------- Offline file:// handling for "Open Studio" ----------
+  const openStudioLink = document.getElementById("open-studio-link");
+  if (openStudioLink && window.location && window.location.protocol === "file:") {
+    openStudioLink.setAttribute("href", "http://127.0.0.1:8080/");
+    openStudioLink.setAttribute("title", "Start octopai-node locally to open Studio at http://127.0.0.1:8080/");
+  }
+
   // ---------- Safe DOM & SVG helpers ----------
   function el(tag, attrs, children) {
     const node = document.createElement(tag);
@@ -1800,7 +1807,7 @@
           el("td", { text: comp }),
           el("td", { text: tier }),
           el("td", { text: scope }),
-          el("td", null, [el("span", { class: st === "IMPLEMENTED" ? "tag tag-impl" : "tag tag-plan", text: st })])
+          el("td", null, [el("span", { class: st === "IMPLEMENTED" ? "tag tag-impl" : st === "UNTESTED" ? "tag tag-untested" : "tag tag-plan", text: st })])
         ])
       ));
       expBody.replaceChildren(el("div", { class: "table-wrap" }, [
@@ -1882,6 +1889,21 @@
   const sections = Array.from(document.querySelectorAll(".doc-section"));
   let activeAudience = "all";
 
+  function collectLeafValues(val, out) {
+    if (val === null || val === undefined) return;
+    if (typeof val === "string" || typeof val === "number" || typeof val === "boolean") {
+      out.push(String(val));
+      return;
+    }
+    if (Array.isArray(val)) {
+      for (const item of val) collectLeafValues(item, out);
+      return;
+    }
+    if (typeof val === "object") {
+      for (const v of Object.values(val)) collectLeafValues(v, out);
+    }
+  }
+
   const EXPLORER_INDEX = [
     ["endpoints", DATA.ENDPOINTS],
     ["crates", DATA.CRATES],
@@ -1889,10 +1911,14 @@
     ["config", DATA.CONFIG_VARS],
     ["matrix", DATA.MATRIX],
     ["errors", DATA.ERROR_CODES]
-  ].map(([tab, rows]) => ({
-    tab,
-    text: JSON.stringify(rows).toLowerCase()
-  }));
+  ].map(([tab, rows]) => {
+    const parts = [];
+    collectLeafValues(rows, parts);
+    return {
+      tab,
+      text: parts.join(" ").toLowerCase()
+    };
+  });
 
   function clearMarks() {
     document.querySelectorAll("mark.search-mark").forEach((m) => {
@@ -1942,6 +1968,8 @@
     return hits;
   }
 
+  let globalSyncedEpQuery = false;
+
   function applyFilters(opts) {
     const syncEndpointQuery = Boolean(opts && opts.syncEndpointQuery);
     clearMarks();
@@ -1951,8 +1979,15 @@
       setExpTab(matchingTabs[0].tab);
     }
     if (syncEndpointQuery && epQuery && activeExpTab === "endpoints") {
-      epQuery.value = q;
-      renderExplorer();
+      if (q) {
+        epQuery.value = q;
+        globalSyncedEpQuery = true;
+        renderExplorer();
+      } else if (globalSyncedEpQuery) {
+        epQuery.value = "";
+        globalSyncedEpQuery = false;
+        renderExplorer();
+      }
     }
     let shown = 0;
     let totalHits = 0;

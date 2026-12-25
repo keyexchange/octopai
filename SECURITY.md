@@ -5,7 +5,7 @@
 > **TL;DR**
 > - **Report vulnerabilities privately** to `ash@keyexchange.org` with subject `[SECURITY] OctopAI`. Do not file public GitHub issues for unpatched flaws.
 > - **Supported version:** `1.1.x` receives security fixes (`1.0.x` users should upgrade to `1.1.1`).
-> - **Core defenses:** `#![forbid(unsafe_code)]` across all 8 Rust crates, hybrid Ed25519 + FIPS 204 ML-DSA-65 signatures, Argon2id passwords, AES-256-GCM encrypted provider keys, `rustls` TLS 1.3 / 1.2, strict CSP, CSRF tokens, RBAC + workspace isolation, SSRF guards, and a zero-import fuel-metered [`wasmi`](https://github.com/wasmi-labs/wasmi) sandbox.
+> - **Core defenses:** `#![forbid(unsafe_code)]` across all 9 Rust crates, hybrid Ed25519 + FIPS 204 ML-DSA-65 signatures, Argon2id passwords, AES-256-GCM encrypted provider keys, `rustls` TLS 1.3 / 1.2, strict CSP, CSRF tokens, RBAC + workspace isolation, SSRF guards, and a zero-import fuel-metered [`wasmi`](https://github.com/wasmi-labs/wasmi) sandbox.
 > - **Known limits in `v1.1.1`:** OAuth2/OIDC SSO, WebAuthn MFA, live HIBP password lookups, and native [Firecracker](https://firecracker-microvm.github.io/) microVM orchestration are `PLANNED`, not yet built in.
 
 ---
@@ -22,7 +22,7 @@
 
 ## Reporting a Vulnerability
 
-1. Email **ash@keyexchange.org** with the subject line `[SECURITY] OctopAI: <short summary>`.
+1. Open a [GitHub Private Vulnerability Report](https://github.com/keyexchange/octopai/security/advisories/new) (preferred for encrypted transport on GitHub), or email **ash@keyexchange.org** with the subject line `[SECURITY] OctopAI: <short summary>`. *(No PGP key is currently published; use GitHub Private Vulnerability Reporting when you want end-to-end platform confidentiality.)*
 2. Include the affected version, component or endpoint, impact assessment, and minimal reproduction steps. Omit any real user data or live credentials.
 3. **Target response timeline:**
    - Initial acknowledgment: within **48 hours** (business days).

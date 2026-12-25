@@ -23,7 +23,11 @@ In `v1.1.1` (December 2026), OctopAI keeps the 5-tier model and sharpens it so a
 | **2. Mesh & Consensus** | Kafka, NATS, Zenoh, Malachite | WAL-backed [Zenoh](https://zenoh.io/docs/getting-started/installation/)-style key-expression mesh, HTTPS peer registry & status probing, OctopAI-BFT (Tendermint/Simplex-inspired), `zenoh_rest` registration | Pure Rust, zero JVM broker dependency, deterministic finality |
 | **1. Sandbox & Ledger** | Firecracker, WasmEdge, wasmCloud, Substrate | [`wasmi`](https://github.com/wasmi-labs/wasmi) fuel-metered Wasm sandbox, KeyExchange `i128` double-entry ledger (`x402` + AP2), [SQLite](https://www.sqlite.org/download.html) WAL, Substrate Merkle anchor export | Zero `unsafe` in workspace crates, exact integer accounting, hybrid PQ crypto |
 
-> **Note on Blueprint targets:** The Blueprint's `300 ms` loop (`150 ms STT + 50 ms reasoning + 100 ms TTS`), `600+` concurrent agents, and `70 credits/M records` figures are **architectural design targets**, not claimed `v1.1.1` benchmark results. Measure your own node using `/api/v1/status`, `/api/v1/voice/probe`, and `/metrics`.
+> **Note on Blueprint targets:** The Blueprint's `300 ms` voice loop (`150 ms STT + 50 ms reasoning + 100 ms TTS`), `600+` concurrent agents, `90%+` retrieval accuracy, `7×` faster deployment, and `70 credits/M records` figures are **architectural design targets**, not claimed `v1.1.1` benchmark results (there is no load/benchmark harness in the repository). Measure your own node using `/api/v1/status`, `/api/v1/voice/probe`, and `/metrics`.
+>
+> **Release scope:** This document covers `1.1.1` plus `[Unreleased]` features on `main` (background tasks, configurable `[trust]` updates, `octopai-link` direct links, and server-enforced `x402` challenges); see [CHANGELOG.md](../CHANGELOG.md).
+>
+> **Library primitives not yet wired into HTTP routes:** `crates/octopai-crypto` also includes tested UCAN-style signed, expiring, attenuable `CapabilityGrant` delegation chains (`MAX_CAPABILITY_CHAIN_DEPTH = 8`); HTTP route integration for capability grants is `PLANNED`.
 
 ---
 
