@@ -133,6 +133,17 @@ fn write_secret(path: &Path, text: &str) -> Result<()> {
         .with_context(|| format!("cannot write {}", path.display()))
 }
 
+/// Run a `links` command on a thread with room for ML-DSA. Without optimization, its keys and
+/// signatures need more stack than the 1 MiB that Windows gives a program's first thread.
+fn run_links_with_room(command: LinksCommand) -> Result<()> {
+    std::thread::Builder::new()
+        .stack_size(8 * 1024 * 1024)
+        .spawn(move || run_links(command))
+        .context("cannot start a thread")?
+        .join()
+        .map_err(|_| anyhow::anyhow!("the command failed unexpectedly"))?
+}
+
 fn run_links(command: LinksCommand) -> Result<()> {
     match command {
         LinksCommand::FleetKey { out, public } => {
@@ -304,7 +315,7 @@ async fn main() -> Result<()> {
             let rep = context_delta(&previous, &current, 0.02, qm)?;
             println!("{}", serde_json::to_string_pretty(&rep)?);
         }
-        Command::Links(command) => run_links(command)?,
+        Command::Links(command) => run_links_with_room(command)?,
         Command::KeygenMaster => {
             println!("{}", random_hex(32));
         }

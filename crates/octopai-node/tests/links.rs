@@ -444,7 +444,8 @@ fn the_command_line_makes_usable_keys_and_certificates() {
         path("c.json"),
     );
     let make_fleet = ["links", "fleet-key", "--out", &fleet, "--public", &public];
-    assert!(cli(&make_fleet).0);
+    let (ok, text) = cli(&make_fleet);
+    assert!(ok, "{text}");
     let before = std::fs::read(&fleet).unwrap();
     assert!(!cli(&make_fleet).0, "a key is never replaced");
     assert_eq!(std::fs::read(&fleet).unwrap(), before);
