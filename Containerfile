@@ -52,10 +52,9 @@ COPY assets/brand/ /opt/octopai/brand/
 # local non-TLS runs do not fail looking for /etc/octopai/tls/tls.crt.
 COPY config/production.toml /etc/octopai/production.toml
 
+# Avoid baking policy knobs (rate limits, public registration) into ENV here so a mounted
+# `--config` TOML file is not silently overridden; pass `-e OCTOPAI_*` at runtime to override.
 ENV OCTOPAI_ENV=production \
-    OCTOPAI_ALLOW_PUBLIC_REGISTRATION=false \
-    OCTOPAI_RATE_LIMIT_PER_MINUTE=180 \
-    OCTOPAI_AUTH_RATE_LIMIT_PER_MINUTE=15 \
     OCTOPAI_WEB_DIR=/opt/octopai/web \
     OCTOPAI_DOCS_DIR=/opt/octopai/docs \
     OCTOPAI_BRAND_DIR=/opt/octopai/brand \

@@ -92,6 +92,7 @@ services:
       - "127.0.0.1:6333:6333"
     volumes:
       - qdrant_data:/qdrant/storage
+      - qdrant_snapshots:/qdrant/snapshots
     read_only: true
     tmpfs:
       - /tmp:size=64m,noexec,nosuid
@@ -121,4 +122,5 @@ volumes:
   octopai_alpha_data:
   octopai_beta_data:
   qdrant_data:
+  qdrant_snapshots:
   ollama_data:

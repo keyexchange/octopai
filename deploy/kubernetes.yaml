@@ -132,8 +132,8 @@ spec:
           requests:
             storage: 10Gi
 ---
-# Protects the single-replica SQLite pod from uncoordinated voluntary evictions.
-# For planned node maintenance, drain with explicit operator approval or temporary scale-down.
+# Uses maxUnavailable: 1 for the default single-replica SQLite deployment so planned node
+# maintenance drains do not deadlock. Switch to minAvailable: 1 if running replicas >= 2.
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
@@ -141,7 +141,7 @@ metadata:
   labels:
     app.kubernetes.io/name: octopai
 spec:
-  minAvailable: 1
+  maxUnavailable: 1
   selector:
     matchLabels:
       app.kubernetes.io/name: octopai
@@ -211,7 +211,14 @@ spec:
           port: 53
         - protocol: TCP
           port: 53
-    # Allow outbound HTTPS to configured LLM providers and peers (narrow with ipBlock if desired)
+    # Allow outbound HTTPS (cloud LLM providers / peers), peer TLS (8443), Ollama (11434),
+    # and Qdrant (6333). Narrow destinations with ipBlock or podSelector for stricter clusters.
     - ports:
         - protocol: TCP
           port: 443
+        - protocol: TCP
+          port: 8443
+        - protocol: TCP
+          port: 11434
+        - protocol: TCP
+          port: 6333
