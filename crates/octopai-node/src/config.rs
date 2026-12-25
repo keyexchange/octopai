@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct AppConfig {
     pub node: NodeConfig,
     pub security: SecurityConfig,
@@ -53,7 +53,7 @@ impl MemorySharing {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct ProvidersConfig {
     /// Whether recalled memories may be sent to external model providers.
     pub memory_sharing: MemorySharing,
@@ -81,7 +81,7 @@ impl Default for ProvidersConfig {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct ReviewConfig {
     /// Refund the held fee when reviewers reject the answer.
     pub refund_on_reject: bool,
@@ -93,7 +93,7 @@ pub struct ReviewConfig {
 
 /// Tasks submitted with `POST /api/v1/tasks`, whose caller does not wait for the answer.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct BackgroundConfig {
     /// Background tasks that may run at once. Separate from the slots of ordinary tasks, so long
     /// work cannot block short work.
@@ -124,7 +124,7 @@ impl Default for ReviewConfig {
 /// How an arm's trust score moves. Trust is one of the inputs to routing (see
 /// `RoutingStrategy::weights`) and is kept between `min` and `max`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct TrustConfig {
     /// Added when a task completes without an approving review (not reviewed, or inconclusive).
     pub completed_delta: f64,
@@ -393,7 +393,7 @@ impl LinksConfig {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct NodeConfig {
     pub id: String,
     pub fabric_name: String,
@@ -423,7 +423,7 @@ impl Default for NodeConfig {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct SecurityConfig {
     pub allowed_origins: Vec<String>,
     pub trusted_proxies: Vec<String>,
@@ -470,14 +470,14 @@ impl Default for SecurityConfig {
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct TlsConfig {
     pub cert_path: Option<PathBuf>,
     pub key_path: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct MemoryConfig {
     pub working_budget_tokens: usize,
 }
@@ -491,7 +491,7 @@ impl Default for MemoryConfig {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct VoiceConfig {
     pub budget_ms: u64,
     pub stt_budget_ms: u64,
@@ -634,6 +634,14 @@ impl AppConfig {
         if let Ok(v) = std::env::var("OCTOPAI_MAX_STREAMS_PER_USER") {
             if let Some(n) = parse_u32_env("OCTOPAI_MAX_STREAMS_PER_USER", &v)? {
                 self.security.max_streams_per_user = n;
+            }
+        }
+        if let Ok(v) = std::env::var("OCTOPAI_STREAM_RECHECK_SECONDS") {
+            if !v.trim().is_empty() {
+                self.security.stream_recheck_seconds =
+                    v.trim().parse::<u64>().with_context(|| {
+                        "invalid OCTOPAI_STREAM_RECHECK_SECONDS; set an integer 1..=3600"
+                    })?;
             }
         }
         if let Ok(v) = std::env::var("OCTOPAI_FORCE_SECURE_COOKIES") {
@@ -1219,5 +1227,29 @@ working_budget_tokens = 2048
         none.links.udp.clear();
         none.links.serial.clear();
         assert!(none.validate().is_err());
+    }
+
+    #[test]
+    fn config_rejects_unknown_top_level_and_nested_keys() {
+        for bad in [
+            "unknown_top = true\n",
+            "[unknown_section]\nfoo = 1\n",
+            "[node]\nid = \"n\"\nbin_addr = \"127.0.0.1:8080\"\n",
+            "[security]\nallow_public_reg = true\n",
+            "[tls]\ncert = \"a.pem\"\n",
+            "[memory]\nbudget = 1024\n",
+            "[voice]\nbudget = 300\n",
+            "[providers]\nmax_tokens = 512\n",
+            "[review]\nreviewers = 2\n",
+            "[background]\nmax_slots = 8\n",
+            "[trust]\nreject_delta = -0.02\n",
+        ] {
+            let err = toml::from_str::<AppConfig>(bad)
+                .expect_err(&format!("must reject unknown key in:\n{bad}"));
+            assert!(
+                err.to_string().contains("unknown field"),
+                "unexpected error for {bad}: {err}"
+            );
+        }
     }
 }

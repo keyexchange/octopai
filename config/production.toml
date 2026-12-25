@@ -34,6 +34,7 @@ max_registered_workspaces = 100
 # Live event streams and voice sockets: whole node, and per user.
 max_streams_total = 256
 max_streams_per_user = 8
+stream_recheck_seconds = 30
 force_secure_cookies = true
 
 [tls]

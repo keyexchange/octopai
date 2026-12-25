@@ -7,6 +7,8 @@ Wants=network-online.target
 Type=simple
 User=octopai
 Group=octopai
+# Optional '-' prefix lets systemd start even without an env file; octopai-node still fails
+# closed in production mode if OCTOPAI_MASTER_KEY is unset. Remove '-' to fail in systemd instead.
 EnvironmentFile=-/etc/octopai/octopai.env
 ExecStart=/usr/local/bin/octopai-node --config /etc/octopai/production.toml
 Restart=on-failure
@@ -18,6 +20,8 @@ WorkingDirectory=/var/lib/octopai
 # Hardening
 NoNewPrivileges=yes
 PrivateTmp=yes
+# PrivateDevices=yes blocks /dev/tty* access; if enabling [links.serial] radio links, set
+# PrivateDevices=no and grant explicit DeviceAllow=/dev/ttyUSB0 rw (or your serial device path).
 PrivateDevices=yes
 PrivateIPC=yes
 ProtectSystem=strict

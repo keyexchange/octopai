@@ -118,12 +118,19 @@ async fn shutdown_signal() {
 #[tokio::main]
 async fn main() -> Result<()> {
     let _ = tls_provider().install_default();
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| EnvFilter::new("info,octopai=info")),
-        )
-        .init();
+    let env_filter =
+        EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info,octopai=info"));
+    let json_logs = std::env::var("OCTOPAI_LOG_FORMAT")
+        .map(|v| v.trim().eq_ignore_ascii_case("json"))
+        .unwrap_or(false);
+    if json_logs {
+        tracing_subscriber::fmt()
+            .json()
+            .with_env_filter(env_filter)
+            .init();
+    } else {
+        tracing_subscriber::fmt().with_env_filter(env_filter).init();
+    }
 
     let cli = Cli::parse();
     let mut cfg = AppConfig::load(cli.config.as_deref())?;
@@ -267,6 +274,19 @@ async fn main() -> Result<()> {
             unfinished,
             "shutdown wait ended with routed tasks still running; their held fees are refunded at next start"
         );
+    }
+    match state.checkpoint_wal() {
+        Ok((busy, log_frames, checkpointed)) => {
+            tracing::info!(
+                busy,
+                log_frames,
+                checkpointed,
+                "SQLite WAL checkpointed on shutdown"
+            );
+        }
+        Err(e) => {
+            tracing::warn!(error = %e, "SQLite WAL checkpoint on shutdown failed");
+        }
     }
     Ok(())
 }

@@ -96,7 +96,11 @@ pub fn open_and_init(
             db_path,
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         ) {
-            let _ = ro.execute_batch("PRAGMA busy_timeout = 5000; PRAGMA trusted_schema = OFF;");
+            if let Err(e) =
+                ro.execute_batch("PRAGMA busy_timeout = 5000; PRAGMA trusted_schema = OFF;")
+            {
+                tracing::warn!(error = %e, "failed to set read-only SQLite pragmas during preflight");
+            }
             if let Err(e) = refuse_unmigrated_1_0_database(&ro) {
                 if e.downcast_ref::<rusqlite::Error>().is_none() {
                     return Err(e); // the 1.0.x refusal

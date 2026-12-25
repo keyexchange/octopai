@@ -22,6 +22,7 @@ use state::{security_middleware, SharedState};
 use std::time::Duration;
 use tower_http::limit::RequestBodyLimitLayer;
 use tower_http::timeout::TimeoutLayer;
+use tower_http::trace::TraceLayer;
 
 /// Build the complete Axum router with strict `GET`/`POST` routes, body limits,
 /// request timeout, and global security/CORS/CSP/rate-limit middleware.
@@ -210,6 +211,7 @@ pub fn build_router(state: SharedState) -> Router {
             StatusCode::REQUEST_TIMEOUT,
             Duration::from_secs(60),
         ))
+        .layer(TraceLayer::new_for_http())
         .layer(middleware::from_fn_with_state(
             state.clone(),
             security_middleware,

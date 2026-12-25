@@ -9,8 +9,9 @@ use crate::routes_fabric::{
     CreateMemoryReq, RouteTaskReq, WasmExecReq,
 };
 use crate::state::{
-    authenticate, can_see_mesh_event, check_model_name, stream_credential, AuthUser, Role,
-    SharedState, StreamCredential, StreamPermit, MAX_MEMORY_QUERY_BYTES, MEMORY_SEARCH_WAIT,
+    authenticate, can_see_mesh_event, check_model_name, require_default_workspace,
+    stream_credential, AppState, AuthUser, Role, SharedState, StreamCredential, StreamPermit,
+    MAX_MEMORY_QUERY_BYTES, MEMORY_SEARCH_WAIT,
 };
 use axum::body::Body;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
@@ -56,64 +57,68 @@ pub async fn mesh_events(
     headers: HeaderMap,
     Query(q): Query<MeshQuery>,
 ) -> ApiResult<Json<Value>> {
-    let user = authenticate(&state, &headers, Role::Viewer, false)?;
-    let pattern = q
-        .key_expr
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .unwrap_or("**");
-    validate_key_expr(pattern, true).map_err(|e| ApiError::bad_request(e.to_string()))?;
-    let lim = q.limit.unwrap_or(50).clamp(1, 200);
-    let is_default_ws = i64::from(user.workspace_id == db::DEFAULT_WORKSPACE);
-    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
-    let mut stmt = conn
-        .prepare(
-            "SELECT seq, id, workspace_id, key_expr, event_type, payload_json, created_at
-             FROM mesh_events
-             WHERE workspace_id = ?1
-                OR (workspace_id = '' AND (?2 = 1 OR event_type = 'bft'))
-             ORDER BY seq DESC LIMIT 500",
-        )
-        .map_err(|e| ApiError::internal("mesh_q", e))?;
-    let mut topic_counts: BTreeMap<String, usize> = BTreeMap::new();
-    let mut events = Vec::new();
-    let rows = stmt
-        .query_map(params![user.workspace_id, is_default_ws], |r| {
-            Ok((
-                r.get::<_, i64>(0)?,
-                r.get::<_, String>(1)?,
-                r.get::<_, String>(2)?,
-                r.get::<_, String>(3)?,
-                r.get::<_, String>(4)?,
-                r.get::<_, String>(5)?,
-                r.get::<_, String>(6)?,
-            ))
+    state
+        .run_blocking(move |state| {
+            let user = authenticate(state, &headers, Role::Viewer, false)?;
+            let pattern = q
+                .key_expr
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("**");
+            validate_key_expr(pattern, true).map_err(|e| ApiError::bad_request(e.to_string()))?;
+            let lim = q.limit.unwrap_or(50).clamp(1, 200);
+            let is_default_ws = i64::from(user.workspace_id == db::DEFAULT_WORKSPACE);
+            let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+            let mut stmt = conn
+                .prepare(
+                    "SELECT seq, id, workspace_id, key_expr, event_type, payload_json, created_at
+                     FROM mesh_events
+                     WHERE workspace_id = ?1
+                        OR (workspace_id = '' AND (?2 = 1 OR event_type = 'bft'))
+                     ORDER BY seq DESC LIMIT 500",
+                )
+                .map_err(|e| ApiError::internal("mesh_q", e))?;
+            let mut topic_counts: BTreeMap<String, usize> = BTreeMap::new();
+            let mut events = Vec::new();
+            let rows = stmt
+                .query_map(params![user.workspace_id, is_default_ws], |r| {
+                    Ok((
+                        r.get::<_, i64>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, String>(2)?,
+                        r.get::<_, String>(3)?,
+                        r.get::<_, String>(4)?,
+                        r.get::<_, String>(5)?,
+                        r.get::<_, String>(6)?,
+                    ))
+                })
+                .map_err(|e| ApiError::internal("mesh_m", e))?;
+            for row in rows.flatten() {
+                let (seq, id, ws_id, ke, et, pj, ts) = row;
+                if !key_expr_matches(pattern, &ke) {
+                    continue;
+                }
+                *topic_counts.entry(ke.clone()).or_insert(0) += 1;
+                if events.len() < lim {
+                    events.push(json!({
+                        "seq": seq,
+                        "id": id,
+                        "workspace_id": ws_id,
+                        "key_expr": ke,
+                        "event_type": et,
+                        "payload": serde_json::from_str::<Value>(&pj).unwrap_or(Value::Null),
+                        "created_at": ts,
+                    }));
+                }
+            }
+            let topics: Vec<Value> = topic_counts
+                .into_iter()
+                .map(|(k, c)| json!({ "key_expr": k, "count": c }))
+                .collect();
+            Ok(Json(json!({ "events": events, "topics": topics })))
         })
-        .map_err(|e| ApiError::internal("mesh_m", e))?;
-    for row in rows.flatten() {
-        let (seq, id, ws_id, ke, et, pj, ts) = row;
-        if !key_expr_matches(pattern, &ke) {
-            continue;
-        }
-        *topic_counts.entry(ke.clone()).or_insert(0) += 1;
-        if events.len() < lim {
-            events.push(json!({
-                "seq": seq,
-                "id": id,
-                "workspace_id": ws_id,
-                "key_expr": ke,
-                "event_type": et,
-                "payload": serde_json::from_str::<Value>(&pj).unwrap_or(Value::Null),
-                "created_at": ts,
-            }));
-        }
-    }
-    let topics: Vec<Value> = topic_counts
-        .into_iter()
-        .map(|(k, c)| json!({ "key_expr": k, "count": c }))
-        .collect();
-    Ok(Json(json!({ "events": events, "topics": topics })))
+        .await
 }
 
 #[derive(Deserialize)]
@@ -127,24 +132,28 @@ pub async fn mesh_publish(
     headers: HeaderMap,
     Json(req): Json<MeshPublishReq>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
-    let user = authenticate(&state, &headers, Role::Operator, true)?;
-    let ke = req.key_expr.trim();
-    validate_key_expr(ke, false).map_err(|e| ApiError::bad_request(e.to_string()))?;
-    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
-    let ev = state
-        .emit_workspace_event(&conn, &user.workspace_id, ke, "mesh", req.payload)
-        .ok_or_else(|| ApiError::internal("mesh_pub", "failed to persist event"))?;
-    db::record_audit(
-        &conn,
-        &user.username,
-        user.role.as_str(),
-        &user.workspace_id,
-        "mesh.publish",
-        ke,
-        "ok",
-        &ev.id,
-    );
-    Ok((StatusCode::CREATED, Json(json!({ "event": ev }))))
+    state
+        .run_blocking(move |state| {
+            let user = authenticate(state, &headers, Role::Operator, true)?;
+            let ke = req.key_expr.trim();
+            validate_key_expr(ke, false).map_err(|e| ApiError::bad_request(e.to_string()))?;
+            let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+            let ev = state
+                .emit_workspace_event(&conn, &user.workspace_id, ke, "mesh", req.payload)
+                .ok_or_else(|| ApiError::internal("mesh_pub", "failed to persist event"))?;
+            db::record_audit(
+                &conn,
+                &user.username,
+                user.role.as_str(),
+                &user.workspace_id,
+                "mesh.publish",
+                ke,
+                "ok",
+                &ev.id,
+            );
+            Ok((StatusCode::CREATED, Json(json!({ "event": ev }))))
+        })
+        .await
 }
 
 /// Direct links to other nodes. They belong to the node as a whole, so only the default workspace
@@ -153,25 +162,34 @@ pub async fn links_status(
     State(state): State<SharedState>,
     headers: HeaderMap,
 ) -> ApiResult<Json<Value>> {
-    let user = authenticate(&state, &headers, Role::Viewer, false)?;
-    if user.workspace_id != db::DEFAULT_WORKSPACE {
-        return Err(ApiError::forbidden(
-            "Only members of the node's default workspace can see its links.",
-        ));
-    }
-    Ok(Json(match state.links.get() {
-        Some(links) => links.status(&state.config.links),
-        None => json!({ "enabled": false }),
-    }))
+    state
+        .run_blocking(move |state| {
+            let user = authenticate(state, &headers, Role::Viewer, false)?;
+            if user.workspace_id != db::DEFAULT_WORKSPACE {
+                return Err(ApiError::forbidden(
+                    "Only members of the node's default workspace can see its links.",
+                ));
+            }
+            Ok(Json(match state.links.get() {
+                Some(links) => links.status(&state.config.links),
+                None => json!({ "enabled": false }),
+            }))
+        })
+        .await
 }
 
 pub async fn sse_events(
     State(state): State<SharedState>,
     headers: HeaderMap,
 ) -> ApiResult<Sse<impl Stream<Item = Result<Event, Infallible>>>> {
-    let user = authenticate(&state, &headers, Role::Viewer, false)?;
-    let cred = stream_credential(&state, &headers)
-        .ok_or_else(|| ApiError::unauthorized("Please sign in to continue."))?;
+    let (user, cred) = state
+        .run_blocking(move |state| {
+            let user = authenticate(state, &headers, Role::Viewer, false)?;
+            let cred = stream_credential(state, &headers)
+                .ok_or_else(|| ApiError::unauthorized("Please sign in to continue."))?;
+            Ok((user, cred))
+        })
+        .await?;
     let permit = state.open_stream(&user.id)?;
     let user_ws = user.workspace_id;
     let rx = state.events_tx.subscribe();
@@ -219,33 +237,37 @@ pub async fn mcp_catalog(
     State(state): State<SharedState>,
     headers: HeaderMap,
 ) -> ApiResult<Json<Value>> {
-    let user = authenticate(&state, &headers, Role::Viewer, false)?;
-    let mut cat = mcp_builtin_catalog();
-    // Externally registered MCP servers are operator configuration; other workspaces see none.
-    let servers: Vec<Value> = if user.workspace_id == db::DEFAULT_WORKSPACE {
-        let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
-        let mut stmt = conn
-            .prepare("SELECT id, name, url, description, created_at FROM mcp_servers ORDER BY created_at DESC")
-            .map_err(|e| ApiError::internal("mcp_q", e))?;
-        let rows = stmt
-            .query_map([], |r| {
-                Ok(json!({
-                    "id": r.get::<_, String>(0)?,
-                    "name": r.get::<_, String>(1)?,
-                    "url": r.get::<_, String>(2)?,
-                    "description": r.get::<_, String>(3)?,
-                    "created_at": r.get::<_, String>(4)?,
-                }))
-            })
-            .map_err(|e| ApiError::internal("mcp_m", e))?
-            .filter_map(Result::ok)
-            .collect();
-        rows
-    } else {
-        Vec::new()
-    };
-    cat["external_servers"] = json!(servers);
-    Ok(Json(cat))
+    state
+        .run_blocking(move |state| {
+            let user = authenticate(state, &headers, Role::Viewer, false)?;
+            let mut cat = mcp_builtin_catalog();
+            // Externally registered MCP servers are operator configuration; other workspaces see none.
+            let servers: Vec<Value> = if user.workspace_id == db::DEFAULT_WORKSPACE {
+                let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+                let mut stmt = conn
+                    .prepare("SELECT id, name, url, description, created_at FROM mcp_servers ORDER BY created_at DESC")
+                    .map_err(|e| ApiError::internal("mcp_q", e))?;
+                let rows = stmt
+                    .query_map([], |r| {
+                        Ok(json!({
+                            "id": r.get::<_, String>(0)?,
+                            "name": r.get::<_, String>(1)?,
+                            "url": r.get::<_, String>(2)?,
+                            "description": r.get::<_, String>(3)?,
+                            "created_at": r.get::<_, String>(4)?,
+                        }))
+                    })
+                    .map_err(|e| ApiError::internal("mcp_m", e))?
+                    .filter_map(Result::ok)
+                    .collect();
+                rows
+            } else {
+                Vec::new()
+            };
+            cat["external_servers"] = json!(servers);
+            Ok(Json(cat))
+        })
+        .await
 }
 
 #[derive(Deserialize)]
@@ -260,38 +282,45 @@ pub async fn create_mcp_server(
     headers: HeaderMap,
     Json(req): Json<CreateMcpServerReq>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
-    let admin = authenticate(&state, &headers, Role::Admin, true)?;
-    let name = req.name.trim();
-    if name.is_empty() || name.len() > 80 {
-        return Err(ApiError::bad_request("Name must be 1 to 80 characters."));
-    }
-    validate_upstream_url(&req.url, state.config.security.allow_private_upstreams)
-        .map_err(|e| ApiError::bad_request(e.to_string()))?;
-    let id = format!("mcp_{}", &Uuid::new_v4().simple().to_string()[..12]);
-    let desc = req.description.unwrap_or_default();
-    let now = Utc::now().to_rfc3339();
-    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
-    conn.execute(
-        "INSERT INTO mcp_servers (id, name, url, description, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
-        params![id, name, req.url.trim(), desc.trim(), now],
-    )
-    .map_err(|e| ApiError::internal("mcp_ins", e))?;
-    db::record_audit(
-        &conn,
-        &admin.username,
-        "admin",
-        &admin.workspace_id,
-        "mcp.register",
-        &id,
-        "ok",
-        name,
-    );
-    Ok((
-        StatusCode::CREATED,
-        Json(
-            json!({ "server": { "id": id, "name": name, "url": req.url.trim(), "description": desc.trim(), "created_at": now } }),
-        ),
-    ))
+    state
+        .run_blocking(move |state| {
+            let admin = authenticate(state, &headers, Role::Admin, true)?;
+            require_default_workspace(&admin, "Registering external MCP servers")?;
+            let name = req.name.trim();
+            if name.is_empty() || name.len() > 80 {
+                return Err(ApiError::bad_request("Name must be 1 to 80 characters."));
+            }
+            // Persisted-only registry entry in v1.1.1; any future outbound dialer MUST use
+            // `octopai_fabric::resolve_and_pin_client` to prevent DNS rebinding SSRF.
+            validate_upstream_url(&req.url, state.config.security.allow_private_upstreams)
+                .map_err(|e| ApiError::bad_request(e.to_string()))?;
+            let id = format!("mcp_{}", &Uuid::new_v4().simple().to_string()[..12]);
+            let desc = req.description.unwrap_or_default();
+            let now = Utc::now().to_rfc3339();
+            let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+            conn.execute(
+                "INSERT INTO mcp_servers (id, name, url, description, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![id, name, req.url.trim(), desc.trim(), now],
+            )
+            .map_err(|e| ApiError::internal("mcp_ins", e))?;
+            db::record_audit(
+                &conn,
+                &admin.username,
+                "admin",
+                &admin.workspace_id,
+                "mcp.register",
+                &id,
+                "ok",
+                name,
+            );
+            Ok((
+                StatusCode::CREATED,
+                Json(
+                    json!({ "server": { "id": id, "name": name, "url": req.url.trim(), "description": desc.trim(), "created_at": now } }),
+                ),
+            ))
+        })
+        .await
 }
 
 #[derive(Deserialize)]
@@ -379,7 +408,10 @@ pub async fn mcp_endpoint(
     headers: HeaderMap,
     Json(req): Json<JsonRpcReq>,
 ) -> ApiResult<Response> {
-    let user = authenticate(&state, &headers, Role::Agent, true)?;
+    let auth_headers = headers.clone();
+    let user = state
+        .run_blocking(move |state| authenticate(state, &auth_headers, Role::Agent, true))
+        .await?;
     let params = req.params.unwrap_or_else(|| json!({}));
     if req.id.is_none() && req.method.starts_with("notifications/") {
         return Ok(StatusCode::ACCEPTED.into_response());
@@ -465,8 +497,13 @@ pub async fn mcp_endpoint(
                     )
                 }
                 "octopai://fabric/arms" => {
-                    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
-                    Some(json!(db::list_arms(&conn).unwrap_or_default()))
+                    let arms = state
+                        .run_blocking(|state| {
+                            let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+                            Ok(db::list_arms(&conn).unwrap_or_default())
+                        })
+                        .await?;
+                    Some(json!(arms))
                 }
                 "octopai://ledger/invariant" => Some(json!(state.verify_ledger_offloaded().await?)),
                 _ => None,
@@ -530,19 +567,24 @@ pub async fn mcp_endpoint(
                             .filter_map(|v| v.as_str().map(str::to_string))
                             .collect()
                     });
-                    insert_memory_inner(
-                        &state,
-                        &user.workspace_id,
-                        CreateMemoryReq {
-                            title,
-                            content,
-                            tier,
-                            tags,
-                            salience: None,
-                        },
-                    )
-                    .map(|(item, ev)| json!({ "item": item, "evicted_to_semantic": ev }))
-                    .map_err(|e| e.message)
+                    let ws = user.workspace_id.clone();
+                    state
+                        .run_blocking(move |state| {
+                            insert_memory_inner(
+                                state,
+                                &ws,
+                                CreateMemoryReq {
+                                    title,
+                                    content,
+                                    tier,
+                                    tags,
+                                    salience: None,
+                                },
+                            )
+                        })
+                        .await
+                        .map(|(item, ev)| json!({ "item": item, "evicted_to_semantic": ev }))
+                        .map_err(|e| e.message)
                 }
                 "octopai_toon_encode" => Ok(json!(encode_toon_report(&args["data"]))),
                 "octopai_graphlink_delta" => {
@@ -648,7 +690,7 @@ enum A2aOpen {
 /// Record an A2A task before its work starts. A message ID the same user already sent returns the
 /// first task instead, so a client that retries after a lost reply does not pay twice.
 fn open_a2a_task(
-    state: &SharedState,
+    state: &AppState,
     user: &AuthUser,
     message_id: Option<&str>,
     text: &str,
@@ -708,73 +750,85 @@ async fn run_a2a_task(
     };
     let (tx, reserved) = tokio::sync::oneshot::channel::<Value>();
     // Link the A2A task to the routed one as soon as that exists, so it can be cancelled.
+    let link_id = a2a_id.to_string();
     let link = async {
         if let Ok(task) = reserved.await {
-            let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
-            if let Err(e) = conn.execute(
-                "UPDATE a2a_tasks SET task_id = ?1 WHERE id = ?2",
-                params![task["id"].as_str(), a2a_id],
-            ) {
-                tracing::warn!(a2a_id, error = %e, "could not link A2A task; it cannot be cancelled");
-            }
+            let tid = task["id"].as_str().map(str::to_string);
+            let _ = state
+                .run_blocking(move |state| {
+                    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+                    if let Err(e) = conn.execute(
+                        "UPDATE a2a_tasks SET task_id = ?1 WHERE id = ?2",
+                        params![tid, link_id],
+                    ) {
+                        tracing::warn!(a2a_id = %link_id, error = %e, "could not link A2A task; it cannot be cancelled");
+                    }
+                    Ok(())
+                })
+                .await;
         }
     };
     let (routed, ()) = tokio::join!(execute_observed_task(state, user, req, Some(tx)), link);
-    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
-    let routed = match routed {
-        Ok(v) => v,
-        Err(e) if e.code == "task_cancelled" => {
-            let task = json!({
-                "id": a2a_id,
+    let aid = a2a_id.to_string();
+    state
+        .run_blocking(move |state| {
+            let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+            let routed = match routed {
+                Ok(v) => v,
+                Err(e) if e.code == "task_cancelled" => {
+                    let task = json!({
+                        "id": aid,
+                        "kind": "task",
+                        "status": { "state": "canceled", "timestamp": Utc::now().to_rfc3339() },
+                    });
+                    conn.execute(
+                        "UPDATE a2a_tasks SET status = 'canceled', task_json = ?1 WHERE id = ?2",
+                        params![task.to_string(), aid],
+                    )
+                    .map_err(|e| ApiError::internal("a2a_cancel", e))?;
+                    return Ok(task);
+                }
+                Err(e) => {
+                    conn.execute("DELETE FROM a2a_tasks WHERE id = ?1", params![aid])
+                        .map_err(|e| ApiError::internal("a2a_del", e))?;
+                    return Err(e);
+                }
+            };
+            let t = &routed["task"];
+            let state_str = if t["status"] == "completed" {
+                "completed"
+            } else {
+                "failed"
+            };
+            let a2a_task = json!({
+                "id": aid,
                 "kind": "task",
-                "status": { "state": "canceled", "timestamp": Utc::now().to_rfc3339() },
+                "status": { "state": state_str, "timestamp": Utc::now().to_rfc3339() },
+                "artifacts": [{
+                    "artifactId": format!("art_{}", &Uuid::new_v4().simple().to_string()[..12]),
+                    "name": "octopai-routed-result",
+                    "parts": [
+                        { "kind": "text", "text": t["output_text"] },
+                        { "kind": "data", "data": {
+                            "provenance_hash": t["provenance_hash"],
+                            "ed25519_sig": t["ed25519_sig"],
+                            "pq_sig_fingerprint": t["pq_sig_fingerprint"],
+                            "bft_height": t["bft_height"],
+                            "latency_ms": t["latency_ms"],
+                            "review_status": t["review"]["status"],
+                            "task_status": t["status"],
+                        }}
+                    ]
+                }]
             });
             conn.execute(
-                "UPDATE a2a_tasks SET status = 'canceled', task_json = ?1 WHERE id = ?2",
-                params![task.to_string(), a2a_id],
+                "UPDATE a2a_tasks SET status = ?1, task_json = ?2 WHERE id = ?3",
+                params![state_str, a2a_task.to_string(), aid],
             )
-            .map_err(|e| ApiError::internal("a2a_cancel", e))?;
-            return Ok(task);
-        }
-        Err(e) => {
-            conn.execute("DELETE FROM a2a_tasks WHERE id = ?1", params![a2a_id])
-                .map_err(|e| ApiError::internal("a2a_del", e))?;
-            return Err(e);
-        }
-    };
-    let t = &routed["task"];
-    let state_str = if t["status"] == "completed" {
-        "completed"
-    } else {
-        "failed"
-    };
-    let a2a_task = json!({
-        "id": a2a_id,
-        "kind": "task",
-        "status": { "state": state_str, "timestamp": Utc::now().to_rfc3339() },
-        "artifacts": [{
-            "artifactId": format!("art_{}", &Uuid::new_v4().simple().to_string()[..12]),
-            "name": "octopai-routed-result",
-            "parts": [
-                { "kind": "text", "text": t["output_text"] },
-                { "kind": "data", "data": {
-                    "provenance_hash": t["provenance_hash"],
-                    "ed25519_sig": t["ed25519_sig"],
-                    "pq_sig_fingerprint": t["pq_sig_fingerprint"],
-                    "bft_height": t["bft_height"],
-                    "latency_ms": t["latency_ms"],
-                    "review_status": t["review"]["status"],
-                    "task_status": t["status"],
-                }}
-            ]
-        }]
-    });
-    conn.execute(
-        "UPDATE a2a_tasks SET status = ?1, task_json = ?2 WHERE id = ?3",
-        params![state_str, a2a_task.to_string(), a2a_id],
-    )
-    .map_err(|e| ApiError::internal("a2a_upd", e))?;
-    Ok(a2a_task)
+            .map_err(|e| ApiError::internal("a2a_upd", e))?;
+            Ok(a2a_task)
+        })
+        .await
 }
 
 pub async fn a2a_endpoint(
@@ -782,7 +836,9 @@ pub async fn a2a_endpoint(
     headers: HeaderMap,
     Json(req): Json<JsonRpcReq>,
 ) -> ApiResult<Json<Value>> {
-    let user = authenticate(&state, &headers, Role::Agent, true)?;
+    let user = state
+        .run_blocking(move |state| authenticate(state, &headers, Role::Agent, true))
+        .await?;
     let id = req.id.unwrap_or(Value::Null);
     let params = req.params.unwrap_or_else(|| json!({}));
     match req.method.as_str() {
@@ -815,15 +871,26 @@ pub async fn a2a_endpoint(
             }
             let message_id = params["message"]["messageId"]
                 .as_str()
-                .filter(|s| !s.is_empty());
-            if message_id.is_some_and(|m| m.len() > MAX_A2A_MESSAGE_ID_BYTES) {
+                .filter(|s| !s.is_empty())
+                .map(str::to_string);
+            if message_id
+                .as_deref()
+                .is_some_and(|m| m.len() > MAX_A2A_MESSAGE_ID_BYTES)
+            {
                 return Ok(Json(rpc_err(
                     id,
                     -32602,
                     format!("message.messageId must be at most {MAX_A2A_MESSAGE_ID_BYTES} bytes"),
                 )));
             }
-            let a2a_id = match open_a2a_task(&state, &user, message_id, &text)? {
+            let open_user = user.clone();
+            let open_text = text.clone();
+            let opened = state
+                .run_blocking(move |state| {
+                    open_a2a_task(state, &open_user, message_id.as_deref(), &open_text)
+                })
+                .await?;
+            let a2a_id = match opened {
                 A2aOpen::New(a2a_id) => a2a_id,
                 A2aOpen::Known(task) => return Ok(Json(rpc_ok(id, task))),
                 A2aOpen::DifferentMessage => {
@@ -846,41 +913,51 @@ pub async fn a2a_endpoint(
             }
         }
         "tasks/get" => {
-            let tid = params["id"].as_str().unwrap_or("");
-            let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
-            let row: Option<String> = conn
-                .query_row(
-                    "SELECT task_json FROM a2a_tasks WHERE id = ?1 AND workspace_id = ?2",
-                    params![tid, user.workspace_id],
-                    |r| r.get(0),
-                )
-                .optional()
-                .map_err(|e| ApiError::internal("a2a_get", e))?;
+            let tid = params["id"].as_str().unwrap_or("").to_string();
+            let ws = user.workspace_id.clone();
+            let row = state
+                .run_blocking(move |state| {
+                    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+                    conn.query_row(
+                        "SELECT task_json FROM a2a_tasks WHERE id = ?1 AND workspace_id = ?2",
+                        params![tid, ws],
+                        |r| r.get::<_, String>(0),
+                    )
+                    .optional()
+                    .map_err(|e| ApiError::internal("a2a_get", e))
+                })
+                .await?;
             match row.and_then(|s| serde_json::from_str::<Value>(&s).ok()) {
                 Some(v) => Ok(Json(rpc_ok(id, v))),
                 None => Ok(Json(rpc_err(id, -32001, "A2A task not found"))),
             }
         }
         "tasks/cancel" => {
-            let tid = params["id"].as_str().unwrap_or("");
-            let load = || -> ApiResult<Option<(Value, Option<String>)>> {
-                let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
-                let row: Option<(String, Option<String>)> = conn
-                    .query_row(
-                        "SELECT task_json, task_id FROM a2a_tasks WHERE id = ?1 AND workspace_id = ?2",
-                        params![tid, user.workspace_id],
-                        |r| Ok((r.get(0)?, r.get(1)?)),
-                    )
-                    .optional()
-                    .map_err(|e| ApiError::internal("a2a_c", e))?;
-                Ok(row.map(|(task, routed)| {
-                    (
-                        serde_json::from_str(&task).unwrap_or_else(|_| json!({})),
-                        routed,
-                    )
-                }))
+            let tid = params["id"].as_str().unwrap_or("").to_string();
+            let ws = user.workspace_id.clone();
+            let load_a2a = |state: SharedState, tid: String, ws: String| async move {
+                state
+                    .run_blocking(move |state| {
+                        let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+                        let row: Option<(String, Option<String>)> = conn
+                            .query_row(
+                                "SELECT task_json, task_id FROM a2a_tasks WHERE id = ?1 AND workspace_id = ?2",
+                                params![tid, ws],
+                                |r| Ok((r.get(0)?, r.get(1)?)),
+                            )
+                            .optional()
+                            .map_err(|e| ApiError::internal("a2a_c", e))?;
+                        Ok(row.map(|(task, routed)| {
+                            (
+                                serde_json::from_str::<Value>(&task).unwrap_or_else(|_| json!({})),
+                                routed,
+                            )
+                        }))
+                    })
+                    .await
             };
-            let Some((task, routed_id)) = load()? else {
+            let Some((task, routed_id)) = load_a2a(state.clone(), tid.clone(), ws.clone()).await?
+            else {
                 return Ok(Json(rpc_err(id, -32001, "A2A task not found")));
             };
             if task["status"]["state"] != "working" {
@@ -905,7 +982,7 @@ pub async fn a2a_endpoint(
             }
             // The A2A record is written just after the routed task has settled.
             for _ in 0..40 {
-                match load()? {
+                match load_a2a(state.clone(), tid.clone(), ws.clone()).await? {
                     Some((t, _)) if t["status"]["state"] == "canceled" => {
                         return Ok(Json(rpc_ok(id, t)))
                     }
@@ -937,35 +1014,39 @@ pub async fn list_peers(
     State(state): State<SharedState>,
     headers: HeaderMap,
 ) -> ApiResult<Json<Value>> {
-    let user = authenticate(&state, &headers, Role::Viewer, false)?;
-    if user.workspace_id != db::DEFAULT_WORKSPACE {
-        return Err(ApiError::forbidden(
-            "Peer management is restricted to the default workspace.",
-        ));
-    }
-    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
-    let mut stmt = conn
-        .prepare("SELECT id, name, url, status, last_node_id, last_did, last_bft_height, last_latency_ms, last_probed_at, created_at FROM peers ORDER BY created_at DESC")
-        .map_err(|e| ApiError::internal("peer_q", e))?;
-    let peers: Vec<Value> = stmt
-        .query_map([], |r| {
-            Ok(json!({
-                "id": r.get::<_, String>(0)?,
-                "name": r.get::<_, String>(1)?,
-                "url": r.get::<_, String>(2)?,
-                "status": r.get::<_, String>(3)?,
-                "last_node_id": r.get::<_, Option<String>>(4)?,
-                "last_did": r.get::<_, Option<String>>(5)?,
-                "last_bft_height": r.get::<_, Option<i64>>(6)?,
-                "last_latency_ms": r.get::<_, Option<f64>>(7)?,
-                "last_probed_at": r.get::<_, Option<String>>(8)?,
-                "created_at": r.get::<_, String>(9)?,
-            }))
+    state
+        .run_blocking(move |state| {
+            let user = authenticate(state, &headers, Role::Viewer, false)?;
+            if user.workspace_id != db::DEFAULT_WORKSPACE {
+                return Err(ApiError::forbidden(
+                    "Peer management is restricted to the default workspace.",
+                ));
+            }
+            let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+            let mut stmt = conn
+                .prepare("SELECT id, name, url, status, last_node_id, last_did, last_bft_height, last_latency_ms, last_probed_at, created_at FROM peers ORDER BY created_at DESC")
+                .map_err(|e| ApiError::internal("peer_q", e))?;
+            let peers: Vec<Value> = stmt
+                .query_map([], |r| {
+                    Ok(json!({
+                        "id": r.get::<_, String>(0)?,
+                        "name": r.get::<_, String>(1)?,
+                        "url": r.get::<_, String>(2)?,
+                        "status": r.get::<_, String>(3)?,
+                        "last_node_id": r.get::<_, Option<String>>(4)?,
+                        "last_did": r.get::<_, Option<String>>(5)?,
+                        "last_bft_height": r.get::<_, Option<i64>>(6)?,
+                        "last_latency_ms": r.get::<_, Option<f64>>(7)?,
+                        "last_probed_at": r.get::<_, Option<String>>(8)?,
+                        "created_at": r.get::<_, String>(9)?,
+                    }))
+                })
+                .map_err(|e| ApiError::internal("peer_m", e))?
+                .filter_map(Result::ok)
+                .collect();
+            Ok(Json(json!({ "peers": peers })))
         })
-        .map_err(|e| ApiError::internal("peer_m", e))?
-        .filter_map(Result::ok)
-        .collect();
-    Ok(Json(json!({ "peers": peers })))
+        .await
 }
 
 #[derive(Deserialize)]
@@ -979,40 +1060,45 @@ pub async fn create_peer(
     headers: HeaderMap,
     Json(req): Json<CreatePeerReq>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
-    let admin = authenticate(&state, &headers, Role::Admin, true)?;
-    let url = validate_upstream_url(&req.url, state.config.security.allow_private_upstreams)
-        .map_err(|e| ApiError::bad_request(e.to_string()))?;
-    let clean = url.as_str().trim_end_matches('/').to_string();
-    let name = req.name.trim();
-    if name.is_empty() || name.len() > 80 {
-        return Err(ApiError::bad_request(
-            "Peer name must be 1 to 80 characters.",
-        ));
-    }
-    let id = format!("peer_{}", &Uuid::new_v4().simple().to_string()[..10]);
-    let now = Utc::now().to_rfc3339();
-    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
-    conn.execute(
-        "INSERT INTO peers (id, name, url, status, created_at) VALUES (?1, ?2, ?3, 'unknown', ?4)",
-        params![id, name, clean, now],
-    )
-    .map_err(|_| ApiError::conflict("Peer URL is already registered."))?;
-    db::record_audit(
-        &conn,
-        &admin.username,
-        "admin",
-        &admin.workspace_id,
-        "peer.add",
-        &id,
-        "ok",
-        name,
-    );
-    Ok((
-        StatusCode::CREATED,
-        Json(
-            json!({ "peer": { "id": id, "name": name, "url": clean, "status": "unknown", "created_at": now } }),
-        ),
-    ))
+    state
+        .run_blocking(move |state| {
+            let admin = authenticate(state, &headers, Role::Admin, true)?;
+            require_default_workspace(&admin, "Registering federated peers")?;
+            let url = validate_upstream_url(&req.url, state.config.security.allow_private_upstreams)
+                .map_err(|e| ApiError::bad_request(e.to_string()))?;
+            let clean = url.as_str().trim_end_matches('/').to_string();
+            let name = req.name.trim();
+            if name.is_empty() || name.len() > 80 {
+                return Err(ApiError::bad_request(
+                    "Peer name must be 1 to 80 characters.",
+                ));
+            }
+            let id = format!("peer_{}", &Uuid::new_v4().simple().to_string()[..10]);
+            let now = Utc::now().to_rfc3339();
+            let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+            conn.execute(
+                "INSERT INTO peers (id, name, url, status, created_at) VALUES (?1, ?2, ?3, 'unknown', ?4)",
+                params![id, name, clean, now],
+            )
+            .map_err(|_| ApiError::conflict("Peer URL is already registered."))?;
+            db::record_audit(
+                &conn,
+                &admin.username,
+                "admin",
+                &admin.workspace_id,
+                "peer.add",
+                &id,
+                "ok",
+                name,
+            );
+            Ok((
+                StatusCode::CREATED,
+                Json(
+                    json!({ "peer": { "id": id, "name": name, "url": clean, "status": "unknown", "created_at": now } }),
+                ),
+            ))
+        })
+        .await
 }
 
 pub async fn probe_peer(
@@ -1020,21 +1106,24 @@ pub async fn probe_peer(
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> ApiResult<Json<Value>> {
-    let user = authenticate(&state, &headers, Role::Operator, true)?;
-    if user.workspace_id != db::DEFAULT_WORKSPACE {
-        return Err(ApiError::forbidden(
-            "Peer probing is restricted to the default workspace.",
-        ));
-    }
-    let peer_url: String = {
-        let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
-        conn.query_row("SELECT url FROM peers WHERE id = ?1", params![id], |r| {
-            r.get(0)
+    let id_q = id.clone();
+    let peer_url: String = state
+        .run_blocking(move |state| {
+            let user = authenticate(state, &headers, Role::Operator, true)?;
+            if user.workspace_id != db::DEFAULT_WORKSPACE {
+                return Err(ApiError::forbidden(
+                    "Peer probing is restricted to the default workspace.",
+                ));
+            }
+            let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+            conn.query_row("SELECT url FROM peers WHERE id = ?1", params![id_q], |r| {
+                r.get(0)
+            })
+            .optional()
+            .map_err(|e| ApiError::internal("peer_g", e))?
+            .ok_or_else(|| ApiError::not_found("Peer not found."))
         })
-        .optional()
-        .map_err(|e| ApiError::internal("peer_g", e))?
-        .ok_or_else(|| ApiError::not_found("Peer not found."))?
-    };
+        .await?;
     let (checked, pinned_client) = resolve_and_pin_client(
         &peer_url,
         state.config.security.allow_private_upstreams,
@@ -1056,11 +1145,20 @@ pub async fn probe_peer(
             let body: Value = match octopai_fabric::read_response_bounded(resp, 256 * 1024).await {
                 Ok(raw) => serde_json::from_slice(&raw).unwrap_or_else(|_| json!({})),
                 Err(e) => {
-                    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
-                    let _ = conn.execute(
-                        "UPDATE peers SET status = 'unreachable', last_latency_ms = ?1, last_probed_at = ?2 WHERE id = ?3",
-                        params![lat, now, id],
-                    );
+                    let id_u = id.clone();
+                    let now_u = now.clone();
+                    let _ = state
+                        .run_blocking(move |state| {
+                            let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+                            if let Err(err) = conn.execute(
+                                "UPDATE peers SET status = 'unreachable', last_latency_ms = ?1, last_probed_at = ?2 WHERE id = ?3",
+                                params![lat, now_u, id_u],
+                            ) {
+                                tracing::warn!(error = %err, peer_id = %id_u, "failed to record unreachable peer probe status");
+                            }
+                            Ok(())
+                        })
+                        .await;
                     return Err(ApiError::upstream(format!(
                         "Peer status response rejected: {e}"
                     )));
@@ -1069,22 +1167,38 @@ pub async fn probe_peer(
             let nid = body["node_id"].as_str().map(str::to_string);
             let did = body["node_did"].as_str().map(str::to_string);
             let bh = body["bft_height"].as_i64();
-            let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
-            let _ = conn.execute(
-                "UPDATE peers SET status = 'online', last_node_id = ?1, last_did = ?2, last_bft_height = ?3,
-                                  last_latency_ms = ?4, last_probed_at = ?5 WHERE id = ?6",
-                params![nid, did, bh, lat, now, id],
-            );
+            let id_u = id.clone();
+            let _ = state
+                .run_blocking(move |state| {
+                    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+                    if let Err(err) = conn.execute(
+                        "UPDATE peers SET status = 'online', last_node_id = ?1, last_did = ?2, last_bft_height = ?3,
+                                          last_latency_ms = ?4, last_probed_at = ?5 WHERE id = ?6",
+                        params![nid, did, bh, lat, now, id_u],
+                    ) {
+                        tracing::warn!(error = %err, peer_id = %id_u, "failed to record online peer probe status");
+                    }
+                    Ok(())
+                })
+                .await;
             Ok(Json(
                 json!({ "id": id, "status": "online", "latency_ms": lat, "remote": body }),
             ))
         }
         _ => {
-            let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
-            let _ = conn.execute(
-                "UPDATE peers SET status = 'unreachable', last_latency_ms = ?1, last_probed_at = ?2 WHERE id = ?3",
-                params![lat, now, id],
-            );
+            let id_u = id.clone();
+            let _ = state
+                .run_blocking(move |state| {
+                    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+                    if let Err(err) = conn.execute(
+                        "UPDATE peers SET status = 'unreachable', last_latency_ms = ?1, last_probed_at = ?2 WHERE id = ?3",
+                        params![lat, now, id_u],
+                    ) {
+                        tracing::warn!(error = %err, peer_id = %id_u, "failed to record unreachable peer probe status");
+                    }
+                    Ok(())
+                })
+                .await;
             Ok(Json(
                 json!({ "id": id, "status": "unreachable", "latency_ms": lat }),
             ))
@@ -1100,35 +1214,39 @@ pub async fn list_providers(
     State(state): State<SharedState>,
     headers: HeaderMap,
 ) -> ApiResult<Json<Value>> {
-    let user = authenticate(&state, &headers, Role::Viewer, false)?;
-    if user.workspace_id != db::DEFAULT_WORKSPACE {
-        return Ok(Json(json!({
-            "providers": [],
-            "scope": "default_workspace_only",
-            "note": "Model providers are managed by the node operator and are available only in the operator's workspace. Tasks in this workspace run on the built-in local kernel.",
-        })));
-    }
-    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
-    let mut stmt = conn
-        .prepare("SELECT id, name, kind, base_url, model, sealed_api_key IS NOT NULL, key_hint, created_at FROM providers ORDER BY created_at DESC")
-        .map_err(|e| ApiError::internal("prov_q", e))?;
-    let providers: Vec<Value> = stmt
-        .query_map([], |r| {
-            Ok(json!({
-                "id": r.get::<_, String>(0)?,
-                "name": r.get::<_, String>(1)?,
-                "kind": r.get::<_, String>(2)?,
-                "base_url": r.get::<_, String>(3)?,
-                "model": r.get::<_, String>(4)?,
-                "has_api_key": r.get::<_, i64>(5)? != 0,
-                "key_hint": r.get::<_, Option<String>>(6)?,
-                "created_at": r.get::<_, String>(7)?,
-            }))
+    state
+        .run_blocking(move |state| {
+            let user = authenticate(state, &headers, Role::Viewer, false)?;
+            if user.workspace_id != db::DEFAULT_WORKSPACE {
+                return Ok(Json(json!({
+                    "providers": [],
+                    "scope": "default_workspace_only",
+                    "note": "Model providers are managed by the node operator and are available only in the operator's workspace. Tasks in this workspace run on the built-in local kernel.",
+                })));
+            }
+            let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+            let mut stmt = conn
+                .prepare("SELECT id, name, kind, base_url, model, sealed_api_key IS NOT NULL, key_hint, created_at FROM providers ORDER BY created_at DESC")
+                .map_err(|e| ApiError::internal("prov_q", e))?;
+            let providers: Vec<Value> = stmt
+                .query_map([], |r| {
+                    Ok(json!({
+                        "id": r.get::<_, String>(0)?,
+                        "name": r.get::<_, String>(1)?,
+                        "kind": r.get::<_, String>(2)?,
+                        "base_url": r.get::<_, String>(3)?,
+                        "model": r.get::<_, String>(4)?,
+                        "has_api_key": r.get::<_, i64>(5)? != 0,
+                        "key_hint": r.get::<_, Option<String>>(6)?,
+                        "created_at": r.get::<_, String>(7)?,
+                    }))
+                })
+                .map_err(|e| ApiError::internal("prov_m", e))?
+                .filter_map(Result::ok)
+                .collect();
+            Ok(Json(json!({ "providers": providers })))
         })
-        .map_err(|e| ApiError::internal("prov_m", e))?
-        .filter_map(Result::ok)
-        .collect();
-    Ok(Json(json!({ "providers": providers })))
+        .await
 }
 
 #[derive(Deserialize)]
@@ -1145,85 +1263,90 @@ pub async fn create_provider(
     headers: HeaderMap,
     Json(req): Json<CreateProviderReq>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
-    let admin = authenticate(&state, &headers, Role::Admin, true)?;
-    if !matches!(
-        req.kind.as_str(),
-        "openai_compat" | "anthropic" | "gemini" | "qdrant" | "zenoh_rest"
-    ) {
-        return Err(ApiError::bad_request(
-            "kind must be openai_compat, anthropic, gemini, qdrant, or zenoh_rest.",
-        ));
-    }
-    let name = req.name.trim();
-    if name.is_empty() || name.len() > 80 {
-        return Err(ApiError::bad_request(
-            "Provider name must be 1 to 80 characters.",
-        ));
-    }
-    validate_upstream_url(&req.base_url, state.config.security.allow_private_upstreams)
-        .map_err(|e| ApiError::bad_request(e.to_string()))?;
-    let id = format!("prv_{}", &Uuid::new_v4().simple().to_string()[..12]);
-    let (sealed, hint) = match req
-        .api_key
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
-        Some(k) => {
-            let s = state
-                .secret_box
-                .seal(k.as_bytes(), format!("provider:{id}").as_bytes())
-                .map_err(|e| ApiError::internal("prov_seal", e))?;
-            let hint = if k.chars().count() < 12 {
-                "(configured)".to_string()
-            } else {
-                let tail: String = k
-                    .chars()
-                    .rev()
-                    .take(4)
-                    .collect::<Vec<_>>()
-                    .into_iter()
-                    .rev()
-                    .collect();
-                format!("••••{tail}")
-            };
-            (Some(s), Some(hint))
-        }
-        None => (None, None),
-    };
-    let model = req.model.unwrap_or_default().trim().to_string();
-    if req.kind == "gemini"
-        || (matches!(req.kind.as_str(), "openai_compat" | "anthropic") && !model.is_empty())
-    {
-        check_model_name(&req.kind, &model)?;
-    }
-    let now = Utc::now().to_rfc3339();
-    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
-    conn.execute(
-        "INSERT INTO providers (id, name, kind, base_url, model, sealed_api_key, key_hint, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-        params![id, name, req.kind, req.base_url.trim(), model, sealed, hint, now],
-    )
-    .map_err(|e| ApiError::internal("prov_ins", e))?;
-    db::record_audit(
-        &conn,
-        &admin.username,
-        "admin",
-        &admin.workspace_id,
-        "provider.create",
-        &id,
-        "ok",
-        &req.kind,
-    );
-    Ok((
-        StatusCode::CREATED,
-        Json(json!({
-            "provider": {
-                "id": id, "name": name, "kind": req.kind, "base_url": req.base_url.trim(),
-                "model": model, "has_api_key": sealed.is_some(), "key_hint": hint, "created_at": now
+    state
+        .run_blocking(move |state| {
+            let admin = authenticate(state, &headers, Role::Admin, true)?;
+            require_default_workspace(&admin, "Configuring model providers")?;
+            if !matches!(
+                req.kind.as_str(),
+                "openai_compat" | "anthropic" | "gemini" | "qdrant" | "zenoh_rest"
+            ) {
+                return Err(ApiError::bad_request(
+                    "kind must be openai_compat, anthropic, gemini, qdrant, or zenoh_rest.",
+                ));
             }
-        })),
-    ))
+            let name = req.name.trim();
+            if name.is_empty() || name.len() > 80 {
+                return Err(ApiError::bad_request(
+                    "Provider name must be 1 to 80 characters.",
+                ));
+            }
+            validate_upstream_url(&req.base_url, state.config.security.allow_private_upstreams)
+                .map_err(|e| ApiError::bad_request(e.to_string()))?;
+            let id = format!("prv_{}", &Uuid::new_v4().simple().to_string()[..12]);
+            let (sealed, hint) = match req
+                .api_key
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                Some(k) => {
+                    let s = state
+                        .secret_box
+                        .seal(k.as_bytes(), format!("provider:{id}").as_bytes())
+                        .map_err(|e| ApiError::internal("prov_seal", e))?;
+                    let hint = if k.chars().count() < 12 {
+                        "(configured)".to_string()
+                    } else {
+                        let tail: String = k
+                            .chars()
+                            .rev()
+                            .take(4)
+                            .collect::<Vec<_>>()
+                            .into_iter()
+                            .rev()
+                            .collect();
+                        format!("••••{tail}")
+                    };
+                    (Some(s), Some(hint))
+                }
+                None => (None, None),
+            };
+            let model = req.model.unwrap_or_default().trim().to_string();
+            if req.kind == "gemini"
+                || (matches!(req.kind.as_str(), "openai_compat" | "anthropic") && !model.is_empty())
+            {
+                check_model_name(&req.kind, &model)?;
+            }
+            let now = Utc::now().to_rfc3339();
+            let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+            conn.execute(
+                "INSERT INTO providers (id, name, kind, base_url, model, sealed_api_key, key_hint, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                params![id, name, req.kind, req.base_url.trim(), model, sealed, hint, now],
+            )
+            .map_err(|e| ApiError::internal("prov_ins", e))?;
+            db::record_audit(
+                &conn,
+                &admin.username,
+                "admin",
+                &admin.workspace_id,
+                "provider.create",
+                &id,
+                "ok",
+                &req.kind,
+            );
+            Ok((
+                StatusCode::CREATED,
+                Json(json!({
+                    "provider": {
+                        "id": id, "name": name, "kind": req.kind, "base_url": req.base_url.trim(),
+                        "model": model, "has_api_key": sealed.is_some(), "key_hint": hint, "created_at": now
+                    }
+                })),
+            ))
+        })
+        .await
 }
 
 pub async fn delete_provider(
@@ -1231,35 +1354,40 @@ pub async fn delete_provider(
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> ApiResult<Json<Value>> {
-    let admin = authenticate(&state, &headers, Role::Admin, true)?;
-    let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
-    let tx = conn
-        .unchecked_transaction()
-        .map_err(|e| ApiError::internal("prov_del_tx", e))?;
-    tx.execute(
-        "UPDATE arms SET default_provider_id = NULL, default_model = NULL WHERE default_provider_id = ?1",
-        params![id],
-    )
-    .map_err(|e| ApiError::internal("prov_del_arms", e))?;
-    let changed = tx
-        .execute("DELETE FROM providers WHERE id = ?1", params![id])
-        .map_err(|e| ApiError::internal("prov_del", e))?;
-    if changed == 0 {
-        return Err(ApiError::not_found("Provider not found."));
-    }
-    tx.commit()
-        .map_err(|e| ApiError::internal("prov_del_commit", e))?;
-    db::record_audit(
-        &conn,
-        &admin.username,
-        "admin",
-        &admin.workspace_id,
-        "provider.delete",
-        &id,
-        "ok",
-        "Removed",
-    );
-    Ok(Json(json!({ "ok": true, "id": id })))
+    state
+        .run_blocking(move |state| {
+            let admin = authenticate(state, &headers, Role::Admin, true)?;
+            require_default_workspace(&admin, "Deleting model providers")?;
+            let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+            let tx = conn
+                .unchecked_transaction()
+                .map_err(|e| ApiError::internal("prov_del_tx", e))?;
+            tx.execute(
+                "UPDATE arms SET default_provider_id = NULL, default_model = NULL WHERE default_provider_id = ?1",
+                params![id],
+            )
+            .map_err(|e| ApiError::internal("prov_del_arms", e))?;
+            let changed = tx
+                .execute("DELETE FROM providers WHERE id = ?1", params![id])
+                .map_err(|e| ApiError::internal("prov_del", e))?;
+            if changed == 0 {
+                return Err(ApiError::not_found("Provider not found."));
+            }
+            tx.commit()
+                .map_err(|e| ApiError::internal("prov_del_commit", e))?;
+            db::record_audit(
+                &conn,
+                &admin.username,
+                "admin",
+                &admin.workspace_id,
+                "provider.delete",
+                &id,
+                "ok",
+                "Removed",
+            );
+            Ok(Json(json!({ "ok": true, "id": id })))
+        })
+        .await
 }
 
 // ---------------------------------------------------------------------------
@@ -1274,7 +1402,7 @@ pub struct VoiceProbeReq {
 }
 
 fn measure_voice_turn(
-    state: &SharedState,
+    state: &AppState,
     transcript: &str,
     stt_ms: Option<f64>,
     tts_ms: Option<f64>,
@@ -1324,14 +1452,18 @@ pub async fn voice_probe(
     headers: HeaderMap,
     Json(req): Json<VoiceProbeReq>,
 ) -> ApiResult<Json<Value>> {
-    let _user = authenticate(&state, &headers, Role::Operator, true)?;
-    let t = req.transcript.trim();
-    if t.is_empty() || t.len() > 4000 {
-        return Err(ApiError::bad_request(
-            "Transcript must be 1 to 4,000 characters.",
-        ));
-    }
-    Ok(Json(measure_voice_turn(&state, t, req.stt_ms, req.tts_ms)))
+    state
+        .run_blocking(move |state| {
+            let _user = authenticate(state, &headers, Role::Operator, true)?;
+            let t = req.transcript.trim();
+            if t.is_empty() || t.len() > 4000 {
+                return Err(ApiError::bad_request(
+                    "Transcript must be 1 to 4,000 characters.",
+                ));
+            }
+            Ok(Json(measure_voice_turn(state, t, req.stt_ms, req.tts_ms)))
+        })
+        .await
 }
 
 pub async fn voice_ws(
@@ -1339,33 +1471,38 @@ pub async fn voice_ws(
     headers: HeaderMap,
     ws: Result<WebSocketUpgrade, axum::extract::ws::rejection::WebSocketUpgradeRejection>,
 ) -> ApiResult<Response> {
-    let user = authenticate(&state, &headers, Role::Viewer, false)?;
-    // Enforce Origin allow-list (fail closed on missing Origin) on cookie-authenticated
-    // WebSocket upgrades to prevent CSWSH.
-    if !user.via_bearer {
-        let orig = headers
-            .get(header::ORIGIN)
-            .and_then(|v| v.to_str().ok())
-            .ok_or_else(|| {
-                ApiError::forbidden(
-                    "Origin header is required for cookie-authenticated WebSocket upgrades.",
-                )
-            })?;
-        let allowed = state
-            .config
-            .security
-            .allowed_origins
-            .iter()
-            .any(|a| a == orig)
-            || orig == state.config.effective_public_url();
-        if !allowed {
-            return Err(ApiError::forbidden(
-                "Cross-origin WebSocket upgrade is not permitted.",
-            ));
-        }
-    }
-    let cred = stream_credential(&state, &headers)
-        .ok_or_else(|| ApiError::unauthorized("Please sign in to continue."))?;
+    let (user, cred) = state
+        .run_blocking(move |state| {
+            let user = authenticate(state, &headers, Role::Viewer, false)?;
+            // Enforce Origin allow-list (fail closed on missing Origin) on cookie-authenticated
+            // WebSocket upgrades to prevent CSWSH.
+            if !user.via_bearer {
+                let orig = headers
+                    .get(header::ORIGIN)
+                    .and_then(|v| v.to_str().ok())
+                    .ok_or_else(|| {
+                        ApiError::forbidden(
+                            "Origin header is required for cookie-authenticated WebSocket upgrades.",
+                        )
+                    })?;
+                let allowed = state
+                    .config
+                    .security
+                    .allowed_origins
+                    .iter()
+                    .any(|a| a == orig)
+                    || orig == state.config.effective_public_url();
+                if !allowed {
+                    return Err(ApiError::forbidden(
+                        "Cross-origin WebSocket upgrade is not permitted.",
+                    ));
+                }
+            }
+            let cred = stream_credential(state, &headers)
+                .ok_or_else(|| ApiError::unauthorized("Please sign in to continue."))?;
+            Ok((user, cred))
+        })
+        .await?;
     let ws = match ws {
         Ok(up) => up,
         Err(rej) => return Ok(rej.into_response()),
@@ -1508,12 +1645,17 @@ async fn handle_voice_socket(
                             }
                             continue;
                         }
-                        let res = measure_voice_turn(
-                            &state,
-                            transcript,
-                            v["stt_ms"].as_f64(),
-                            v["tts_ms"].as_f64(),
-                        );
+                        let transcript_owned = transcript.to_string();
+                        let stt_ms = v["stt_ms"].as_f64();
+                        let tts_ms = v["tts_ms"].as_f64();
+                        let Ok(res) = state
+                            .run_blocking(move |state| {
+                                Ok(measure_voice_turn(state, &transcript_owned, stt_ms, tts_ms))
+                            })
+                            .await
+                        else {
+                            break;
+                        };
                         if !send_within(
                             &mut socket,
                             Message::Text(res.to_string().into()),
@@ -1619,54 +1761,59 @@ pub async fn docs_redirect() -> Redirect {
 }
 
 pub async fn static_fallback(State(state): State<SharedState>, uri: Uri) -> Response {
-    let raw_path = uri.path();
+    let raw_path = uri.path().to_string();
     if raw_path.starts_with("/api/") {
         return ApiError::not_found("API endpoint not found.").into_response();
     }
-    if let Some(rest) = raw_path.strip_prefix("/docs/") {
-        let rel = if rest.is_empty() { "index.html" } else { rest };
-        if let Some(p) = safe_resolve(&state.config.node.docs_dir, rel) {
-            return serve_file(&p, "public, max-age=300");
-        }
-        return StatusCode::NOT_FOUND.into_response();
-    }
-    if let Some(rest) = raw_path.strip_prefix("/brand/") {
-        if let Some(p) = safe_resolve(&state.config.node.brand_dir, rest) {
-            return serve_file(&p, "public, max-age=3600");
-        }
-        let web_brand = state.config.node.web_dir.join("brand");
-        if let Some(p) = safe_resolve(&web_brand, rest) {
-            return serve_file(&p, "public, max-age=3600");
-        }
-        return StatusCode::NOT_FOUND.into_response();
-    }
-    let rel = raw_path.trim_start_matches('/');
-    if !rel.is_empty() {
-        if let Some(p) = safe_resolve(&state.config.node.web_dir, rel) {
-            let cache = if rel.starts_with("assets/") {
-                "public, max-age=31536000, immutable"
-            } else {
-                "public, max-age=300"
-            };
-            return serve_file(&p, cache);
-        }
-        // Do not serve index.html for missing static assets with file extensions or traversal probes
-        if rel.contains("..") || rel.contains('.') {
+    let st = state.clone();
+    tokio::task::spawn_blocking(move || {
+        if let Some(rest) = raw_path.strip_prefix("/docs/") {
+            let rel = if rest.is_empty() { "index.html" } else { rest };
+            if let Some(p) = safe_resolve(&st.config.node.docs_dir, rel) {
+                return serve_file(&p, "public, max-age=300");
+            }
             return StatusCode::NOT_FOUND.into_response();
         }
-    }
-    if let Some(idx) = safe_resolve(&state.config.node.web_dir, "index.html") {
-        return serve_file(&idx, "no-cache");
-    }
-    (
-        StatusCode::OK,
-        [(header::CONTENT_TYPE, "text/plain; charset=utf-8")],
-        format!(
-            "OctopAI v{OCTOPAI_VERSION} node '{}' is running. Build the web UI (cd web && npm run build) or visit /api/v1/status and /docs/.",
-            state.config.node.id
-        ),
-    )
-        .into_response()
+        if let Some(rest) = raw_path.strip_prefix("/brand/") {
+            if let Some(p) = safe_resolve(&st.config.node.brand_dir, rest) {
+                return serve_file(&p, "public, max-age=3600");
+            }
+            let web_brand = st.config.node.web_dir.join("brand");
+            if let Some(p) = safe_resolve(&web_brand, rest) {
+                return serve_file(&p, "public, max-age=3600");
+            }
+            return StatusCode::NOT_FOUND.into_response();
+        }
+        let rel = raw_path.trim_start_matches('/');
+        if !rel.is_empty() {
+            if let Some(p) = safe_resolve(&st.config.node.web_dir, rel) {
+                let cache = if rel.starts_with("assets/") {
+                    "public, max-age=31536000, immutable"
+                } else {
+                    "public, max-age=300"
+                };
+                return serve_file(&p, cache);
+            }
+            // Do not serve index.html for missing static assets with file extensions or traversal probes
+            if rel.contains("..") || rel.contains('.') {
+                return StatusCode::NOT_FOUND.into_response();
+            }
+        }
+        if let Some(idx) = safe_resolve(&st.config.node.web_dir, "index.html") {
+            return serve_file(&idx, "no-cache");
+        }
+        (
+            StatusCode::OK,
+            [(header::CONTENT_TYPE, "text/plain; charset=utf-8")],
+            format!(
+                "OctopAI v{OCTOPAI_VERSION} node '{}' is running. Build the web UI (cd web && npm run build) or visit /api/v1/status and /docs/.",
+                st.config.node.id
+            ),
+        )
+            .into_response()
+    })
+    .await
+    .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
 }
 
 #[cfg(test)]
