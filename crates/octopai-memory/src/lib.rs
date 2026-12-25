@@ -459,7 +459,9 @@ pub fn search_memories(
     let candidates_scanned = pre.len();
 
     // Stage 2: exact cosine + weighted query-term coverage + mild salience rerank
-    let mut hits: Vec<MemorySearchHit> = pre
+    // Items are cloned only for the hits that are returned, so a search never copies the corpus.
+    let round4 = |x: f64| (x * 10_000.0).round() / 10_000.0;
+    let mut ranked: Vec<(usize, f64, f64, f64, f64)> = pre
         .into_iter()
         .map(|(idx, h_sim)| {
             let (item, vec, _) = &items[idx];
@@ -475,18 +477,30 @@ pub fn search_memories(
             let salience = sanitize_finite(item.salience).clamp(0.0, 1.0);
             let score =
                 sanitize_finite(0.50 * cos + 0.35 * lex + 0.10 * h_sim_clean + 0.05 * salience);
-            MemorySearchHit {
-                item: item.clone(),
-                score: (score * 10_000.0).round() / 10_000.0,
-                cosine: (cos * 10_000.0).round() / 10_000.0,
-                lexical: (lex * 10_000.0).round() / 10_000.0,
-                hamming_similarity: (h_sim_clean * 10_000.0).round() / 10_000.0,
-            }
+            (
+                idx,
+                round4(score),
+                round4(cos),
+                round4(lex),
+                round4(h_sim_clean),
+            )
         })
         .collect();
 
-    hits.sort_by(|a, b| b.score.total_cmp(&a.score));
-    hits.truncate(k);
+    ranked.sort_by(|a, b| b.1.total_cmp(&a.1));
+    ranked.truncate(k);
+    let hits = ranked
+        .into_iter()
+        .map(
+            |(idx, score, cosine, lexical, hamming_similarity)| MemorySearchHit {
+                item: items[idx].0.clone(),
+                score,
+                cosine,
+                lexical,
+                hamming_similarity,
+            },
+        )
+        .collect();
 
     MemorySearchResponse {
         results: hits,

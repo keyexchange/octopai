@@ -13,7 +13,8 @@ use octopai_node::db;
 use octopai_node::state::{AppState, SharedState, MAX_MEMORY_QUERY_BYTES};
 use rusqlite::{params, Connection};
 use serde_json::{json, Value};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
 use tower::ServiceExt;
 
 #[derive(Default)]
@@ -255,7 +256,7 @@ async fn memory_search_caps_query_length_and_mcp_reports_load_errors() {
     assert_eq!(st, StatusCode::OK, "{mv}");
     assert_eq!(mv["result"]["isError"], true, "{mv}");
     let text = mv["result"]["content"][0]["text"].as_str().unwrap_or("");
-    assert!(text.contains("failed to load memories"), "{text}");
+    assert!(text.contains("memory search failed"), "{text}");
     assert!(!text.contains("no such table"), "{text}");
 }
 
@@ -482,4 +483,198 @@ async fn model_identifier_validation_matches_between_providers_and_arms() {
         .await;
         assert_eq!(st, StatusCode::BAD_REQUEST, "gemini arm {bad}");
     }
+}
+
+#[tokio::test]
+async fn memory_searches_wait_for_a_slot_and_tasks_wait_longer() {
+    let (app, state) = test_app();
+    let h = admin_headers(&app).await;
+    let slots = state.search_semaphore.available_permits();
+    assert!((2..=8).contains(&slots), "{slots}");
+    let search = || {
+        send_json(
+            &app,
+            Method::POST,
+            "/api/v1/memory/search",
+            &h,
+            json!({ "query": "quorum" }),
+        )
+    };
+    let task = {
+        let (app, h) = (app.clone(), h.clone());
+        move || async move {
+            send_json(
+                &app,
+                Method::POST,
+                "/api/v1/tasks/route",
+                &h,
+                json!({ "prompt": "summarize the quorum rules" }),
+            )
+            .await
+        }
+    };
+
+    // Every slot is taken: REST and MCP give up after the wait, a task keeps waiting.
+    let all = state
+        .search_semaphore
+        .clone()
+        .acquire_many_owned(slots as u32)
+        .await
+        .unwrap();
+    let running = tokio::spawn(task());
+    let ((st, v), (mst, mv)) = tokio::join!(
+        search(),
+        send_json(
+            &app,
+            Method::POST,
+            "/mcp",
+            &h,
+            json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": { "name": "octopai_memory_search", "arguments": { "query": "quorum" } }
+            }),
+        )
+    );
+    assert_eq!(st, StatusCode::TOO_MANY_REQUESTS, "{v}");
+    assert_eq!(v["error"]["code"], "rate_limited", "{v}");
+    assert_eq!(mst, StatusCode::OK, "{mv}");
+    assert_eq!(mv["result"]["isError"], true, "{mv}");
+    let text = mv["result"]["content"][0]["text"].as_str().unwrap_or("");
+    assert!(text.contains("Too many memory searches"), "{text}");
+    assert!(!running.is_finished(), "a task must wait for a slot");
+
+    // A search that is still waiting when a slot frees up runs normally.
+    let (_, (st, v)) = tokio::join!(
+        async {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            drop(all);
+        },
+        search()
+    );
+    assert_eq!(st, StatusCode::OK, "{v}");
+    let (st, v) = tokio::time::timeout(Duration::from_secs(30), running)
+        .await
+        .expect("the task finishes once slots are free")
+        .unwrap();
+    assert_eq!(st, StatusCode::CREATED, "{v}");
+    assert_eq!(v["task"]["status"], "completed", "{v}");
+    assert_eq!(state.search_semaphore.available_permits(), slots);
+}
+
+/// Copy a database and one of its side files while a connection has them open, which leaves the
+/// copy in the state a crash would.
+fn copy_as_after_crash(from: &Path, to: &Path, side: &str) {
+    let with = |p: &Path| PathBuf::from(format!("{}{side}", p.display()));
+    std::fs::copy(from, to).unwrap();
+    std::fs::copy(with(from), with(to)).unwrap();
+}
+
+#[test]
+fn a_database_with_a_leftover_rollback_journal_is_recovered() {
+    let dir = TempDir::new("hot-journal");
+    let (live, crashed) = (dir.0.join("live.db"), dir.0.join("crashed.db"));
+    let sb = SecretBox::generate();
+    drop(db::open_and_init(&live, &sb).unwrap());
+    {
+        let conn = Connection::open(&live).unwrap();
+        // A tiny page cache makes SQLite write the open transaction to the file early.
+        conn.execute_batch(
+            "PRAGMA journal_mode = DELETE;
+             CREATE TABLE filler (v TEXT NOT NULL);
+             PRAGMA cache_size = 2;
+             BEGIN;
+             UPDATE arms SET name = 'half-written';
+             WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 2000)
+             INSERT INTO filler SELECT hex(randomblob(200)) FROM n;",
+        )
+        .unwrap();
+        copy_as_after_crash(&live, &crashed, "-journal");
+        conn.execute_batch("ROLLBACK").unwrap();
+    }
+    // The read-only check cannot read this file, which used to stop every start.
+    let ro =
+        Connection::open_with_flags(&crashed, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+    let err = ro
+        .query_row("SELECT COUNT(*) FROM node_meta", [], |r| r.get::<_, i64>(0))
+        .unwrap_err();
+    assert_eq!(
+        err.sqlite_error().map(|e| e.extended_code.get()),
+        Some(rusqlite::ffi::SQLITE_READONLY_ROLLBACK),
+        "{err}"
+    );
+    drop(ro);
+
+    let (conn, _) = db::open_and_init(&crashed, &sb).expect("the node recovers the file");
+    let left: i64 = conn
+        .query_row(
+            "SELECT (SELECT COUNT(*) FROM filler)
+                  + (SELECT COUNT(*) FROM arms WHERE name = 'half-written')",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(left, 0, "the unfinished transaction must be rolled back");
+}
+
+#[test]
+fn a_refused_legacy_database_in_wal_mode_keeps_its_data_and_wal() {
+    let dir = TempDir::new("legacy-real-wal");
+    let (live, legacy) = (dir.0.join("live.db"), dir.0.join("legacy.db"));
+    let conn = Connection::open(&live).unwrap();
+    conn.execute_batch(
+        "PRAGMA journal_mode = WAL;
+         PRAGMA wal_autocheckpoint = 0;
+         CREATE TABLE node_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+         CREATE TABLE mesh_events (id TEXT PRIMARY KEY, event_type TEXT NOT NULL);
+         CREATE TABLE bft_blocks (height INTEGER PRIMARY KEY, block_hash TEXT NOT NULL);
+         INSERT INTO bft_blocks (height, block_hash) VALUES (1, 'abc');",
+    )
+    .unwrap();
+    copy_as_after_crash(&live, &legacy, "-wal");
+    drop(conn);
+    let wal = dir.0.join("legacy.db-wal");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&legacy, std::fs::Permissions::from_mode(0o644)).unwrap();
+    }
+    let before = (
+        std::fs::read(&legacy).unwrap(),
+        std::fs::read(&wal).unwrap(),
+    );
+    assert!(!before.1.is_empty(), "the block must still be in the WAL");
+
+    let err = match db::open_and_init(&legacy, &SecretBox::generate()) {
+        Ok(_) => panic!("expected legacy 1.0 database refusal"),
+        Err(e) => e.to_string(),
+    };
+    assert!(err.contains("OctopAI 1.0.x"), "{err}");
+    // The read-only check may create a `-shm` file, so only the data files are compared.
+    assert!(
+        std::fs::read(&legacy).unwrap() == before.0,
+        "main file changed"
+    );
+    assert!(std::fs::read(&wal).unwrap() == before.1, "WAL changed");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&legacy).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o644, "refused legacy database mode must not change");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn the_database_file_is_private_before_startup_writes_to_it() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = TempDir::new("mode");
+    let path = dir.0.join("octopai.db");
+    drop(db::open_and_init(&path, &SecretBox::generate()).unwrap());
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+    // Another master key makes startup fail at the identity keys, before it finishes.
+    assert!(db::open_and_init(&path, &SecretBox::generate()).is_err());
+    let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o600);
 }

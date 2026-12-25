@@ -14,7 +14,7 @@
 use crate::config::MemorySharing;
 use crate::db::{self, CallCost, CallTarget, EscrowOutcome};
 use crate::error::{ApiError, ApiResult};
-use crate::routes_fabric::load_workspace_memories;
+use crate::routes_fabric::search_workspace_memories;
 use crate::state::{AuthUser, Role, SharedState, StopReason};
 use chrono::Utc;
 use octopai_codec::{encode_toon, encode_toon_report};
@@ -24,7 +24,7 @@ use octopai_fabric::{
     score_arms, ArmSummary, FabricError, LlmRequest, LlmResponse, RoutingStrategy, TokenUsage,
 };
 use octopai_ledger::{check_mandate, LedgerError};
-use octopai_memory::{search_memories, MemorySearchHit};
+use octopai_memory::MemorySearchHit;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -1015,21 +1015,12 @@ async fn run_task(
     let is_default_ws = user.workspace_id == db::DEFAULT_WORKSPACE;
 
     // ---- 0. Recall --------------------------------------------------------------------------
-    // Only the row copy holds the database lock; scoring runs after it is released.
+    // Waits for a search slot as long as needed: a burst of searches slows tasks, never fails them.
     let t_mem = Instant::now();
-    let indexed = {
-        let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
-        load_workspace_memories(&conn, &user.workspace_id, None)
-            .map_err(|e| ApiError::internal("rt_mem", e))?
-    };
-    let recalled = if indexed.is_empty() {
-        Vec::new()
-    } else {
-        let q = prompt.clone();
-        tokio::task::spawn_blocking(move || search_memories(&indexed, &q, 3, true).results)
-            .await
-            .map_err(|e| ApiError::internal("rt_mem_search", e))?
-    };
+    let recalled =
+        search_workspace_memories(state, &user.workspace_id, None, &prompt, 3, true, None)
+            .await?
+            .results;
     let memory_ms = t_mem.elapsed().as_secs_f64() * 1000.0;
 
     // ---- 1. Route, reserve, and record (one transaction) -----------------------------------

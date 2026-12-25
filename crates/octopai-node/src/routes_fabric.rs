@@ -2,7 +2,7 @@
 
 use crate::db;
 use crate::error::{ApiError, ApiResult};
-use crate::state::{authenticate, Role, SharedState, MAX_MEMORY_QUERY_BYTES};
+use crate::state::{authenticate, Role, SharedState, MAX_MEMORY_QUERY_BYTES, MEMORY_SEARCH_WAIT};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::Json;
@@ -17,14 +17,14 @@ use octopai_crypto::{blake3_hex, Ed25519Identity};
 use octopai_fabric::{score_arms, validate_upstream_url, RoutingStrategy};
 use octopai_memory::{
     binary_quantize, decode_f32_blob, encode_f32_blob, item_tokens, search_memories,
-    select_evictions, try_pack_archival, MemoryItem, MemoryStats, MemoryTier,
+    select_evictions, try_pack_archival, MemoryItem, MemorySearchResponse, MemoryStats, MemoryTier,
 };
 use octopai_sandbox::{execute_wasm, inspect_wasm, WasmModuleInfo, WasmRunRecord, MAX_WASM_BYTES};
 use rusqlite::{params, OptionalExtension};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use uuid::Uuid;
 
 // ---------------------------------------------------------------------------
@@ -943,6 +943,45 @@ pub async fn create_memory(
     ))
 }
 
+/// Search a workspace's memories. The database lock is held only while the rows are copied, and
+/// scoring runs on a blocking thread.
+///
+/// A search takes a slot before it copies anything and gives it back when scoring ends and the
+/// copy is freed, even if the caller has gone away. With `max_wait`, a search that gets no slot in
+/// that time is refused with `429`; without it, the search waits as long as it takes.
+pub async fn search_workspace_memories(
+    state: &SharedState,
+    workspace_id: &str,
+    tiers: Option<&[String]>,
+    query: &str,
+    top_k: usize,
+    prefilter: bool,
+    max_wait: Option<Duration>,
+) -> ApiResult<MemorySearchResponse> {
+    let slot = state.search_semaphore.clone().acquire_owned();
+    let permit = match max_wait {
+        Some(limit) => tokio::time::timeout(limit, slot)
+            .await
+            .map_err(|_| ApiError::memory_search_busy())?,
+        None => slot.await,
+    }
+    .map_err(|e| ApiError::internal("mem_search_slot", e))?;
+    let items = {
+        let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
+        load_workspace_memories(&conn, workspace_id, tiers)
+            .map_err(|e| ApiError::internal("mem_search", e))?
+    };
+    let query = query.to_string();
+    tokio::task::spawn_blocking(move || {
+        let resp = search_memories(&items, &query, top_k, prefilter);
+        drop(items);
+        drop(permit);
+        resp
+    })
+    .await
+    .map_err(|e| ApiError::internal("mem_search_join", e))
+}
+
 #[derive(Deserialize)]
 pub struct SearchMemoryReq {
     pub query: String,
@@ -966,20 +1005,16 @@ pub async fn search_memory(
             "Query must be at most {MAX_MEMORY_QUERY_BYTES} bytes."
         )));
     }
-    // Copy the rows under the lock, score them off the request thread after releasing it,
-    // then record the hits.
-    let items = {
-        let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
-        load_workspace_memories(&conn, &user.workspace_id, req.tiers.as_deref())
-            .map_err(|e| ApiError::internal("mem_search", e))?
-    };
-    let q_owned = q.to_string();
-    let top_k = req.top_k.unwrap_or(8);
-    let prefilter = req.use_binary_prefilter.unwrap_or(true);
-    let resp =
-        tokio::task::spawn_blocking(move || search_memories(&items, &q_owned, top_k, prefilter))
-            .await
-            .map_err(|e| ApiError::internal("mem_search_join", e))?;
+    let resp = search_workspace_memories(
+        &state,
+        &user.workspace_id,
+        req.tiers.as_deref(),
+        q,
+        req.top_k.unwrap_or(8),
+        req.use_binary_prefilter.unwrap_or(true),
+        Some(MEMORY_SEARCH_WAIT),
+    )
+    .await?;
     let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
     for hit in &resp.results {
         let _ = conn.execute(

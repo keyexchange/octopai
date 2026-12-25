@@ -91,6 +91,12 @@ impl ApiError {
             ..Self::rate_limited()
         }
     }
+    pub fn memory_search_busy() -> Self {
+        Self {
+            message: "Too many memory searches are running. Try again shortly.".into(),
+            ..Self::rate_limited()
+        }
+    }
     pub fn upstream(msg: impl Into<String>) -> Self {
         Self {
             status: StatusCode::BAD_GATEWAY,

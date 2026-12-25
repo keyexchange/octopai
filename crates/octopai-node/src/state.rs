@@ -102,6 +102,8 @@ pub const MAX_BFT_TOPIC_BYTES: usize = 128;
 
 /// Longest memory search query accepted by REST and MCP handlers, in bytes.
 pub const MAX_MEMORY_QUERY_BYTES: usize = 8_192;
+/// How long a memory search over REST or MCP waits for a free search slot before it gets `429`.
+pub const MEMORY_SEARCH_WAIT: Duration = Duration::from_secs(5);
 
 /// Validate a non-empty model identifier for `kind`. Gemini embeds the model name in the
 /// request URL path, so it uses the strict path-safe identifier rule; other providers send the
@@ -465,6 +467,9 @@ pub struct AppState {
     pub task_semaphore: Arc<Semaphore>,
     /// Slots for tasks submitted with `POST /api/v1/tasks`.
     pub background_semaphore: Arc<Semaphore>,
+    /// Slots for memory searches. Each search copies the workspace's memories, so this also limits
+    /// how many copies are held at once.
+    pub search_semaphore: Arc<Semaphore>,
     running: Mutex<HashMap<String, RunningTask>>,
     ledger_cache: Mutex<Option<CachedLedgerCheck>>,
     verify_gate: Mutex<()>,
@@ -485,8 +490,12 @@ impl AppState {
         let (events_tx, _) = broadcast::channel(512);
         let (shutdown_tx, _) = watch::channel(false);
         let background_semaphore = Arc::new(Semaphore::new(config.background.slots as usize));
+        let search_slots = std::thread::available_parallelism()
+            .map_or(2, std::num::NonZeroUsize::get)
+            .clamp(2, 8);
         Ok(Arc::new(Self {
             background_semaphore,
+            search_semaphore: Arc::new(Semaphore::new(search_slots)),
             running: Mutex::new(HashMap::new()),
             config,
             db: Mutex::new(conn),

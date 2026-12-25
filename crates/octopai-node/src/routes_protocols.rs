@@ -5,12 +5,12 @@ use crate::db;
 use crate::error::{ApiError, ApiResult};
 use crate::pipeline::execute_observed_task;
 use crate::routes_fabric::{
-    exec_wasm_inner, execute_routed_task, insert_memory_inner, load_workspace_memories,
+    exec_wasm_inner, execute_routed_task, insert_memory_inner, search_workspace_memories,
     CreateMemoryReq, RouteTaskReq, WasmExecReq,
 };
 use crate::state::{
     authenticate, can_see_mesh_event, check_model_name, stream_credential, AuthUser, Role,
-    SharedState, StreamCredential, StreamPermit, MAX_MEMORY_QUERY_BYTES,
+    SharedState, StreamCredential, StreamPermit, MAX_MEMORY_QUERY_BYTES, MEMORY_SEARCH_WAIT,
 };
 use axum::body::Body;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
@@ -29,7 +29,7 @@ use octopai_fabric::{
     MCP_PROTOCOL_VERSION, OCTOPAI_VERSION,
 };
 use octopai_ledger::verify_ledger;
-use octopai_memory::{search_memories, MemoryTier};
+use octopai_memory::MemoryTier;
 use rusqlite::{params, OptionalExtension};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -485,28 +485,22 @@ pub async fn mcp_endpoint(
                         ))
                     } else {
                         let k = args["top_k"].as_u64().unwrap_or(5) as usize;
-                        let loaded = {
-                            let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
-                            load_workspace_memories(&conn, &user.workspace_id, None)
-                        };
-                        match loaded {
-                            Ok(items) => {
-                                let q_owned = q.to_string();
-                                tokio::task::spawn_blocking(move || {
-                                    search_memories(&items, &q_owned, k, true)
-                                })
-                                .await
-                                .map(|resp| json!(resp))
-                                .map_err(|e| {
-                                    tracing::error!(error = %e, "mcp memory search task failed");
-                                    "memory search failed".to_string()
-                                })
-                            }
-                            Err(e) => {
-                                tracing::error!(error = %e, "mcp memory load failed");
-                                Err("failed to load memories".to_string())
-                            }
-                        }
+                        search_workspace_memories(
+                            &state,
+                            &user.workspace_id,
+                            None,
+                            q,
+                            k,
+                            true,
+                            Some(MEMORY_SEARCH_WAIT),
+                        )
+                        .await
+                        .map(|resp| json!(resp))
+                        .map_err(|e| match e.code {
+                            // The cause is already in the node's log.
+                            "internal_error" => "memory search failed".to_string(),
+                            _ => e.message,
+                        })
                     }
                 }
                 "octopai_memory_store" => {

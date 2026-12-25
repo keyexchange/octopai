@@ -65,7 +65,7 @@ Application-level errors return JSON with a plain human message (never raw SQL o
 | *(empty / middleware)* | `408` | Request exceeded the 60 s HTTP `TimeoutLayer` (detached tasks continue to settlement) |
 | `conflict` | `409` | Duplicate resource or `/api/v1/auth/setup` called after first user exists |
 | *(plain text / middleware)* | `413` | Request body exceeded the 2 MiB `RequestBodyLimitLayer` |
-| `rate_limited` | `429` | Per-client request budget exceeded (`rate_limit_per_minute` or `auth_rate_limit_per_minute`) |
+| `rate_limited` | `429` | Per-client request budget exceeded (`rate_limit_per_minute` or `auth_rate_limit_per_minute`), or no free slot for a task or memory search |
 | `upstream_error` | `502` | Optional external LLM provider (`openai_compat`, `anthropic`, `gemini`) failed or timed out |
 | `internal_error` | `500` | Unexpected server error (details logged server-side only) |
 
@@ -285,7 +285,7 @@ curl -sf -X POST http://127.0.0.1:8080/api/v1/codec/graphlink/compress \
 |---|---|---|---|
 | `GET` | `/api/v1/memory` | `viewer+` | `{ items, stats }` including `working_tokens`, `working_budget_tokens`, `archival_saved_bytes`, `qdrant_bridge` |
 | `POST` | `/api/v1/memory` | `agent+` | `{ title, content, tier?, tags?, salience? }` → `{ item, evicted_to_semantic }` Each workspace may store up to 2,000 items and 16 MiB of memory content (`400` beyond that). |
-| `POST` | `/api/v1/memory/search` | `viewer+` | `{ query, top_k?, tiers?, use_binary_prefilter? }` → scored results + `elapsed_us` + `candidates_scanned` |
+| `POST` | `/api/v1/memory/search` | `viewer+` | `{ query, top_k?, tiers?, use_binary_prefilter? }` → scored results + `elapsed_us` + `candidates_scanned`. `query` may be at most 8,192 bytes (`400` beyond that). The node runs 2 to 8 searches at once, depending on its CPU count; one that finds no free slot within 5 seconds gets `429` |
 | `POST` | `/api/v1/memory/{id}/page` | `agent+` | `{ target_tier: "working"\|"semantic"\|"archival" }` |
 | `POST` | `/api/v1/memory/{id}/delete` | `operator+` | Deletes an owned memory item |
 
