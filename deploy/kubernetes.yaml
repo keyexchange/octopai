@@ -1,3 +1,8 @@
+# OctopAI v1.1.1 — Kubernetes Deployment Manifest
+# Single-node SQLite WAL deployment: all 8 BFT validator arms run in-process inside one pod.
+# IMPORTANT: Do NOT scale `replicas` above 1 behind `Service/octopai-api`. Each pod owns an
+# independent SQLite database; running multiple replicas splits sessions, CSRF tokens, users,
+# and ledgers across separate nodes.
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -7,6 +12,7 @@ metadata:
     app.kubernetes.io/version: "1.1.1"
 spec:
   serviceName: octopai
+  # Keep at 1: SQLite WAL state is per-pod and is not replicated between replicas.
   replicas: 1
   selector:
     matchLabels:
@@ -27,7 +33,8 @@ spec:
           type: RuntimeDefault
       containers:
         - name: octopai-node
-          # Prefix with your container registry (e.g., ghcr.io/<org>/octopai:1.1.1) for remote clusters.
+          # Prefix with your container registry and pin by digest for remote clusters
+          # (e.g., ghcr.io/<org>/octopai:1.1.1@sha256:<digest>).
           image: octopai:1.1.1
           imagePullPolicy: IfNotPresent
           args: ["--config", "/etc/octopai/production.toml"]
@@ -63,13 +70,14 @@ spec:
             readOnlyRootFilesystem: true
             capabilities:
               drop: ["ALL"]
+          # Matches production sizing guidance in docs/INSTALLATION.md (4+ vCPU, 2-4 GB RAM).
           resources:
             requests:
               cpu: "250m"
               memory: "256Mi"
             limits:
-              cpu: "2"
-              memory: "1Gi"
+              cpu: "4"
+              memory: "2Gi"
           startupProbe:
             httpGet:
               path: /healthz
@@ -110,6 +118,8 @@ spec:
           secret:
             secretName: octopai-tls
             defaultMode: 288 # 0440 octal: readable by root and fsGroup 10001
+        # Kubernetes emptyDir does not expose a mount-options noexec field; execution is
+        # constrained by readOnlyRootFilesystem, drop ALL capabilities, and RuntimeDefault seccomp.
         - name: tmp
           emptyDir:
             sizeLimit: 64Mi
@@ -121,6 +131,20 @@ spec:
         resources:
           requests:
             storage: 10Gi
+---
+# Protects the single-replica SQLite pod from uncoordinated voluntary evictions.
+# For planned node maintenance, drain with explicit operator approval or temporary scale-down.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: octopai
+  labels:
+    app.kubernetes.io/name: octopai
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: octopai
 ---
 apiVersion: v1
 kind: Service
@@ -137,7 +161,7 @@ spec:
       port: 443
       targetPort: https
 ---
-# Separate ClusterIP Service for Ingress or load-balanced internal callers.
+# Separate ClusterIP Service for Ingress or internal callers (backs the single StatefulSet pod).
 apiVersion: v1
 kind: Service
 metadata:
@@ -153,6 +177,9 @@ spec:
       port: 443
       targetPort: https
 ---
+# Restricts TCP 8443 ingress to labeled ingress-controller and monitoring namespaces so
+# unauthenticated /metrics and /api/v1/admin/* are not reachable from arbitrary cluster pods.
+# Adjust the namespaceSelector labels to match your cluster's ingress and Prometheus namespaces.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -167,8 +194,24 @@ spec:
     - Ingress
     - Egress
   ingress:
-    - ports:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ingress-nginx
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+      ports:
         - protocol: TCP
           port: 8443
   egress:
-    - {}
+    # Allow cluster DNS resolution
+    - ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    # Allow outbound HTTPS to configured LLM providers and peers (narrow with ipBlock if desired)
+    - ports:
+        - protocol: TCP
+          port: 443

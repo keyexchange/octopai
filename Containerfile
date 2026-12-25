@@ -5,6 +5,8 @@
 # Primary build (Podman — https://podman.io/docs/installation):
 #   podman build --format docker -t octopai:1.1.1 -f Containerfile .
 #   (`--format docker` preserves HEALTHCHECK metadata when building with Podman.)
+#   On macOS Podman where Alpine musl DNS stalls on `npm install`, pass `--dns 8.8.8.8`
+#   (or `make image CONTAINER_BUILD_FLAGS="--dns 8.8.8.8"`).
 # Backup build (Docker — https://docs.docker.com/get-started/get-docker/):
 #   docker build -t octopai:1.1.1 -f Containerfile .
 #
@@ -44,10 +46,16 @@ COPY --from=rust-builder /src/target/release/octopai-cli /usr/local/bin/octopai-
 COPY --from=web-builder /src/web/dist/ /opt/octopai/web/
 COPY docs/site/ /opt/octopai/docs/
 COPY assets/brand/ /opt/octopai/brand/
+# Bundled TLS-enabled production config template. Pass `--config /etc/octopai/production.toml`
+# (as deploy/kubernetes.yaml and deploy/octopai.service do) when mounting TLS certs; bare
+# container runs and compose.yaml configure the node via OCTOPAI_* environment variables so
+# local non-TLS runs do not fail looking for /etc/octopai/tls/tls.crt.
 COPY config/production.toml /etc/octopai/production.toml
 
 ENV OCTOPAI_ENV=production \
     OCTOPAI_ALLOW_PUBLIC_REGISTRATION=false \
+    OCTOPAI_RATE_LIMIT_PER_MINUTE=180 \
+    OCTOPAI_AUTH_RATE_LIMIT_PER_MINUTE=15 \
     OCTOPAI_WEB_DIR=/opt/octopai/web \
     OCTOPAI_DOCS_DIR=/opt/octopai/docs \
     OCTOPAI_BRAND_DIR=/opt/octopai/brand \
