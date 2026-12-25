@@ -76,6 +76,13 @@ impl ApiError {
             message: msg.into(),
         }
     }
+    pub fn spend_limit(msg: impl Into<String>) -> Self {
+        Self {
+            status: StatusCode::FORBIDDEN,
+            code: "spend_limit_reached",
+            message: msg.into(),
+        }
+    }
     pub fn upstream(msg: impl Into<String>) -> Self {
         Self {
             status: StatusCode::BAD_GATEWAY,

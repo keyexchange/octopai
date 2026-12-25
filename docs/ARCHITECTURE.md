@@ -82,7 +82,7 @@ The task record keeps these separate: `integrity.signed` / `integrity.bft_commit
 
 **Arm briefs and models.** Each arm has a versioned, append-only brief (`purpose`, `refuse`, `good_result`) that becomes its system prompt, and an optional default provider and model, so simple work can go to a cheap model. Each task records the brief version and hash and the model used (`model.source`: `request`, `arm_default`, or `local_kernel`).
 
-**Grounding.** Recalled memories (relevance at least 0.15, top 3) and any `context_json` are sent inside a `<reference_material>` block, labeled as data rather than instructions and capped at `providers.max_reference_chars`. Memories go to external models only when `providers.memory_sharing` allows (`none`, `local_only` (default: loopback and private networks), or `all`). `context_json` is always sent because the caller attached it.
+**Grounding.** Recalled memories (relevance at least 0.15, top 3) and any `context_json` are sent inside a `<reference_material>` block, labeled as data rather than instructions and capped at `providers.max_reference_chars`. Memories go to external models only when `providers.memory_sharing` allows (`none`, `local_only` (default: loopback and private networks, except Ollama cloud models, whose names end in `:cloud` or `-cloud`), or `all`). `context_json` is always sent because the caller attached it.
 
 Each candidate arm receives a `CandidateScore` combining five normalized components weighted by the chosen `strategy` (`balanced`, `lowest_latency`, `lowest_cost`, `highest_trust`, `privacy_first`):
 

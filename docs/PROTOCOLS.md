@@ -16,7 +16,8 @@ OctopAI implements a **stateless JSON-RPC 2.0** Model Context Protocol endpoint 
 
 - **Protocol header:** `MCP-Protocol-Version: 2026-07-28`
 - **Thread correlation header (`MCP-Thread-Id`):** MCP `2026-07-28` adopts a stateless request/response core with Multi Round-Trip Requests (MRTR) instead of sticky server sessions. In addition, `octopai-node` accepts and echoes an optional `MCP-Thread-Id: <id>` correlation header (or generates a `thr_<hex>` ID if omitted) so clients can trace related stateless calls across retries or load balancers.
-- **Supported methods:** `initialize` (compatibility), `ping`, `tools/list`, `tools/call`, `resources/list`, `resources/read`, `prompts/list`, `prompts/get`.
+- **Versions:** `2026-07-28`, and `2025-11-25` for clients that still open with `initialize`. A request naming any other version gets HTTP `400` with error `-32022` and the supported list. The node does not check that the `Mcp-Method` and `Mcp-Name` headers are present or match the body.
+- **Supported methods:** `server/discover`, `initialize` (older clients), `ping`, `tools/list`, `tools/call`, `resources/list`, `resources/read`, `prompts/list`, `prompts/get`.
 
 ### Built-In MCP Tools (8)
 
@@ -64,12 +65,12 @@ stateDiagram-v2
   submitted --> working: Routed to arm
   working --> completed: Artifact + signature
   working --> failed: Execution / quorum error
-  submitted --> canceled: tasks/cancel
-  working --> canceled: tasks/cancel
   completed --> [*]
   failed --> [*]
-  canceled --> [*]
 ```
+
+- **Retries:** send a unique `message.messageId`. If the reply is lost, sending the same message again returns the first task, still `working` or finished, without running or charging twice. The ID is checked per user. After an error reply nothing was charged, and the same ID may be sent again.
+- **Cancel:** `tasks/cancel` cannot stop running work yet and answers with error `-32002`.
 
 ```bash
 curl -sf -X POST http://127.0.0.1:8080/a2a \
@@ -82,6 +83,7 @@ curl -sf -X POST http://127.0.0.1:8080/a2a \
     "params": {
       "message": {
         "role": "user",
+        "messageId": "7c1f0c1e-bft-summary",
         "parts": [{ "kind": "text", "text": "Summarize BFT quorum rules for 8 arms." }]
       }
     }

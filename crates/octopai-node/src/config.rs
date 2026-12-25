@@ -61,6 +61,9 @@ pub struct ProvidersConfig {
     pub max_output_tokens: u32,
     /// Timeout for the task execution call, in seconds.
     pub execute_timeout_secs: u64,
+    /// Most that model calls may cost in any 24 hours across the node, in millionths of a US
+    /// dollar. `0` means no limit. Refunded tasks still count: the provider was paid.
+    pub daily_spend_limit_usd_micros: i64,
 }
 
 impl Default for ProvidersConfig {
@@ -70,6 +73,7 @@ impl Default for ProvidersConfig {
             max_reference_chars: 8_000,
             max_output_tokens: 1024,
             execute_timeout_secs: 30,
+            daily_spend_limit_usd_micros: 0,
         }
     }
 }
@@ -453,6 +457,14 @@ impl AppConfig {
                     })?;
             }
         }
+        if let Ok(v) = std::env::var("OCTOPAI_DAILY_SPEND_LIMIT_USD_MICROS") {
+            if !v.trim().is_empty() {
+                self.providers.daily_spend_limit_usd_micros =
+                    v.trim().parse::<i64>().with_context(|| {
+                        "invalid OCTOPAI_DAILY_SPEND_LIMIT_USD_MICROS; set a whole number of millionths of a US dollar (0 for no limit)"
+                    })?;
+            }
+        }
         if let Ok(v) = std::env::var("OCTOPAI_REVIEW_REFUND_ON_REJECT") {
             if let Some(b) = parse_bool_env("OCTOPAI_REVIEW_REFUND_ON_REJECT", &v)? {
                 self.review.refund_on_reject = b;
@@ -542,6 +554,9 @@ impl AppConfig {
         }
         if !(1..=32_768).contains(&self.providers.max_output_tokens) {
             bail!("providers.max_output_tokens must be between 1 and 32768");
+        }
+        if self.providers.daily_spend_limit_usd_micros < 0 {
+            bail!("providers.daily_spend_limit_usd_micros must be 0 (no limit) or more");
         }
         if self.providers.max_reference_chars > 100_000 {
             bail!("providers.max_reference_chars must be at most 100000");

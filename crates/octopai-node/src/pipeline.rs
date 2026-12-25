@@ -20,8 +20,8 @@ use chrono::Utc;
 use octopai_codec::{encode_toon, encode_toon_report};
 use octopai_crypto::{blake3_domain_hex, blake3_hex};
 use octopai_fabric::{
-    call_llm, execute_local_kernel, infer_capability, is_inference_provider_kind,
-    is_local_upstream, score_arms, ArmSummary, LlmRequest, LlmResponse, RoutingStrategy,
+    call_llm, execute_local_kernel, infer_capability, is_inference_provider_kind, is_local_model,
+    score_arms, ArmSummary, FabricError, LlmRequest, LlmResponse, RoutingStrategy, TokenUsage,
 };
 use octopai_ledger::{check_mandate, LedgerError};
 use octopai_memory::{search_memories, MemorySearchHit};
@@ -36,6 +36,11 @@ pub const MEMORY_MIN_SCORE: f64 = 0.15;
 const MAX_MEMORY_CHARS: usize = 2_000;
 const MAX_REVIEW_ANSWER_CHARS: usize = 12_000;
 const REVIEW_MAX_OUTPUT_TOKENS: u32 = 512;
+/// Used to bound the input of a call before it is built: a token is at least one byte, and a
+/// character is at most this many bytes.
+const MAX_UTF8_BYTES: usize = 4;
+/// Room in that bound for headings, fences, and fixed instructions, in bytes.
+const FRAMING_BYTES: usize = 4_096;
 /// Shown on task records for workspaces other than the operator's.
 pub const TENANT_KERNEL_NOTE: &str =
     "Model providers connected to this node are available only in the \
@@ -96,14 +101,18 @@ pub fn resolve_capability(requested: Option<&str>, prompt: &str) -> ApiResult<St
 }
 
 /// Whether memories may be sent to this provider, and if not, why.
-pub fn memory_sharing_decision(policy: MemorySharing, base_url: &str) -> (bool, Option<String>) {
+pub fn memory_sharing_decision(
+    policy: MemorySharing,
+    base_url: &str,
+    model: &str,
+) -> (bool, Option<String>) {
     match policy {
         MemorySharing::None => (false, Some("memory_sharing is \"none\"".into())),
         MemorySharing::All => (true, None),
-        MemorySharing::LocalOnly if is_local_upstream(base_url) => (true, None),
+        MemorySharing::LocalOnly if is_local_model(base_url, model) => (true, None),
         MemorySharing::LocalOnly => (
             false,
-            Some("provider is not on this machine or a private network and memory_sharing is \"local_only\"".into()),
+            Some("the model does not run on this machine or a private network and memory_sharing is \"local_only\"".into()),
         ),
     }
 }
@@ -645,6 +654,14 @@ pub async fn execute_routed_task(
     .map_err(|e| ApiError::internal("task_join", e))?
 }
 
+/// An execution call that failed and still has to be closed, with whatever the provider billed.
+struct FailedCall {
+    call_id: String,
+    latency_ms: f64,
+    usage: TokenUsage,
+    reported_model: Option<String>,
+}
+
 struct Reviewer {
     arm: ArmSummary,
     job: &'static str,
@@ -682,7 +699,7 @@ fn abort_reserved_task(
     base_record: &Value,
     grounding: &Value,
     output_text: Option<&str>,
-    open_call: Option<(&str, f64)>,
+    failed_call: Option<&FailedCall>,
     total_ms: f64,
     error: &str,
 ) -> ApiResult<()> {
@@ -700,9 +717,18 @@ fn abort_reserved_task(
     if esc_status.as_deref() != Some("pending") {
         return Ok(());
     }
-    if let Some((cid, ms)) = open_call {
-        if let Err(e) = db::complete_model_call(&tx, cid, false, None, None, None, Some(error), ms)
-        {
+    if let Some(c) = failed_call {
+        let cid = c.call_id.as_str();
+        if let Err(e) = db::complete_model_call(
+            &tx,
+            cid,
+            false,
+            c.usage.input_tokens,
+            c.usage.output_tokens,
+            c.reported_model.as_deref(),
+            Some(error),
+            c.latency_ms,
+        ) {
             // Not fatal: close_started_model_calls_in_tx below still closes the row, and the
             // refund must not be blocked by a price lookup or an already-closed call.
             tracing::warn!(task_id = %task_id, call_id = %cid, error = %e, "could not close execute call with latency");
@@ -895,6 +921,23 @@ async fn run_task(state: &SharedState, user: &AuthUser, req: RouteTaskReq) -> Ap
         }
         let brief =
             db::current_arm_brief(&conn, &arm.id).map_err(|e| ApiError::internal("rt_brief", e))?;
+        // Checked and stored under the same database lock as the call record, so parallel tasks
+        // cannot all pass the check.
+        let exec_reserve = match target.as_ref() {
+            Some(t) => db::reserve_spend(
+                &conn,
+                state.config.providers.daily_spend_limit_usd_micros,
+                t,
+                arm_system_prompt(&arm, &capability, brief.as_ref()).len()
+                    + defang_xml_tags(&prompt).len()
+                    + state.config.providers.max_reference_chars * MAX_UTF8_BYTES
+                    + FRAMING_BYTES,
+                state.config.providers.max_output_tokens,
+            )
+            .map_err(|e| ApiError::internal("rt_spend", e))?
+            .map_err(ApiError::spend_limit)?,
+            None => 0,
+        };
         let route_ms = t_route.elapsed().as_secs_f64() * 1000.0;
 
         let mut model_json = exec_target_json(source, target.as_ref());
@@ -991,6 +1034,7 @@ async fn run_task(state: &SharedState, user: &AuthUser, req: RouteTaskReq) -> Ap
                     "execute",
                     &arm.id,
                     t,
+                    exec_reserve,
                 )
                 .map_err(|e| ApiError::internal("call_start", e))?
                 .0,
@@ -1029,7 +1073,7 @@ async fn run_task(state: &SharedState, user: &AuthUser, req: RouteTaskReq) -> Ap
     };
     let grounding = exec_target.as_ref().map(|t| {
         let (share, why) =
-            memory_sharing_decision(state.config.providers.memory_sharing, &t.base_url);
+            memory_sharing_decision(state.config.providers.memory_sharing, &t.base_url, &t.model);
         build_grounded_prompt(
             &prompt,
             &recalled,
@@ -1058,13 +1102,13 @@ async fn run_task(state: &SharedState, user: &AuthUser, req: RouteTaskReq) -> Ap
     };
 
     // ---- 3..5. Execute, optional review, and settle (guarded so any failure refunds escrow) ----
-    let mut open_exec_call: Option<(String, f64)> = None;
+    let mut failed_exec_call: Option<FailedCall> = None;
     let mut produced_output: Option<String> = None;
 
     let post_hold: ApiResult<(Value, String)> = async {
         // ---- 3. Execute ------------------------------------------------------------------------
         let t_exec = Instant::now();
-        let exec_result: Result<(String, String, String, Option<LlmResponse>), String> =
+        let exec_result: Result<(String, String, String, Option<LlmResponse>), FabricError> =
             if let Some(t) = exec_target.as_ref() {
                 let sys = arm_system_prompt(&chosen_arm, &capability, brief.as_ref());
                 let user_msg = grounding
@@ -1098,7 +1142,7 @@ async fn run_task(state: &SharedState, user: &AuthUser, req: RouteTaskReq) -> Ap
                             Some(resp),
                         ))
                     }
-                    Err(e) => Err(e.to_string()),
+                    Err(e) => Err(e),
                 }
             } else {
                 let (eng, txt, toon) = execute_local_kernel(
@@ -1114,14 +1158,26 @@ async fn run_task(state: &SharedState, user: &AuthUser, req: RouteTaskReq) -> Ap
         let execute_ms = t_exec.elapsed().as_secs_f64() * 1000.0;
 
         let mut call_costs: Vec<CallCost> = Vec::new();
+        let mut stop_reason: Option<String> = None;
+        let mut cut_off = false;
         let (execution_engine, output_text, output_toon) = match exec_result {
             Err(err) => {
                 if let Some(cid) = exec_call.as_ref() {
-                    open_exec_call = Some((cid.clone(), execute_ms));
+                    let (usage, reported_model) = err.billed();
+                    failed_exec_call = Some(FailedCall {
+                        call_id: cid.clone(),
+                        latency_ms: execute_ms,
+                        usage,
+                        reported_model,
+                    });
                 }
-                return Err(ApiError::upstream(err));
+                return Err(ApiError::upstream(err.to_string()));
             }
             Ok((eng, txt, toon, resp)) => {
+                if let Some(r) = resp.as_ref() {
+                    stop_reason = r.stop_reason.clone();
+                    cut_off = r.is_cut_off();
+                }
                 if let (Some(cid), Some(r)) = (exec_call.as_deref(), resp.as_ref()) {
                     let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
                     let cost = db::complete_model_call(
@@ -1154,7 +1210,14 @@ async fn run_task(state: &SharedState, user: &AuthUser, req: RouteTaskReq) -> Ap
             && state.config.providers.memory_sharing != MemorySharing::All;
         let review_json = if !want_review {
             json!({ "requested": false, "status": "not_requested" })
+        } else if cut_off {
+            json!({
+                "requested": true, "status": "not_reviewed",
+                "reason": "The answer was cut off at the output limit, so it was not reviewed.",
+                "reviews": [],
+            })
         } else if let Some(exec_t) = exec_target.as_ref() {
+            let mut spend_refusal: Option<String> = None;
             let reviewers: Vec<Reviewer> = {
                 let conn = state.db.lock().unwrap_or_else(|e| e.into_inner());
                 let arms = db::list_arms(&conn).map_err(|e| ApiError::internal("rv_arms", e))?;
@@ -1188,7 +1251,7 @@ async fn run_task(state: &SharedState, user: &AuthUser, req: RouteTaskReq) -> Ap
                     } else {
                         exec_t.clone()
                     };
-                    if require_local_reviewer && !is_local_upstream(&t.base_url) {
+                    if require_local_reviewer && !is_local_model(&t.base_url, &t.model) {
                         continue;
                     }
                     let same = t.provider_kind == exec_t.provider_kind
@@ -1206,6 +1269,13 @@ async fn run_task(state: &SharedState, user: &AuthUser, req: RouteTaskReq) -> Ap
                         )
                         .then(x.0.id.cmp(&y.0.id))
                 });
+                let review_input_bytes = grounding.as_ref().map_or(0, |g| g.user_message.len())
+                    + defang_xml_tags(&prompt).len()
+                    + output_text.len().min(MAX_REVIEW_ANSWER_CHARS * MAX_UTF8_BYTES)
+                    + brief
+                        .as_ref()
+                        .map_or(0, |b| b.purpose.len() + b.refuse.len() + b.good_result.len())
+                    + FRAMING_BYTES;
                 let tx = conn
                     .unchecked_transaction()
                     .map_err(|e| ApiError::internal("rv_tx", e))?;
@@ -1215,6 +1285,24 @@ async fn run_task(state: &SharedState, user: &AuthUser, req: RouteTaskReq) -> Ap
                 {
                     let brief = db::current_arm_brief(&tx, &a.id)
                         .map_err(|e| ApiError::internal("rv_brief", e))?;
+                    let brief_len = |b: Option<&db::ArmBrief>| {
+                        b.map_or(0, |b| b.purpose.len() + b.refuse.len() + b.good_result.len())
+                    };
+                    let reserve = match db::reserve_spend(
+                        &tx,
+                        state.config.providers.daily_spend_limit_usd_micros,
+                        &t,
+                        review_input_bytes + brief_len(brief.as_ref()),
+                        REVIEW_MAX_OUTPUT_TOKENS,
+                    )
+                    .map_err(|e| ApiError::internal("rv_spend", e))?
+                    {
+                        Ok(r) => r,
+                        Err(why) => {
+                            spend_refusal = Some(why);
+                            break;
+                        }
+                    };
                     let (cid, _) = db::insert_model_call_started(
                         &tx,
                         &task_id,
@@ -1222,6 +1310,7 @@ async fn run_task(state: &SharedState, user: &AuthUser, req: RouteTaskReq) -> Ap
                         "review",
                         &a.id,
                         &t,
+                        reserve,
                     )
                     .map_err(|e| ApiError::internal("rv_call", e))?;
                     out.push(Reviewer {
@@ -1234,15 +1323,22 @@ async fn run_task(state: &SharedState, user: &AuthUser, req: RouteTaskReq) -> Ap
                         same_model: same,
                     });
                 }
-                tx.commit()
-                    .map_err(|e| ApiError::internal("rv_commit", e))?;
+                if spend_refusal.is_some() {
+                    // All reviewers or none: dropping the transaction removes the reserved calls.
+                    out.clear();
+                } else {
+                    tx.commit()
+                        .map_err(|e| ApiError::internal("rv_commit", e))?;
+                }
                 out
             };
             if reviewers.is_empty() {
-                let reason = if require_local_reviewer {
-                    "No local reviewer models available under the current privacy setting."
+                let reason = if let Some(why) = spend_refusal {
+                    why
+                } else if require_local_reviewer {
+                    "No local reviewer models available under the current privacy setting.".into()
                 } else {
-                    "No eligible reviewer arms (all others are quarantined or open-circuit)."
+                    "No eligible reviewer arms (all others are quarantined or open-circuit).".into()
                 };
                 json!({
                     "requested": true, "status": "not_reviewed",
@@ -1251,7 +1347,7 @@ async fn run_task(state: &SharedState, user: &AuthUser, req: RouteTaskReq) -> Ap
                 })
             } else {
                 let safe_prompt = defang_xml_tags(&prompt);
-                let (raw_answer, _) = truncate_chars(&output_text, MAX_REVIEW_ANSWER_CHARS);
+                let (raw_answer, answer_truncated) = truncate_chars(&output_text, MAX_REVIEW_ANSWER_CHARS);
                 let safe_answer = defang_xml_tags(&raw_answer);
                 let safe_author: String = chosen_arm
                     .name
@@ -1275,6 +1371,7 @@ async fn run_task(state: &SharedState, user: &AuthUser, req: RouteTaskReq) -> Ap
                             || memory_sharing_decision(
                                 state.config.providers.memory_sharing,
                                 &r.target.base_url,
+                                &r.target.model,
                             )
                             .0;
                         build_review_message(
@@ -1347,13 +1444,14 @@ async fn run_task(state: &SharedState, user: &AuthUser, req: RouteTaskReq) -> Ap
                         }
                         Err(e) => {
                             let msg = e.to_string();
+                            let (usage, reported_model) = e.billed();
                             let c = db::complete_model_call(
                                 &tx,
                                 &r.call_id,
                                 false,
-                                None,
-                                None,
-                                None,
+                                usage.input_tokens,
+                                usage.output_tokens,
+                                reported_model.as_deref(),
                                 Some(&msg),
                                 ms,
                             )
@@ -1416,6 +1514,8 @@ async fn run_task(state: &SharedState, user: &AuthUser, req: RouteTaskReq) -> Ap
                     "requested": true,
                     "status": aggregate_verdicts(&verdicts),
                     "policy": "any_reject",
+                    // True when the answer was too long and reviewers saw only its beginning.
+                    "answer_truncated": answer_truncated,
                     "reviews": reviews,
                     "digest": blake3_domain_hex(
                         "octopai.task.reviews.v1",
@@ -1467,7 +1567,9 @@ async fn run_task(state: &SharedState, user: &AuthUser, req: RouteTaskReq) -> Ap
         let tx = conn
             .unchecked_transaction()
             .map_err(|e| ApiError::internal("settle_tx", e))?;
-        let mut status = if review_status == "rejected" {
+        let mut status = if cut_off {
+            "truncated"
+        } else if review_status == "rejected" {
             "rejected"
         } else {
             "completed"
@@ -1518,6 +1620,8 @@ async fn run_task(state: &SharedState, user: &AuthUser, req: RouteTaskReq) -> Ap
         } else {
             let why = if status == "rejected" {
                 "answer rejected by review"
+            } else if status == "truncated" {
+                "answer cut off at the output limit"
             } else {
                 "quorum failed"
             };
@@ -1542,6 +1646,12 @@ async fn run_task(state: &SharedState, user: &AuthUser, req: RouteTaskReq) -> Ap
                                  last_active_at = ?2
                  WHERE id = ?3",
                 params![total_ms, now, chosen_arm.id],
+            )
+        } else if status == "truncated" {
+            // The node's output limit ended the answer; that is not the arm's failure.
+            tx.execute(
+                "UPDATE arms SET last_active_at = ?1 WHERE id = ?2",
+                params![now, chosen_arm.id],
             )
         } else {
             tx.execute(
@@ -1570,6 +1680,7 @@ async fn run_task(state: &SharedState, user: &AuthUser, req: RouteTaskReq) -> Ap
             "execution_engine": execution_engine,
             "output_text": output_text,
             "output_toon": output_toon,
+            "stop_reason": stop_reason,
             "latency_ms": total_ms,
             "stage_timings_ms": {
                 "route_ms": r2(route_ms),
@@ -1652,7 +1763,7 @@ async fn run_task(state: &SharedState, user: &AuthUser, req: RouteTaskReq) -> Ap
                 &base_record,
                 &grounding_json,
                 produced_output.as_deref(),
-                open_exec_call.as_ref().map(|(c, ms)| (c.as_str(), *ms)),
+                failed_exec_call.as_ref(),
                 total_start.elapsed().as_secs_f64() * 1000.0,
                 &e.message,
             ) {
@@ -1794,10 +1905,12 @@ mod tests {
 
     #[test]
     fn memory_sharing_policy() {
-        assert!(memory_sharing_decision(MemorySharing::LocalOnly, "http://127.0.0.1:1234").0);
-        assert!(!memory_sharing_decision(MemorySharing::LocalOnly, "https://api.openai.com").0);
-        assert!(memory_sharing_decision(MemorySharing::All, "https://api.openai.com").0);
-        assert!(!memory_sharing_decision(MemorySharing::None, "http://127.0.0.1").0);
+        assert!(memory_sharing_decision(MemorySharing::LocalOnly, "http://127.0.0.1:1234", "m").0);
+        assert!(
+            !memory_sharing_decision(MemorySharing::LocalOnly, "https://api.openai.com", "m").0
+        );
+        assert!(memory_sharing_decision(MemorySharing::All, "https://api.openai.com", "m").0);
+        assert!(!memory_sharing_decision(MemorySharing::None, "http://127.0.0.1", "m").0);
     }
 
     #[test]

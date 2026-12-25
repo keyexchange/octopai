@@ -251,6 +251,7 @@ In production, issue certificates from ACME / [Let's Encrypt](https://letsencryp
 | `[providers] max_reference_chars` | `8000` | `8000` |
 | `[providers] max_output_tokens` | `1024` | `1024` |
 | `[providers] execute_timeout_secs` | `30` | `30` |
+| `[providers] daily_spend_limit_usd_micros` | `0` (no limit) | `0` (no limit) |
 | `[review] refund_on_reject` | `true` | `true` |
 | `[review] default_reviewers` | `2` | `2` (`1..=3`) |
 | `[review] timeout_secs` | `20` | `20` |
@@ -270,6 +271,7 @@ memory_sharing = "local_only"   # "none" | "local_only" | "all"
 max_reference_chars = 8000
 max_output_tokens = 1024
 execute_timeout_secs = 30
+daily_spend_limit_usd_micros = 0   # millionths of a US dollar per 24 hours; 0 = no limit
 
 [review]
 refund_on_reject = true
@@ -316,6 +318,7 @@ Environment variables override matching values from the TOML config file (invali
 | `OCTOPAI_MEMORY_SHARING` | No | `local_only` | Who may receive recalled workspace memories: `none`, `local_only` (default), or `all` |
 | `OCTOPAI_MAX_REFERENCE_CHARS` | No | `8000` | Character budget for fenced memories plus attached `context_json` |
 | `OCTOPAI_MAX_OUTPUT_TOKENS` | No | `1024` | Max output tokens per task execution call (`1..=32768`) |
+| `OCTOPAI_DAILY_SPEND_LIMIT_USD_MICROS` | No | `0` | Most that model calls may cost in any 24 hours, in millionths of a US dollar. `0` means no limit. With a limit, models without a price are refused |
 | `OCTOPAI_EXECUTE_TIMEOUT_SECS` | No | `30` | Task execution LLM timeout in seconds (`execute + review <= 58`) |
 | `OCTOPAI_REVIEW_REFUND_ON_REJECT` | No | `true` | Refund held KEX escrow when reviewers reject an answer |
 | `OCTOPAI_REVIEW_DEFAULT_REVIEWERS` | No | `2` | Default reviewer arm count (`1..=3`) when `review: true` |
