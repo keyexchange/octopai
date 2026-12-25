@@ -1271,7 +1271,12 @@ fn read_varint(buf: &[u8], cursor: &mut usize) -> Result<u32, CodecError> {
     }
 }
 
+/// Cosine similarity, or `0.0` when the vectors cannot be compared: different lengths (for example
+/// from two embedding models), non-finite values, or a zero vector.
 pub fn cosine_similarity(a: &[f32], b: &[f32]) -> f64 {
+    if a.len() != b.len() {
+        return 0.0;
+    }
     let mut dot = 0.0f64;
     let mut na = 0.0f64;
     let mut nb = 0.0f64;
@@ -1430,6 +1435,12 @@ pub fn lz4_decompress(data: &[u8], max_bytes: usize) -> Result<Vec<u8>, CodecErr
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn vectors_of_different_length_are_not_similar() {
+        assert_eq!(cosine_similarity(&[1.0, 0.0], &[1.0, 0.0, 0.5]), 0.0);
+        assert!(cosine_similarity(&[1.0, 0.0], &[1.0, 0.0]) > 0.99);
+    }
 
     #[test]
     fn toon_tabular_roundtrip_and_savings() {

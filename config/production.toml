@@ -52,12 +52,21 @@ tts_budget_ms = 100
 [providers]
 # Who may receive recalled workspace memories as reference material:
 #   "none"       never send memories to any external model
-#   "local_only" only to models on this machine or a private network (default)
+#   "local_only" only to models that run on this machine or a private network (default);
+#                Ollama cloud models (":cloud", "-cloud") never count as local
 #   "all"        also to cloud APIs
 memory_sharing = "local_only"
 max_reference_chars = 8000
 max_output_tokens = 1024
 execute_timeout_secs = 30
+# Most that model calls may cost in any 24 hours, in millionths of a US dollar (5000000 = 5 USD).
+# 0 means no limit. With a limit, every model needs a price in the price list (0 if it is free).
+daily_spend_limit_usd_micros = 0
+
+[background]
+# Tasks submitted with POST /api/v1/tasks, whose caller does not wait for the answer.
+slots = 16                  # tasks at once (1..=256), separate from ordinary tasks
+execute_timeout_secs = 600  # 1..=3600
 
 [review]
 # Optional answer review (request field "review": true). Reviews run in parallel.
