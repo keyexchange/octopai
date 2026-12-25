@@ -1,0 +1,122 @@
+=== Env vars in code vs data.js CONFIG_VARS ===
+In code: ['OCTOPAI_ALLOWED_ORIGINS', 'OCTOPAI_ALLOW_PRIVATE_UPSTREAMS', 'OCTOPAI_ALLOW_PUBLIC_REGISTRATION', 'OCTOPAI_API_KEY', 'OCTOPAI_AUTH_RATE_LIMIT_PER_MINUTE', 'OCTOPAI_BACKGROUND_EXECUTE_TIMEOUT_SECS', 'OCTOPAI_BACKGROUND_SLOTS', 'OCTOPAI_BIND', 'OCTOPAI_BRAND_DIR', 'OCTOPAI_CONFIG', 'OCTOPAI_DAILY_SPEND_LIMIT_USD_MICROS', 'OCTOPAI_DATA_DIR', 'OCTOPAI_DOCS_DIR', 'OCTOPAI_ENV', 'OCTOPAI_EXECUTE_TIMEOUT_SECS', 'OCTOPAI_FABRIC_NAME', 'OCTOPAI_FORCE_SECURE_COOKIES', 'OCTOPAI_LINKS_ENABLED', 'OCTOPAI_MASTER_KEY', 'OCTOPAI_MAX_OUTPUT_TOKENS', 'OCTOPAI_MAX_REFERENCE_CHARS', 'OCTOPAI_MAX_REGISTERED_WORKSPACES', 'OCTOPAI_MAX_STREAMS_PER_USER', 'OCTOPAI_MAX_STREAMS_TOTAL', 'OCTOPAI_MEMORY_SHARING', 'OCTOPAI_NODE_ID', 'OCTOPAI_PUBLIC_URL', 'OCTOPAI_RATE_LIMIT_PER_MINUTE', 'OCTOPAI_REVIEW_DEFAULT_REVIEWERS', 'OCTOPAI_REVIEW_REFUND_ON_REJECT', 'OCTOPAI_REVIEW_TIMEOUT_SECS', 'OCTOPAI_TLS_CERT', 'OCTOPAI_TLS_KEY', 'OCTOPAI_TRUSTED_PROXIES', 'OCTOPAI_TRUST_APPROVED_DELTA', 'OCTOPAI_TRUST_COMPLETED_DELTA', 'OCTOPAI_TRUST_FREE_REJECTIONS_PER_DAY', 'OCTOPAI_TRUST_MAX', 'OCTOPAI_TRUST_MIN', 'OCTOPAI_TRUST_REHABILITATE_FLOOR', 'OCTOPAI_TRUST_REJECTED_DELTA', 'OCTOPAI_TRUST_SLASH_DELTA', 'OCTOPAI_URL', 'OCTOPAI_VERSION', 'OCTOPAI_WEB_DIR']
+In code but NOT in data.js: ['OCTOPAI_LINKS_ENABLED', 'OCTOPAI_VERSION']
+In data.js (OCTOPAI_*) but NOT in code: []
+
+=== local_mesh.toml vs production.toml key differences ===
+  security.session_ttl_seconds         | data.js=(28800 (8 h), 14400 (4 h)) | actual_toml=(28800, 14400)
+  security.session_idle_seconds        | data.js=(3600 (1 h), 1800 (30 m)) | actual_toml=(3600, 1800)
+  security.rate_limit_per_minute       | data.js=(240, 180) | actual_toml=(240, 180)
+  security.auth_rate_limit_per_minute  | data.js=(30, 15) | actual_toml=(30, 15)
+  security.allow_public_registration   | data.js=(false, false) | actual_toml=(true, false)
+  security.max_registered_workspaces   | data.js=(100, 100) | actual_toml=(100, 100)
+  security.max_streams_total           | data.js=(256, 256) | actual_toml=(256, 256)
+  security.max_streams_per_user        | data.js=(8, 8) | actual_toml=(8, 8)
+  security.stream_recheck_seconds      | data.js=(30, 30) | actual_toml=(UNSET, UNSET)
+  memory.working_budget_tokens         | data.js=(4096, 8192) | actual_toml=(4096, 8192)
+  trust.completed_delta                | data.js=(0.002, 0.002) | actual_toml=(0.002, 0.002)
+  trust.approved_delta                 | data.js=(0.005, 0.005) | actual_toml=(0.005, 0.005)
+  trust.rejected_delta                 | data.js=(-0.05, -0.05) | actual_toml=(-0.02, -0.02)
+  trust.slash_delta                    | data.js=(-0.35, -0.35) | actual_toml=(-0.35, -0.35)
+  trust.min                            | data.js=(0.10, 0.10) | actual_toml=(0.10, 0.10)
+  trust.max                            | data.js=(0.999, 0.999) | actual_toml=(0.999, 0.999)
+  trust.rehabilitate_floor             | data.js=(0.80, 0.80) | actual_toml=(0.80, 0.80)
+
+=== XSS / DOM sink scan in docs/site/app.js ===
+  pattern 'innerHTML': 0 occurrences
+  pattern 'outerHTML': 0 occurrences
+  pattern 'insertAdjacentHTML': 0 occurrences
+  pattern 'document.write': 0 occurrences
+  pattern 'eval(': 0 occurrences
+  pattern 'new Function': 0 occurrences
+  pattern 'location.hash': 0 occurrences
+  pattern 'location.search': 0 occurrences
+  pattern 'href': 1 occurrences
+    L638: href: "./assets/brand/svg/logo-mark.svg",
+  pattern 'src': 3 occurrences
+    L375: el("img", { class: "arm-detail-img", src: arm.svg, alt: `${arm.name} arm icon` }),
+    L394: el("img", { class: "arm-avatar", src: arm.svg, alt: "" }),
+    L1102: // Follows encode_toon in crates/octopai-codec/src/lib.rs rule for rule:
+
+=== deploy/octopai.service vs INSTALL_TABS.systemd.code ===
+Exact match: True
+
+=== Endpoint role checks in Rust vs data.js ===
+  GET  /healthz                                      | data.js=public   | rust(healthz)=public/custom
+  GET  /readyz                                       | data.js=public   | rust(readyz)=public/custom
+  GET  /metrics                                      | data.js=public   | rust(metrics)=public/custom
+  GET  /.well-known/agent-card.json                  | data.js=public   | rust(agent_card)=public/custom
+  GET  /api/v1/status                                | data.js=public   | rust(status)=public/custom
+  GET  /api/v1/auth/csrf                             | data.js=public   | rust(csrf_token)=public/custom
+  GET  /api/v1/auth/me                               | data.js=public   | rust(me)=Viewer:false
+  POST /api/v1/auth/setup                            | data.js=public   | rust(setup)=public/custom
+  POST /api/v1/auth/login                            | data.js=public   | rust(login)=public/custom
+  POST /api/v1/auth/register                         | data.js=public   | rust(register)=public/custom
+  POST /api/v1/auth/logout                           | data.js=viewer   | rust(logout)=Viewer:true
+  POST /api/v1/auth/password                         | data.js=viewer   | rust(change_password)=Viewer:true
+  GET  /api/v1/auth/api-keys                         | data.js=viewer   | rust(list_api_keys)=Viewer:false
+  POST /api/v1/auth/api-keys                         | data.js=viewer   | rust(create_api_key)=Viewer:true
+  POST /api/v1/auth/api-keys/{id}/revoke             | data.js=viewer   | rust(revoke_api_key)=Viewer:true
+  GET  /api/v1/arms                                  | data.js=viewer   | rust(list_arms)=Viewer:false
+  POST /api/v1/arms/{id}/fault                       | data.js=operator | rust(set_arm_fault)=public/custom
+  POST /api/v1/arms                                  | data.js=admin    | rust(create_arm)=Admin:true
+  GET  /api/v1/arms/{id}/brief                       | data.js=viewer   | rust(get_arm_brief)=Viewer:false
+  POST /api/v1/arms/{id}/brief                       | data.js=admin    | rust(set_arm_brief)=Admin:true
+  POST /api/v1/arms/{id}/model                       | data.js=admin    | rust(set_arm_model)=Admin:true
+  POST /api/v1/tasks/preview-route                   | data.js=viewer   | rust(preview_route)=Viewer:true
+  POST /api/v1/tasks/route                           | data.js=agent    | rust(route_task)=Agent:true
+  POST /api/v1/tasks                                 | data.js=agent    | rust(submit_task)=Agent:true
+  POST /api/v1/tasks/{id}/cancel                     | data.js=agent    | rust(cancel_task)=Agent:true
+  GET  /api/v1/tasks                                 | data.js=viewer   | rust(list_tasks)=Viewer:false
+  GET  /api/v1/tasks/{id}                            | data.js=viewer   | rust(get_task)=Viewer:false
+  GET  /api/v1/model-calls                           | data.js=viewer   | rust(list_model_calls)=Viewer:false
+  GET  /api/v1/model-prices                          | data.js=viewer   | rust(list_model_prices)=Viewer:false
+  POST /api/v1/model-prices                          | data.js=admin    | rust(add_model_price)=Admin:true
+  GET  /api/v1/reviews/stats                         | data.js=viewer   | rust(review_stats)=Viewer:false
+  GET  /api/v1/bft/status                            | data.js=viewer   | rust(bft_status)=Viewer:false
+  POST /api/v1/bft/propose                           | data.js=operator | rust(bft_propose)=Operator:true
+  GET  /api/v1/bft/verify                            | data.js=viewer   | rust(bft_verify)=Viewer:false
+  POST /api/v1/codec/toon/encode                     | data.js=operator | rust(toon_encode)=Operator:true
+  POST /api/v1/codec/toon/decode                     | data.js=operator | rust(toon_decode)=Operator:true
+  POST /api/v1/codec/graphlink/compress              | data.js=operator | rust(graphlink_compress_route)=Operator:true
+  POST /api/v1/codec/graphlink/context-delta         | data.js=operator | rust(graphlink_context_delta)=Operator:true
+  GET  /api/v1/codec/history                         | data.js=viewer   | rust(codec_history)=Viewer:false
+  GET  /api/v1/memory                                | data.js=viewer   | rust(list_memory)=Viewer:false
+  POST /api/v1/memory                                | data.js=agent    | rust(create_memory)=Agent:true
+  POST /api/v1/memory/search                         | data.js=viewer   | rust(search_memory)=Viewer:true
+  POST /api/v1/memory/{id}/page                      | data.js=agent    | rust(page_memory)=Agent:true
+  POST /api/v1/memory/{id}/delete                    | data.js=operator | rust(delete_memory)=Operator:true
+  GET  /api/v1/sandbox/modules                       | data.js=viewer   | rust(sandbox_modules)=Viewer:false
+  POST /api/v1/sandbox/execute                       | data.js=operator | rust(sandbox_execute)=Operator:true
+  POST /api/v1/sandbox/upload                        | data.js=operator | rust(sandbox_upload)=Operator:true
+  GET  /api/v1/ledger/overview                       | data.js=viewer   | rust(ledger_overview)=Viewer:false
+  POST /api/v1/ledger/transfer                       | data.js=operator | rust(ledger_transfer)=Operator:true
+  GET  /api/v1/ledger/verify                         | data.js=viewer   | rust(ledger_verify)=Viewer:false
+  GET  /api/v1/ledger/anchor                         | data.js=viewer   | rust(ledger_anchor)=Viewer:false
+  POST /api/v1/ledger/mandates                       | data.js=operator | rust(create_mandate)=Operator:true
+  POST /api/v1/ledger/mandates/{id}/revoke           | data.js=operator | rust(revoke_mandate)=Operator:true
+  GET  /api/v1/marketplace/products                  | data.js=viewer   | rust(list_products)=Viewer:false
+  POST /api/v1/marketplace/products                  | data.js=agent    | rust(create_product)=Agent:true
+  GET  /api/v1/marketplace/products/{id}/access      | data.js=viewer   | rust(access_product)=Viewer:false
+  POST /api/v1/marketplace/products/{id}/purchase    | data.js=agent    | rust(purchase_product)=Agent:true
+  GET  /api/v1/mesh/events                           | data.js=viewer   | rust(mesh_events)=Viewer:false
+  POST /api/v1/mesh/publish                          | data.js=operator | rust(mesh_publish)=Operator:true
+  GET  /api/v1/links                                 | data.js=viewer   | rust(links_status)=Viewer:false
+  GET  /api/v1/events                                | data.js=viewer   | rust(sse_events)=Viewer:false
+  GET  /api/v1/voice/ws                              | data.js=viewer   | rust(voice_ws)=Viewer:false
+  POST /api/v1/voice/probe                           | data.js=operator | rust(voice_probe)=Operator:true
+  POST /mcp                                          | data.js=agent    | rust(mcp_endpoint)=Agent:true
+  GET  /api/v1/mcp/catalog                           | data.js=viewer   | rust(mcp_catalog)=Viewer:false
+  POST /api/v1/mcp/servers                           | data.js=admin    | rust(create_mcp_server)=Admin:true
+  POST /a2a                                          | data.js=agent    | rust(a2a_endpoint)=Agent:true
+  GET  /api/v1/peers                                 | data.js=viewer   | rust(list_peers)=Viewer:false
+  POST /api/v1/peers                                 | data.js=admin    | rust(create_peer)=Admin:true
+  POST /api/v1/peers/{id}/probe                      | data.js=operator | rust(probe_peer)=Operator:true
+  GET  /api/v1/providers                             | data.js=viewer   | rust(list_providers)=Viewer:false
+  POST /api/v1/providers                             | data.js=admin    | rust(create_provider)=Admin:true
+  POST /api/v1/providers/{id}/delete                 | data.js=admin    | rust(delete_provider)=Admin:true
+  GET  /api/v1/admin/users                           | data.js=admin    | rust(admin_list_users)=Admin:false
+  POST /api/v1/admin/users                           | data.js=admin    | rust(admin_create_user)=Admin:true
+  POST /api/v1/admin/users/{id}/deactivate           | data.js=admin    | rust(admin_deactivate_user)=Admin:true
+  GET  /api/v1/audit                                 | data.js=admin    | rust(audit_log)=Admin:false
+EXIT=0

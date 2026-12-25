@@ -1,0 +1,62 @@
+=== 1. Start octopai-node with config/local_mesh.toml ===
+=== 2. README Quickstart Option C ===
+--- GET /healthz ---
+{"node_id":"node-alpha","status":"ok","uptime_ms":1979,"version":"1.1.1"}
+EXIT=0
+--- GET /readyz ---
+{"bft_quorum_ready":true,"db":"ok","ledger_balanced":true,"node_id":"node-alpha","ready":true}
+EXIT=0
+--- GET /api/v1/status ---
+{"allow_public_registration":true,"arms_healthy":8,"arms_quarantined":0,"arms_total":8,"author":"Ash Mozano, Lars Mæhlum","bft_fault_tolerance_f":2,"bft_height":0,"bft_quorum_size":6,"fabric_name":"keyexchange-local","latency_ms":{"budget_ms":300,"last":null,"p50":null,"p95":null,"p99":null,"samples":0},"ledger_balanced":true,"ledger_entries":9,"ledger_head_hash":"a52afc0037d5e3c11323cd563d2e5441cfbb0bc29dbcf2216b84ff41f2411bf1","memory_total":0,"name":"OctopAI","node_did":"did:key:z6MkebwEzG82FZm87kHwx2jNNsTxWqaTK8sSwpBhZhB8D4S2","node_id":"node-alpha","pq_algorithm":"ML-DSA-65 (FIPS 204) + Ed25519","pq_public_key_fingerprint":"blake3:9ff3ff36c28c2d0d","products_total":0,"protocols":{"a2a":"1.0","ap2":"1.0","graphlink":"2.0","mcp":"2026-07-28","toon":"1.0","x402":"1.0"},"setup_required":true,"started_at":"2026-12-25T20:40:19.055862315+00:00","tasks_total":0,"tls_enabled":false,"uptime_ms":1990,"version":"1.1.1","wasm_runs_total":0}
+EXIT=0
+--- GET /.well-known/agent-card.json ---
+{"capabilities":{"pushNotifications":false,"stateTransitionHistory":true,"streaming":false},"defaultInputModes":["text/plain","application/json"],"defaultOutputModes":["text/plain","application/json","text/toon"],"description":"Byzantine fault tolerant distributed cognitive routing fabric with tiered memory, TOON/Graphlink v2 codecs, Wasm sandbox, and KeyExchange accounting.","documentationUrl":"http://127.0.0.1:8080/docs/","identity":{"did":"did:key:z6MkebwEzG82FZm87kHwx2jNNsTxWqaTK8sSwpBhZhB8D4S2","fabric":"keyexchange-local","postQuantum":"ML-DSA-65 (FIPS 204) + Ed25519","pqFingerprint":"blake3:9ff3ff36c28c2d0d"},"name":"OctopAI (node-alpha)","protocolVersion":"1.0","provider":{"author":"Ash Mozano, Lars Mæhlum","organization":"KeyExchange.org","url":"https://keyexchange.org"},"securitySchemes":{"bearerAuth":{"description":"OctopAI API key (oct_...)","scheme":"bearer","type":"http"}},"skills":[{"description":"Autonomous Coral arm (reason) executing within the core tier.","id":"arm-coral","name":"Coral — Reasoning & Planning","tags":["reason","plan","summarize","analyze"]},{"description":"Autonomous Nori arm (memory) executing within the edge tier.","id":"arm-nori","name":"Nori — Memory & Recall","tags":["memory","recall","rag","index"]},{"description":"Autonomous Vega arm (route) executing within the edge tier.","id":"arm-vega","name":"Vega — Signal & Topology","tags":["route","probe","classify","telemetry"]},{"description":"Autonomous Kuro arm (guard) executing within the enclave tier.","id":"arm-kuro","name":"Kuro — Consensus & Trust","tags":["verify","bft","audit","policy"]},{"description":"Autonomous Saffron arm (ledger) executing within the core tier.","id":"arm-saffron","name":"Saffron — Clearing & Pricing","tags":["settle","price","ledger","mandate"]},{"description":"Autonomous Pearl arm (codec) executing within the edge tier.","id":"arm-pearl","name":"Pearl — Graphlink & TOON","tags":["compress","toon","graphlink","delta"]},{"description":"Autonomous Tide arm (tools) executing within the cloud tier.","id":"arm-tide","name":"Tide — MCP & A2A Bridge","tags":["mcp","a2a","tools","federate"]},{"description":"Autonomous Ember arm (sandbox) executing within the enclave tier.","id":"arm-ember","name":"Ember — Wasm Edge Compute","tags":["wasm","compute","sandbox","transform"]}],"url":"http://127.0.0.1:8080/a2a","version":"1.1.1"}
+EXIT=0
+--- GET /.well-known/agent.json (check if alias exists) ---
+HTTP=404
+EXIT=0
+=== 3. API_REFERENCE Auth & Bootstrap ===
+CSRF1=4ff1b48ceb99827ed6beb11db036c6535d9306096e6ae6661c7cc7534596cc62 EXIT=0
+CSRF2=c737aeeb7d4a9553312ca749ac20880c19f75cfb613fab1059a8377890a67a61 EXIT=0
+API_KEY_PREFIX=oct_afqa-ms3 EXIT=0
+=== 4. API_REFERENCE Verbatim Curl Examples ===
+--- arms ---
+{"arms":[{"accent":"#F06449","avg_latency_ms":null,"balance_ukex":25000000,"base_cost_ukex":1200,"capabilities":["reason","plan","summarize","analyze"],"circuit_state":"closed","did":"did:key:z6MkjCsYnRppj7MwrK1eb3M3hQ7Qj8U8usPw69BHF7uDET2h","emoji":"🧠","endpoint_url":null,"fault_mode":"none","id
+EXIT=0
+--- arm fault silent & clear ---
+{"arm":{"accent":"#06B6D4","avg_latency_ms":null,"balance_ukex":25000000,"base_cost_ukex":400,"capabilities":["route","probe","classify","telemetry"],"circuit_state":"closed","did":"did:key:z6Mkjm6WZkSzin8st6QTx9MH6H72LS1oLX3GcFtKtDYkBvHM","emoji":"🧭","endpoint_url":null,"fault_mode":"silent","id":"arm-vega","last_active_at":null,"name":"Vega","public_key_hex":"4edc1ba7126798ee800250f93dbdec326294d02c5a77f8341804a7a225e41448","role":"route","specialty":"Signal & Topology","stake_ukex":10000000,"status":"healthy","tasks_completed":0,"tasks_failed":0,"tier":"edge","trust_score":0.95,"wallet_id":"acct:arm-vega"}}
+EXIT=0
+{"arm":{"accent":"#06B6D4","avg_latency_ms":null,"balance_ukex":25000000,"base_cost_ukex":400,"capabilities":["route","probe","classify","telemetry"],"circuit_state":"closed","did":"did:key:z6Mkjm6WZkSzin8st6QTx9MH6H72LS1oLX3GcFtKtDYkBvHM","emoji":"🧭","endpoint_url":null,"fault_mode":"none","id":"arm-vega","last_active_at":null,"name":"Vega","public_key_hex":"4edc1ba7126798ee800250f93dbdec326294d02c5a77f8341804a7a225e41448","role":"route","specialty":"Signal & Topology","stake_ukex":10000000,"status":"healthy","tasks_completed":0,"tasks_failed":0,"tier":"edge","trust_score":0.95,"wallet_id":"acct:arm-vega"}}
+EXIT=0
+--- route task ---
+{"bft_round":{"committed":true,"created_at":"2026-12-25T20:40:21.375243671+00:00","elapsed_us":11326,"failure_reason":null,"fast_path":true,"final_view":0,"height":1,"id":"rnd_52b9b51de9014f16b5b52d0ee6dbd101","precommits":[{"block_hash":"87ab1d128e2151469f0d5f2dbe2dcd9e1c248d0175d92b2b47c8c45250bac9e0","height":1,"outcome":"accepted","phase":"precommit","pubkey_hex":"469addc164b3c5643aa13730a9ced
+EXIT=0
+--- bft propose ---
+{"block":{"block_hash":"93907bebf964f8cf15284036df7993fb19652df731112edf239b470faa898916","ed25519_checkpoint_sig":"b168676e961c1aeb01a02e2b779a36023576ab48a67a1b0ad5b7c7565bee44d84fc33c060d8e7505f2ce30f696684b24eee8fd59d4ecdeefe41800ae43254206","height":2,"payload_hash":"66418654f0062469eb87c04991f8386907803e9c980d2f5bb493262c93c6e7d7","payload_preview":"enable-graphlink-i8","pq_sig_b64":"TpnVOED
+EXIT=0
+--- bft verify ---
+{"blocks_checked":2,"head_hash":"93907bebf964f8cf15284036df7993fb19652df731112edf239b470faa898916","issues":[],"signatures_verified":19,"valid":true}
+EXIT=0
+--- toon encode ---
+{"bytes_saved_pct":62.86,"elapsed_us":29,"json_bytes":175,"json_est_tokens":61,"roundtrip_lossless":true,"tokens_saved_pct":54.1,"toon":"arms[2]{cost,id,tier}:\n  1200,arm-coral,core\n  350,arm-pearl,edge","toon_bytes":65,"toon_est_tokens":28}
+EXIT=0
+--- graphlink compress ---
+{"blake3":"596bdaac6aabe6333646a080330c07975634eff939ef372eb4fa8220bef4eabd","compressed_bytes":28,"compression_ratio":0.57,"cosine_similarity":1.0,"decode_us":11,"dimensions":4,"encode_us":33,"kept_dims":1,"max_abs_error":0.0,"mode":"i8","packet_b64":"R0xLMgEABAAAAAEAAACe6I07JyXoukCxTrYCfw==","pruned_dims":3,"raw_bytes":16,"rmse":0.0,"saved_pct":-75.0,"sparsity_pct":75.0}
+EXIT=0
+--- memory create ---
+{"evicted_to_semantic":[],"item":{"access_count":0,"content":"For n=8, f=2 and quorum=6.","created_at":"2026-12-25T20:40:21.433721393+00:00","id":"mem_7d9cfda6a40c4224a0f99ef006e63706","raw_bytes":76,"salience":0.9,"stored_bytes":76,"tags":["bft"],"tier":"working","title":"BFT Quorum","token_count":17,"updated_at":"2026-12-25T20:40:21.433721393+00:00","workspace_id":"ws_default"}}
+EXIT=0
+--- memory search ---
+{"candidates_scanned":1,"elapsed_us":71,"results":[{"cosine":0.5024,"hamming_similarity":0.875,"item":{"access_count":0,"content":"For n=8, f=2 and quorum=6.","created_at":"2026-12-25T20:40:21.433721393+00:00","id":"mem_7d9cfda6a40c4224a0f99ef006e63706","raw_bytes":76,"salience":0.9,"stored_bytes":76,"tags":["bft"],"tier":"working","title":"BFT Quorum","token_count":17,"updated_at":"2026-12-25T20:40:21.433721393+00:00","workspace_id":"ws_default"},"lexical":0.5667,"score":0.582}]}
+EXIT=0
+--- sandbox execute ---
+{"run":{"args":[20],"created_at":"2026-12-25T20:40:21.440065171+00:00","elapsed_us":443,"error_message":null,"fuel_consumed":127,"fuel_limit":50000,"function":"fibonacci","id":"wasm_4079b569c456426c804c1fc60003ec9b","memory_pages_limit":4,"module_id":"octo-math","result":[6765],"status":"ok"}}
+EXIT=0
+--- mcp tools/list ---
+{"id":1,"jsonrpc":"2.0","result":{"cacheScope":"public","resultType":"complete","tools":[{"description":"Route and execute a cognitive task across the 8-arm fabric with optional answer review, BFT record-integrity finality, and escrow settlement.","inputSchema":{"properties":{"capability":{"type":"string"},"compress_payload":{"type":"boolean"},"context_json":{},"mandate_id":{"type":"string"},"max_
+EXIT=0
+=== NODE LOG ===
+[2m2026-12-25T20:40:19.024081Z[0m [33m WARN[0m [2moctopai_node::config[0m[2m:[0m OCTOPAI_MASTER_KEY is not set; generating a random instance-isolated development key persisted at /tmp/ivv-data-qs/.dev_master_key. Set OCTOPAI_MASTER_KEY via a secret manager for production and horizontal scaling.
+[2m2026-12-25T20:40:19.057235Z[0m [32m INFO[0m [2moctopai_node[0m[2m:[0m OctopAI node listening over HTTP [3mversion[0m[2m=[0m"1.1.1" [3mnode_id[0m[2m=[0mnode-alpha [3mdid[0m[2m=[0mdid:key:z6MkebwEzG82FZm87kHwx2jNNsTxWqaTK8sSwpBhZhB8D4S2 [3mpq_fingerprint[0m[2m=[0mblake3:9ff3ff36c28c2d0d [3maddr[0m[2m=[0m127.0.0.1:8080
+[2m2026-12-25T20:40:21.444804Z[0m [32m INFO[0m [2moctopai_node[0m[2m:[0m shutdown signal received; draining connections
+EXIT=0

@@ -1,0 +1,158 @@
+<repo-root>/crates/octopai-node/tests/node_hardening.rs:168:        ("OCTOPAI_RATE_LIMIT_PER_MINUTE", "rate_limit_per_minute"),
+<repo-root>/crates/octopai-node/tests/node_hardening.rs:170:            "OCTOPAI_AUTH_RATE_LIMIT_PER_MINUTE",
+<repo-root>/crates/octopai-node/tests/limits_and_lifecycle.rs:356:    env.set("OCTOPAI_MAX_REGISTERED_WORKSPACES", "7");
+<repo-root>/crates/octopai-node/tests/limits_and_lifecycle.rs:360:    env.set("OCTOPAI_MAX_REGISTERED_WORKSPACES", "seven");
+<repo-root>/crates/octopai-node/tests/limits_and_lifecycle.rs:362:    assert!(err.contains("OCTOPAI_MAX_REGISTERED_WORKSPACES"), "{err}");
+<repo-root>/crates/octopai-node/tests/limits_and_lifecycle.rs:363:    env.remove("OCTOPAI_MAX_REGISTERED_WORKSPACES");
+<repo-root>/crates/octopai-node/tests/limits_and_lifecycle.rs:366:        "OCTOPAI_RATE_LIMIT_PER_MINUTE",
+<repo-root>/crates/octopai-node/tests/limits_and_lifecycle.rs:367:        "OCTOPAI_AUTH_RATE_LIMIT_PER_MINUTE",
+<repo-root>/crates/octopai-node/tests/limits_and_lifecycle.rs:368:        "OCTOPAI_MAX_STREAMS_TOTAL",
+<repo-root>/crates/octopai-node/tests/limits_and_lifecycle.rs:369:        "OCTOPAI_MAX_STREAMS_PER_USER",
+<repo-root>/crates/octopai-node/tests/limits_and_lifecycle.rs:379:            "OCTOPAI_RATE_LIMIT_PER_MINUTE" => ok.security.rate_limit_per_minute,
+<repo-root>/crates/octopai-node/tests/limits_and_lifecycle.rs:380:            "OCTOPAI_AUTH_RATE_LIMIT_PER_MINUTE" => ok.security.auth_rate_limit_per_minute,
+<repo-root>/crates/octopai-node/tests/limits_and_lifecycle.rs:381:            "OCTOPAI_MAX_STREAMS_TOTAL" => ok.security.max_streams_total,
+<repo-root>/crates/octopai-node/tests/limits_and_lifecycle.rs:389:        ("OCTOPAI_TRUST_COMPLETED_DELTA", "0.12", 0.12, |c| {
+<repo-root>/crates/octopai-node/tests/limits_and_lifecycle.rs:392:        ("OCTOPAI_TRUST_APPROVED_DELTA", "0.25", 0.25, |c| {
+<repo-root>/crates/octopai-node/tests/limits_and_lifecycle.rs:395:        ("OCTOPAI_TRUST_REJECTED_DELTA", "-0.25", -0.25, |c| {
+<repo-root>/crates/octopai-node/tests/limits_and_lifecycle.rs:398:        ("OCTOPAI_TRUST_SLASH_DELTA", "-0.40", -0.40, |c| {
+<repo-root>/crates/octopai-node/tests/limits_and_lifecycle.rs:401:        ("OCTOPAI_TRUST_MIN", "0.15", 0.15, |c| c.trust.min),
+<repo-root>/crates/octopai-node/tests/limits_and_lifecycle.rs:402:        ("OCTOPAI_TRUST_MAX", "0.85", 0.85, |c| c.trust.max),
+<repo-root>/crates/octopai-node/tests/limits_and_lifecycle.rs:403:        ("OCTOPAI_TRUST_REHABILITATE_FLOOR", "0.55", 0.55, |c| {
+<repo-root>/crates/octopai-node/tests/limits_and_lifecycle.rs:431:    let name = "OCTOPAI_TRUST_FREE_REJECTIONS_PER_DAY";
+<repo-root>/crates/octopai-node/tests/limits_and_lifecycle.rs:454:    env.set("OCTOPAI_TRUST_REJECTED_DELTA", "-0.30");
+<repo-root>/crates/octopai-node/tests/regression_security.rs:340:    if std::env::var("OCTOPAI_MASTER_KEY").is_err() {
+<repo-root>/crates/octopai-node/tests/regression_security.rs:348:    let (st, _, _) = req(&app, Method::GET, "/healthz", &[], None).await;
+<repo-root>/crates/octopai-node/tests/regression_security.rs:773:        "/api/v1/peers/peer_missing/probe",
+<repo-root>/crates/octopai-node/tests/regression_security.rs:992:        "/api/v1/peers",
+<repo-root>/crates/octopai-node/tests/regression_security.rs:1067:    let (st, _, _) = req(&app, Method::GET, "/api/v1/peers", &thdr, None).await;
+<repo-root>/crates/octopai-node/tests/regression_security.rs:1073:        &format!("/api/v1/peers/{peer_id}/probe"),
+<repo-root>/crates/octopai-node/tests/functional_all_routes.rs:593:        "/api/v1/peers",
+<repo-root>/crates/octopai-node/tests/functional_all_routes.rs:606:        &format!("/api/v1/peers/{pid}/probe"),
+<repo-root>/crates/octopai-node/tests/functional_all_routes.rs:616:    let (st, _, _) = req(&app, Method::GET, "/api/v1/peers", &ah, None).await;
+<repo-root>/crates/octopai-node/src/bin/octopai-cli.rs:10:use octopai_fabric::OCTOPAI_VERSION;
+<repo-root>/crates/octopai-node/src/bin/octopai-cli.rs:20:    version = OCTOPAI_VERSION,
+<repo-root>/crates/octopai-node/src/bin/octopai-cli.rs:26:    #[arg(long, env = "OCTOPAI_URL", default_value = "http://127.0.0.1:8080")]
+<repo-root>/crates/octopai-node/src/bin/octopai-cli.rs:30:    #[arg(long, env = "OCTOPAI_API_KEY")]
+<repo-root>/crates/octopai-node/src/bin/octopai-cli.rs:75:    /// Generate a fresh 32-byte (64-hex) master key for OCTOPAI_MASTER_KEY
+<repo-root>/crates/octopai-node/src/routes_auth.rs:18:use octopai_fabric::{build_agent_card, OCTOPAI_VERSION};
+<repo-root>/crates/octopai-node/src/routes_auth.rs:38:pub async fn healthz(State(state): State<SharedState>) -> Json<Value> {
+<repo-root>/crates/octopai-node/src/routes_auth.rs:41:        "version": OCTOPAI_VERSION,
+<repo-root>/crates/octopai-node/src/config.rs:527:        if let Ok(v) = std::env::var("OCTOPAI_ENV") {
+<repo-root>/crates/octopai-node/src/config.rs:532:        if let Ok(v) = std::env::var("OCTOPAI_NODE_ID") {
+<repo-root>/crates/octopai-node/src/config.rs:537:        if let Ok(v) = std::env::var("OCTOPAI_FABRIC_NAME") {
+<repo-root>/crates/octopai-node/src/config.rs:542:        if let Ok(v) = std::env::var("OCTOPAI_BIND") {
+<repo-root>/crates/octopai-node/src/config.rs:547:        if let Ok(v) = std::env::var("OCTOPAI_PUBLIC_URL") {
+<repo-root>/crates/octopai-node/src/config.rs:552:        if let Ok(v) = std::env::var("OCTOPAI_DATA_DIR") {
+<repo-root>/crates/octopai-node/src/config.rs:557:        if let Ok(v) = std::env::var("OCTOPAI_WEB_DIR") {
+<repo-root>/crates/octopai-node/src/config.rs:562:        if let Ok(v) = std::env::var("OCTOPAI_DOCS_DIR") {
+<repo-root>/crates/octopai-node/src/config.rs:567:        if let Ok(v) = std::env::var("OCTOPAI_BRAND_DIR") {
+<repo-root>/crates/octopai-node/src/config.rs:572:        if let Ok(v) = std::env::var("OCTOPAI_TLS_CERT") {
+<repo-root>/crates/octopai-node/src/config.rs:577:        if let Ok(v) = std::env::var("OCTOPAI_TLS_KEY") {
+<repo-root>/crates/octopai-node/src/config.rs:582:        if let Ok(v) = std::env::var("OCTOPAI_ALLOWED_ORIGINS") {
+<repo-root>/crates/octopai-node/src/config.rs:593:        if let Ok(v) = std::env::var("OCTOPAI_TRUSTED_PROXIES") {
+<repo-root>/crates/octopai-node/src/config.rs:604:        if let Ok(v) = std::env::var("OCTOPAI_ALLOW_PRIVATE_UPSTREAMS") {
+<repo-root>/crates/octopai-node/src/config.rs:605:            if let Some(b) = parse_bool_env("OCTOPAI_ALLOW_PRIVATE_UPSTREAMS", &v)? {
+<repo-root>/crates/octopai-node/src/config.rs:609:        if let Ok(v) = std::env::var("OCTOPAI_ALLOW_PUBLIC_REGISTRATION") {
+<repo-root>/crates/octopai-node/src/config.rs:610:            if let Some(b) = parse_bool_env("OCTOPAI_ALLOW_PUBLIC_REGISTRATION", &v)? {
+<repo-root>/crates/octopai-node/src/config.rs:614:        if let Ok(v) = std::env::var("OCTOPAI_RATE_LIMIT_PER_MINUTE") {
+<repo-root>/crates/octopai-node/src/config.rs:615:            if let Some(n) = parse_u32_env("OCTOPAI_RATE_LIMIT_PER_MINUTE", &v)? {
+<repo-root>/crates/octopai-node/src/config.rs:619:        if let Ok(v) = std::env::var("OCTOPAI_AUTH_RATE_LIMIT_PER_MINUTE") {
+<repo-root>/crates/octopai-node/src/config.rs:620:            if let Some(n) = parse_u32_env("OCTOPAI_AUTH_RATE_LIMIT_PER_MINUTE", &v)? {
+<repo-root>/crates/octopai-node/src/config.rs:624:        if let Ok(v) = std::env::var("OCTOPAI_MAX_REGISTERED_WORKSPACES") {
+<repo-root>/crates/octopai-node/src/config.rs:625:            if let Some(n) = parse_u32_env("OCTOPAI_MAX_REGISTERED_WORKSPACES", &v)? {
+<repo-root>/crates/octopai-node/src/config.rs:629:        if let Ok(v) = std::env::var("OCTOPAI_MAX_STREAMS_TOTAL") {
+<repo-root>/crates/octopai-node/src/config.rs:630:            if let Some(n) = parse_u32_env("OCTOPAI_MAX_STREAMS_TOTAL", &v)? {
+<repo-root>/crates/octopai-node/src/config.rs:634:        if let Ok(v) = std::env::var("OCTOPAI_MAX_STREAMS_PER_USER") {
+<repo-root>/crates/octopai-node/src/config.rs:635:            if let Some(n) = parse_u32_env("OCTOPAI_MAX_STREAMS_PER_USER", &v)? {
+<repo-root>/crates/octopai-node/src/config.rs:639:        if let Ok(v) = std::env::var("OCTOPAI_FORCE_SECURE_COOKIES") {
+<repo-root>/crates/octopai-node/src/config.rs:640:            if let Some(b) = parse_bool_env("OCTOPAI_FORCE_SECURE_COOKIES", &v)? {
+<repo-root>/crates/octopai-node/src/config.rs:644:        if let Ok(v) = std::env::var("OCTOPAI_MEMORY_SHARING") {
+<repo-root>/crates/octopai-node/src/config.rs:648:                        "invalid OCTOPAI_MEMORY_SHARING '{}'; set to none, local_only, or all",
+<repo-root>/crates/octopai-node/src/config.rs:654:        if let Ok(v) = std::env::var("OCTOPAI_MAX_REFERENCE_CHARS") {
+<repo-root>/crates/octopai-node/src/config.rs:658:                        "invalid OCTOPAI_MAX_REFERENCE_CHARS; set an integer 0..=100000"
+<repo-root>/crates/octopai-node/src/config.rs:662:        if let Ok(v) = std::env::var("OCTOPAI_MAX_OUTPUT_TOKENS") {
+<repo-root>/crates/octopai-node/src/config.rs:665:                    "invalid OCTOPAI_MAX_OUTPUT_TOKENS; set an integer 1..=32768"
+<repo-root>/crates/octopai-node/src/config.rs:669:        if let Ok(v) = std::env::var("OCTOPAI_EXECUTE_TIMEOUT_SECS") {
+<repo-root>/crates/octopai-node/src/config.rs:673:                        "invalid OCTOPAI_EXECUTE_TIMEOUT_SECS; set a positive integer in seconds"
+<repo-root>/crates/octopai-node/src/config.rs:677:        if let Ok(v) = std::env::var("OCTOPAI_DAILY_SPEND_LIMIT_USD_MICROS") {
+<repo-root>/crates/octopai-node/src/config.rs:681:                        "invalid OCTOPAI_DAILY_SPEND_LIMIT_USD_MICROS; set a whole number of millionths of a US dollar (0 for no limit)"
+<repo-root>/crates/octopai-node/src/config.rs:685:        if let Ok(v) = std::env::var("OCTOPAI_BACKGROUND_SLOTS") {
+<repo-root>/crates/octopai-node/src/config.rs:690:                    .with_context(|| "invalid OCTOPAI_BACKGROUND_SLOTS; set an integer 1..=256")?;
+<repo-root>/crates/octopai-node/src/config.rs:693:        if let Ok(v) = std::env::var("OCTOPAI_BACKGROUND_EXECUTE_TIMEOUT_SECS") {
+<repo-root>/crates/octopai-node/src/config.rs:697:                        "invalid OCTOPAI_BACKGROUND_EXECUTE_TIMEOUT_SECS; set an integer 1..=3600"
+<repo-root>/crates/octopai-node/src/config.rs:701:        if let Ok(v) = std::env::var("OCTOPAI_REVIEW_REFUND_ON_REJECT") {
+<repo-root>/crates/octopai-node/src/config.rs:702:            if let Some(b) = parse_bool_env("OCTOPAI_REVIEW_REFUND_ON_REJECT", &v)? {
+<repo-root>/crates/octopai-node/src/config.rs:706:        if let Ok(v) = std::env::var("OCTOPAI_REVIEW_DEFAULT_REVIEWERS") {
+<repo-root>/crates/octopai-node/src/config.rs:711:                    .with_context(|| "invalid OCTOPAI_REVIEW_DEFAULT_REVIEWERS; set 1, 2, or 3")?;
+<repo-root>/crates/octopai-node/src/config.rs:714:        if let Ok(v) = std::env::var("OCTOPAI_REVIEW_TIMEOUT_SECS") {
+<repo-root>/crates/octopai-node/src/config.rs:717:                    "invalid OCTOPAI_REVIEW_TIMEOUT_SECS; set a positive integer in seconds"
+<repo-root>/crates/octopai-node/src/config.rs:723:                "OCTOPAI_TRUST_COMPLETED_DELTA",
+<repo-root>/crates/octopai-node/src/config.rs:727:                "OCTOPAI_TRUST_APPROVED_DELTA",
+<repo-root>/crates/octopai-node/src/config.rs:731:                "OCTOPAI_TRUST_REJECTED_DELTA",
+<repo-root>/crates/octopai-node/src/config.rs:734:            ("OCTOPAI_TRUST_SLASH_DELTA", &mut self.trust.slash_delta),
+<repo-root>/crates/octopai-node/src/config.rs:735:            ("OCTOPAI_TRUST_MIN", &mut self.trust.min),
+<repo-root>/crates/octopai-node/src/config.rs:736:            ("OCTOPAI_TRUST_MAX", &mut self.trust.max),
+<repo-root>/crates/octopai-node/src/config.rs:738:                "OCTOPAI_TRUST_REHABILITATE_FLOOR",
+<repo-root>/crates/octopai-node/src/config.rs:751:        if let Ok(v) = std::env::var("OCTOPAI_TRUST_FREE_REJECTIONS_PER_DAY") {
+<repo-root>/crates/octopai-node/src/config.rs:755:                        "invalid OCTOPAI_TRUST_FREE_REJECTIONS_PER_DAY; set an integer of 0 or more"
+<repo-root>/crates/octopai-node/src/config.rs:759:        if let Ok(v) = std::env::var("OCTOPAI_LINKS_ENABLED") {
+<repo-root>/crates/octopai-node/src/config.rs:760:            if let Some(b) = parse_bool_env("OCTOPAI_LINKS_ENABLED", &v)? {
+<repo-root>/crates/octopai-node/src/config.rs:852:    /// - Production: MUST come from `OCTOPAI_MASTER_KEY` (fails closed if missing).
+<repo-root>/crates/octopai-node/src/config.rs:853:    /// - Non-production: uses `OCTOPAI_MASTER_KEY` if set, otherwise generates a random CSPRNG
+<repo-root>/crates/octopai-node/src/config.rs:857:        if let Ok(hex_key) = std::env::var("OCTOPAI_MASTER_KEY") {
+<repo-root>/crates/octopai-node/src/config.rs:860:                    .map_err(|e| anyhow::anyhow!("invalid OCTOPAI_MASTER_KEY: {e}"));
+<repo-root>/crates/octopai-node/src/config.rs:865:                "OCTOPAI_MASTER_KEY (64 hex chars / 32 random bytes) is required in production mode"
+<repo-root>/crates/octopai-node/src/config.rs:877:            "OCTOPAI_MASTER_KEY is not set; generating a random instance-isolated development key \
+<repo-root>/crates/octopai-node/src/config.rs:878:             persisted at {}. Set OCTOPAI_MASTER_KEY via a secret manager for production and horizontal scaling.",
+<repo-root>/crates/octopai-node/src/config.rs:1112:        if std::env::var("OCTOPAI_MASTER_KEY").is_err() {
+<repo-root>/crates/octopai-node/src/config.rs:1127:        let prod = AppConfig::load(Some(Path::new("../../config/production.toml")));
+<repo-root>/crates/octopai-node/src/config.rs:1128:        assert!(prod.is_ok(), "production.toml must parse: {prod:?}");
+<repo-root>/crates/octopai-node/src/lib.rs:31:        .route("/healthz", get(routes_auth::healthz))
+<repo-root>/crates/octopai-node/src/lib.rs:188:            "/api/v1/peers",
+<repo-root>/crates/octopai-node/src/lib.rs:192:            "/api/v1/peers/{id}/probe",
+<repo-root>/crates/octopai-node/src/db.rs:698:            .context("cannot decrypt node Ed25519 key (check OCTOPAI_MASTER_KEY)")?;
+<repo-root>/crates/octopai-node/src/state.rs:18:    compute_latency_stats, A2A_PROTOCOL_VERSION, MCP_PROTOCOL_VERSION, OCTOPAI_AUTHOR,
+<repo-root>/crates/octopai-node/src/state.rs:19:    OCTOPAI_VERSION,
+<repo-root>/crates/octopai-node/src/state.rs:1147:            "version": OCTOPAI_VERSION,
+<repo-root>/crates/octopai-node/src/state.rs:1148:            "author": OCTOPAI_AUTHOR,
+<repo-root>/crates/octopai-node/src/routes_protocols.rs:29:    MCP_PROTOCOL_VERSION, OCTOPAI_VERSION,
+<repo-root>/crates/octopai-node/src/routes_protocols.rs:414:                    "io.modelcontextprotocol/serverInfo": { "name": "octopai", "version": OCTOPAI_VERSION }
+<repo-root>/crates/octopai-node/src/routes_protocols.rs:422:                "serverInfo": { "name": "octopai", "version": OCTOPAI_VERSION },
+<repo-root>/crates/octopai-node/src/routes_protocols.rs:1665:            "OctopAI v{OCTOPAI_VERSION} node '{}' is running. Build the web UI (cd web && npm run build) or visit /api/v1/status and /docs/.",
+<repo-root>/crates/octopai-node/src/main.rs:11:use octopai_fabric::OCTOPAI_VERSION;
+<repo-root>/crates/octopai-node/src/main.rs:33:    version = OCTOPAI_VERSION,
+<repo-root>/crates/octopai-node/src/main.rs:39:    #[arg(short, long, env = "OCTOPAI_CONFIG")]
+<repo-root>/crates/octopai-node/src/main.rs:186:            version = OCTOPAI_VERSION,
+<repo-root>/crates/octopai-node/src/main.rs:244:            version = OCTOPAI_VERSION,
+<repo-root>/crates/octopai-fabric/src/lib.rs:25:pub const OCTOPAI_VERSION: &str = env!("CARGO_PKG_VERSION");
+<repo-root>/crates/octopai-fabric/src/lib.rs:26:pub const OCTOPAI_AUTHOR: &str = "Ash Mozano, Lars Mæhlum";
+<repo-root>/crates/octopai-fabric/src/lib.rs:806:        .user_agent(format!("OctopAI/{OCTOPAI_VERSION}"));
+<repo-root>/crates/octopai-fabric/src/lib.rs:1499:        "version": OCTOPAI_VERSION,
+<repo-root>/crates/octopai-fabric/src/lib.rs:1504:            "author": OCTOPAI_AUTHOR,
+<repo-root>/crates/octopai-fabric/src/lib.rs:1926:        assert_eq!(OCTOPAI_VERSION, "1.1.1");
+<repo-root>/Containerfile:47:COPY config/production.toml /etc/octopai/production.toml
+<repo-root>/Containerfile:49:ENV OCTOPAI_ENV=production \
+<repo-root>/Containerfile:50:    OCTOPAI_ALLOW_PUBLIC_REGISTRATION=false \
+<repo-root>/Containerfile:51:    OCTOPAI_WEB_DIR=/opt/octopai/web \
+<repo-root>/Containerfile:52:    OCTOPAI_DOCS_DIR=/opt/octopai/docs \
+<repo-root>/Containerfile:53:    OCTOPAI_BRAND_DIR=/opt/octopai/brand \
+<repo-root>/Containerfile:54:    OCTOPAI_DATA_DIR=/var/lib/octopai \
+<repo-root>/Containerfile:55:    OCTOPAI_BIND=0.0.0.0:8080 \
+<repo-root>/Containerfile:64:    CMD sh -c 'PORT="${OCTOPAI_BIND##*:}"; PORT="${PORT:-8080}"; if [ -n "${OCTOPAI_TLS_CERT:-}" ]; then curl --fail --silent --show-error --cacert "${OCTOPAI_TLS_CERT}" "https://127.0.0.1:${PORT}/healthz" >/dev/null || curl --fail --silent --show-error -k "https://127.0.0.1:${PORT}/healthz" >/dev/null; else curl --fail --silent --show-error "http://127.0.0.1:${PORT}/healthz" >/dev/null; fi' || exit 1
+<repo-root>/compose.yaml:35:      OCTOPAI_ENV: development
+<repo-root>/compose.yaml:36:      OCTOPAI_NODE_ID: node-alpha
+<repo-root>/compose.yaml:37:      OCTOPAI_FABRIC_NAME: keyexchange-local
+<repo-root>/compose.yaml:38:      OCTOPAI_PUBLIC_URL: http://127.0.0.1:8080
+<repo-root>/compose.yaml:39:      OCTOPAI_ALLOWED_ORIGINS: http://127.0.0.1:8080,http://localhost:8080
+<repo-root>/compose.yaml:40:      OCTOPAI_ALLOW_PRIVATE_UPSTREAMS: "true"
+<repo-root>/compose.yaml:42:      # OCTOPAI_ALLOW_PUBLIC_REGISTRATION: "true"
+<repo-root>/compose.yaml:43:      # OCTOPAI_MAX_REGISTERED_WORKSPACES: "100"
+<repo-root>/compose.yaml:44:      OCTOPAI_MASTER_KEY: ${OCTOPAI_MASTER_KEY:-}
+<repo-root>/compose.yaml:62:      OCTOPAI_ENV: development
+<repo-root>/compose.yaml:63:      OCTOPAI_NODE_ID: node-beta
+<repo-root>/compose.yaml:64:      OCTOPAI_FABRIC_NAME: keyexchange-local
+<repo-root>/compose.yaml:65:      OCTOPAI_PUBLIC_URL: http://127.0.0.1:8081
+<repo-root>/compose.yaml:66:      OCTOPAI_ALLOWED_ORIGINS: http://127.0.0.1:8081,http://localhost:8081
+<repo-root>/compose.yaml:67:      OCTOPAI_ALLOW_PRIVATE_UPSTREAMS: "true"
+<repo-root>/compose.yaml:68:      OCTOPAI_MASTER_KEY: ${OCTOPAI_MASTER_KEY:-}
+EXIT=0

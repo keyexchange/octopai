@@ -1,0 +1,11 @@
+Error: looking up compose provider failed
+6 errors occurred:
+	* exec: "docker-compose": executable file not found in $PATH
+	* exec: "$HOME/.docker/cli-plugins/docker-compose": stat $HOME/.docker/cli-plugins/docker-compose: no such file or directory
+	* exec: "/opt/homebrew/bin/docker-compose": stat /opt/homebrew/bin/docker-compose: no such file or directory
+	* exec: "/usr/local/bin/docker-compose": stat /usr/local/bin/docker-compose: no such file or directory
+	* exec: "/Applications/Docker.app/Contents/Resources/cli-plugins/docker-compose": stat /Applications/Docker.app/Contents/Resources/cli-plugins/docker-compose: no such file or directory
+	* exec: "podman-compose": executable file not found in $PATH
+podman-compose not found
+docker-compose not found
+EXIT=0

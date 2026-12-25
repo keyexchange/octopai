@@ -1,0 +1,3 @@
+<repo-root>/web/src/__tests__/lib.test.ts:190:    expect(safeHexColor('javascript:alert(1)')).toBe('#2DD4BF');
+<repo-root>/web/src/__tests__/lib.test.ts:195:    expect(safeHttpUrl('javascript:void(0)')).toBeNull();
+EXIT=0

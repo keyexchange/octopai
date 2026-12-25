@@ -1,0 +1,88 @@
+README.md:19:  <a href="docs/PROTOCOLS.md#1-mcp-2026-07-28"><img src="https://img.shields.io/badge/MCP-2026--07--28-10B981?style=flat-square" alt="MCP 2026-07-28"></a>
+README.md:91:    MCP["MCP 2026-07-28 (/mcp)"]
+README.md:209:| MCP `2026-07-28`, A2A `1.0`, SSE, 16 kHz PCM WS | Built-in (`octopai-node`) | `IMPLEMENTED` | Stateless JSON-RPC 2.0, `server/discover`, `MCP-Thread-Id` echo, RMS/ZCR VAD & 300 ms budgeter |
+README.md:213:| Direct links between devices: UDP and serial streams, relaying, `GET /api/v1/links` | Built-in (`octopai-link`, `octopai-node`), off by default | `IMPLEMENTED` | Tested on loopback, in-memory streams and pseudo-terminals. Not yet tested on radio hardware, LoRa modems included. Session keys are not post-quantum. See [Radio Links](docs/RADIO_LINKS.md) |
+README.md:214:| Bluetooth LE driver | Optional feature of `octopai-link` | `UNTESTED` | Written and compiles; not yet tested on hardware |
+README.md:262:| [Developer Guide](docs/DEVELOPER_GUIDE.md) | Contributors & builders | 9-crate map, `web/` architecture, `octopai-cli`, custom Wasm actors, adapters, tests, releases |
+README.md:265:| [Protocols](docs/PROTOCOLS.md) | Protocol engineers | MCP `2026-07-28`, A2A `1.0`, TOON grammar, Graphlink v2 framing, key expressions, PCM voice loop |
+README.md:282:| Unreleased (on `main`) | Background tasks, cancel, and safe retries; daily spend limit; trust scores that follow reviews; MCP `2026-07-28` protocol fixes; session-bound CSRF tokens; limits on concurrent memory searches; CI on Linux and Windows | `IMPLEMENTED` |
+README.md:294:├── Cargo.toml               # 9-crate Rust workspace (#![forbid(unsafe_code)])
+README.md:306:│   ├── octopai-link/        # Encrypted direct links: UDP, serial radios, Bluetooth LE (untested)
+CHANGELOG.md:10:> - **`1.0.1` (2026-12-17)** is a security, correctness, UI accessibility, documentation, and deployment hardening patch release across the 8-crate Rust workspace (source edits in 6 crates; `octopai-memory` and `octopai-sandbox` version-bumped in lockstep), the React 19 Studio UI, the Docs SPA, and container/systemd/Kubernetes manifests.
+CHANGELOG.md:11:> - **`1.0.0` (2026-12-15)** is the first complete, standalone release of OctopAI, turning the March 2026 [Blueprint for a Cognitive Fabric (v1)](docs/Blueprint%20for%20a%20Cognitive%20Fabric%20%28v1%29.pdf) into an 8-crate safe-Rust workspace, `octopai-node`, `octopai-cli`, React 19 Studio UI, and offline-capable interactive documentation SPA.
+CHANGELOG.md:35:- **Direct links between devices:** the new crate `octopai-link` carries encrypted messages between enrolled devices over UDP and serial streams, using several links at once and other enrolled devices as relays. A Bluetooth LE driver is included behind the `ble` feature. Tested on loopback, in-memory streams and pseudo-terminals. **No radio hardware has been tested yet**, neither LoRa modems nor Bluetooth. Session keys are not post-quantum, and there is no protection against jamming. See `docs/RADIO_LINKS.md`.
+CHANGELOG.md:47:- **MCP `2026-07-28`:** the endpoint claimed this version but lacked `server/discover` and the required `resultType`, `ttlMs`, and `cacheScope` fields. `initialize` now answers with `2025-11-25`, the last version that has it, notifications get `202`, a missing resource gives `-32602`, and an unsupported version gives `-32022`.
+CHANGELOG.md:219:- Aligned all 67 API routes, request/response schemas, HTTP error codes, `POST /api/v1/peers/{id}/probe` behavior, escrow reserve semantics, TOON alphabetical key ordering, and MCP `2026-07-28` Multi Round-Trip Requests (MRTR) terminology with the Rust implementation.
+CHANGELOG.md:244:  - Stateless **MCP `2026-07-28`** JSON-RPC 2.0 endpoint (`/mcp`) with 8 built-in tools, resources, prompts, `MCP-Protocol-Version`, and `MCP-Thread-Id` correlation header echo, plus SSRF-checked external MCP server registration.
+CONTRIBUTING.md:71:When running on a host that restricts executing newly compiled Rust binaries, run workspace tests inside Podman with `make test-rust-podman` (see [docs/DEVELOPER_GUIDE.md](docs/DEVELOPER_GUIDE.md) for details and the full 9-crate map).
+docs/USER_GUIDE.md:50:| 8 | **Protocols & Voice Loop** | Test MCP `2026-07-28`, A2A `1.0`, mesh pub/sub, peer probes, and the 300 ms voice-loop budgeter | `agent` (`/mcp`, `/a2a`), `operator` (mesh/probes/voice), `admin` (servers/peers) |
+docs/USER_GUIDE.md:153:- **MCP `2026-07-28`:** Browse the 8 built-in tools, resources, and prompts, run JSON-RPC 2.0 calls with `MCP-Thread-Id`, or register an external HTTP MCP server (`admin`, SSRF-checked).
+docs/ARCHITECTURE.md:22:| **3. Context & Codecs** | MCP, A2A, TOON, Graphlink | MCP `2026-07-28` stateless JSON-RPC 2.0, A2A `1.0`, lossless TOON 1.0, Graphlink v2 (`f32`/`i8`/`bit1` + `lz4_flex` + BLAKE3) | Tracks 2026 open standards with verifiable byte and distortion metrics |
+docs/ARCHITECTURE.md:32:In a legacy point-to-point setup, connecting `N` agents/models to `M` tools/data sources requires up to `N × M` bespoke integrations. Through OctopAI's shared MCP `2026-07-28` / A2A `1.0` fabric, each agent and each tool implements one standard connector: `N + M` total.
+docs/ARCHITECTURE.md:117:| `arm-tide` (Tide) | `cloud` | `tools` | MCP `2026-07-28`, A2A `1.0`, peer registry & probing |
+docs/ARCHITECTURE.md:225:`octopai-link` carries encrypted messages between enrolled devices over several links at once. It is separate from the HTTPS API and off by default in the node.
+docs/ARCHITECTURE.md:275:| MCP `2026-07-28` stateless server + external server registry | 3 | Built-in (`octopai-fabric`, `octopai-node`) | `IMPLEMENTED` |
+docs/ARCHITECTURE.md:279:| Direct links over UDP and byte streams, with relaying and event forwarding (off by default) | 2 | Built-in (`octopai-link`, `octopai-node`); tested on loopback, in-memory streams and pseudo-terminals | `IMPLEMENTED` |
+docs/ARCHITECTURE.md:280:| Serial radios (LoRa, 900 MHz) through the byte-stream driver | 2 | Built-in (`octopai-link`); no modem tested yet | `UNTESTED` |
+docs/ARCHITECTURE.md:281:| Bluetooth LE driver | 2 | Optional `ble` feature of `octopai-link`; not in `octopai-node` | `UNTESTED` |
+docs/API_REFERENCE.md:120:  "protocols": { "mcp": "2026-07-28", "a2a": "1.0", "x402": "1.0", "ap2": "1.0", "toon": "1.0", "graphlink": "2.0" },
+docs/API_REFERENCE.md:359:| `POST` | `/mcp` | `agent+` | MCP `2026-07-28` stateless JSON-RPC 2.0 (echoes `MCP-Protocol-Version` & `MCP-Thread-Id`) The `octopai_graphlink_delta` tool accepts at most 100 KB per text. An unsupported version returns `400` with error `-32022`. |
+docs/API_REFERENCE.md:401:# Call MCP 2026-07-28 tools/list with correlation header
+docs/API_REFERENCE.md:405:  -H "MCP-Protocol-Version: 2026-07-28" \
+docs/RADIO_LINKS.md:6:> - `octopai-link` lets enrolled devices exchange encrypted messages directly, over several links at once. Losing one link moves traffic to another.
+docs/RESEARCH_2026.md:28:| **Tool Protocol** | Vendor-specific function calling | **MCP `2026-07-28`** (stateless JSON-RPC 2.0, MRTR-aligned) | `IMPLEMENTED` | Replaces `O(N×M)` wrappers with `O(N+M)`; stateless calls + `MCP-Thread-Id` echo |
+docs/RESEARCH_2026.md:52:### 2.3 MCP `2026-07-28` & A2A `1.0`
+docs/RESEARCH_2026.md:55:- **MCP `2026-07-28`** moved away from sticky-session coupling toward a **stateless request/response core** with **Multi Round-Trip Requests (MRTR)** and explicit `MCP-Protocol-Version` headers. `octopai-node` serves `/mcp` statelessly behind standard HTTP proxies and echoes an optional `MCP-Thread-Id` correlation header.
+docs/site/index.html:116:              <li><strong>Open 2026 standards:</strong> MCP <code>2026-07-28</code>, A2A <code>1.0</code>, TOON <code>1.0</code>, Graphlink v2, FIPS 204 ML-DSA-65 + Ed25519, AP2 mandates, and HTTP <code>402</code> (<code>x402</code>).</li>
+docs/site/index.html:617:                  <h3>MCP <code>2026-07-28</code> (<code>POST /mcp</code>)</h3>
+docs/site/index.html:795:                    <tr><td>Protocols</td><td>Custom wrappers</td><td>MCP <code>2026-07-28</code> + A2A <code>1.0</code></td><td>Stateless MRTR-aligned tools + opaque-peer delegation</td></tr>
+docs/site/data.js:120:      summary: "Bridges stateless MCP 2026-07-28 tool calls, A2A 1.0 opaque-peer task delegation, and SSRF-checked external HTTP servers."
+docs/site/data.js:169:      short: "MCP 2026-07-28 · A2A 1.0 · TOON · GLK2",
+docs/site/data.js:172:      current: "Stateless MCP 2026-07-28 (/mcp + MCP-Thread-Id correlation echo), A2A 1.0 (Agent Card + /a2a), lossless TOON 1.0, Graphlink v2 (f32 / i8 / bit1 + LZ4 + BLAKE3)",
+docs/site/data.js:388:    { num: "08", name: "Protocols & Voice", role: "agent+ / operator+ (admin adds)", desc: "MCP 2026-07-28, A2A 1.0, key-expression pub/sub, peer probes, and 16 kHz PCM WebSocket 300 ms budgeter." },
+docs/site/data.js:418:      protocols: { mcp: "2026-07-28", a2a: "1.0", x402: "1.0", graphlink: "2.0" },
+docs/site/data.js:520:      summary: "8-arm registry, 5-strategy O(N+M) router, circuit breakers, Zenoh-style key-expression mesh, MCP 2026-07-28 hub, A2A 1.0 handler, 300 ms voice budgeter, and SSRF-guarded provider adapters.",
+docs/site/data.js:524:      name: "octopai-link",
+docs/site/data.js:525:      path: "crates/octopai-link",
+docs/site/data.js:614:    { m: "POST", p: "/mcp", cat: "protocols", role: "agent", desc: "Stateless MCP 2026-07-28 JSON-RPC 2.0 (8 built-in tools, resources, prompts, MCP-Thread-Id echo).", req: '{ "jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {} }', res: "JSON-RPC 2.0 response + MCP-Protocol-Version & MCP-Thread-Id", codes: "200, 400, 401", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_API_KEY" -H "MCP-Protocol-Version: 2026-07-28" -H "MCP-Thread-Id: t-1" -H "Content-Type: application/json" -d \'{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}\' http://127.0.0.1:8080/mcp' },
+docs/site/data.js:785:    ["MCP 2026-07-28 stateless server + MRTR + 8 tools", "Tier 3", "Built-in", "IMPLEMENTED"],
+docs/DEVELOPER_GUIDE.md:6:> - OctopAI is an **9-crate [Rust](https://rustup.rs/) workspace** (`#![forbid(unsafe_code)]`, zero `build.rs`) paired with a **React 19 + Vite + Tailwind CSS v4 + TypeScript** Studio (`web/`, requires [Node.js](https://nodejs.org/en/download) `20.19+` or `22.12+` and [npm](https://docs.npmjs.com/downloading-and-installing-node-js-and-npm)) and a zero-dependency **Docs SPA** (`docs/site/`).
+docs/DEVELOPER_GUIDE.md:24:  LNK["octopai-link (Direct Links · Sessions · Relaying)"]
+docs/DEVELOPER_GUIDE.md:53:| `octopai-fabric` | `crates/octopai-fabric` | 8-arm registry, 5-strategy `O(N+M)` router, circuit breakers, Zenoh-style key-expression mesh, MCP `2026-07-28` hub, A2A `1.0` handler, 300 ms voice-loop budgeter, SSRF-guarded adapters | `IMPLEMENTED` |
+docs/DEVELOPER_GUIDE.md:54:| `octopai-link` | `crates/octopai-link` | Direct links between enrolled devices: certificates, Noise sessions, relaying, packets, UDP and byte-stream drivers. The `ble` feature adds a Bluetooth LE driver that has not been tested on hardware | `IMPLEMENTED` (Bluetooth `UNTESTED`) |
+docs/PROTOCOLS.md:6:> - **Vertical tool/context wiring:** Stateless **MCP `2026-07-28`** over `POST /mcp` with `MCP-Protocol-Version` and `MCP-Thread-Id` correlation header echo and 8 built-in tools.
+docs/PROTOCOLS.md:14:## 1. MCP `2026-07-28`
+docs/PROTOCOLS.md:18:- **Protocol header:** `MCP-Protocol-Version: 2026-07-28`
+docs/PROTOCOLS.md:19:- **Thread correlation header (`MCP-Thread-Id`):** MCP `2026-07-28` adopts a stateless request/response core with Multi Round-Trip Requests (MRTR) instead of sticky server sessions. In addition, `octopai-node` accepts and echoes an optional `MCP-Thread-Id: <id>` correlation header (or generates a `thr_<hex>` ID if omitted) so clients can trace related stateless calls across retries or load balancers.
+docs/PROTOCOLS.md:20:- **Versions:** `2026-07-28`, and `2025-11-25` for clients that still open with `initialize`. A request naming any other version gets HTTP `400` with error `-32022` and the supported list. The node does not check that the `Mcp-Method` and `Mcp-Name` headers are present or match the body.
+docs/PROTOCOLS.md:40:  -H "MCP-Protocol-Version: 2026-07-28" \
+docs/PROTOCOLS.md:226:Used by `octopai-link` between enrolled devices. Numbers are big-endian. See [RADIO_LINKS.md](RADIO_LINKS.md) for use and limits.
+docs/PROTOCOLS.md:245:The prologue is `octopai-link/1`, a zero byte, and the hello's header with `hops` set to 0.
+docs/PROTOCOLS.md:282:JSON with `name`, `role`, `device` (public key in hex), `expires` (Unix seconds) and a hybrid `signature`. The signature covers `octopai-link certificate v1`, a zero byte, the name and the role (each after its length in 8 bytes), the public key (32) and the expiry (8).
+web/src/__tests__/helpers.ts:52:    mcp: '2026-07-28',
+web/src/__tests__/views-protocols-settings-app.test.tsx:62:          'MCP-Protocol-Version': '2026-07-28',
+web/src/__tests__/ivv-regressions.test.tsx:498:        return jsonResponse({ protocolVersion: '2026-07-28', tools: [], resources: [], prompts: [], external_servers: [] });
+web/src/lib/api.ts:63:export const MCP_PROTOCOL_VERSION = '2026-07-28';
+web/src/lib/presets.ts:90:    subtitle: 'MCP 2026-07-28, A2A 1.0, mesh pub/sub, and 300 ms voice loop',
+web/src/views/ProtocolsView.tsx:1:// OctopAI v1.1.1 — Protocols View: MCP 2026-07-28, A2A 1.0, Mesh Pub/Sub & 300 ms Voice Loop
+crates/octopai-link/Cargo.toml:2:name = "octopai-link"
+crates/octopai-link/src/node.rs:34:const PROLOGUE: &[u8] = b"octopai-link/1\0";
+crates/octopai-link/src/cert.rs:346:    let mut out = b"octopai-link certificate v1\0".to_vec();
+crates/octopai-node/Cargo.toml:9:description = "Production OctopAI server (octopai-node) and CLI (octopai-cli) — Axum 0.8, rustls TLS 1.3, SQLite WAL, MCP 2026-07-28, A2A 1.0, x402, AP2, and SSE/WS."
+crates/octopai-node/Cargo.toml:36:octopai-link = { workspace = true, features = ["serial-port"] }
+crates/octopai-node/tests/answer_accounting.rs:463:// MCP 2026-07-28
+crates/octopai-node/tests/answer_accounting.rs:479:            .contains(&json!("2026-07-28")),
+crates/octopai-node/tests/answer_accounting.rs:535:    assert_eq!(v["result"]["protocolVersion"], "2025-11-25");
+crates/octopai-node/tests/answer_accounting.rs:555:        .contains(&json!("2026-07-28")));
+crates/octopai-node/tests/api_integration.rs:502:    // Create Bearer API key and test MCP 2026-07-28 + A2A 1.0 + x402 header
+crates/octopai-node/tests/api_integration.rs:527:    assert_eq!(hdrs.get("mcp-protocol-version").unwrap(), "2026-07-28");
+crates/octopai-node/src/routes_protocols.rs:1://! Mesh pub/sub, SSE stream, MCP 2026-07-28, A2A 1.0, peer federation,
+crates/octopai-node/src/routes_protocols.rs:215:// MCP 2026-07-28 (Stateless JSON-RPC 2.0 over Streamable HTTP)
+crates/octopai-node/src/routes_protocols.rs:335:/// `2026-07-28` removed the handshake.
+crates/octopai-node/src/routes_protocols.rs:336:const MCP_HANDSHAKE_VERSION: &str = "2025-11-25";
+crates/octopai-node/src/routes_protocols.rs:356:/// Add the result fields `2026-07-28` requires. Older clients ignore them.
+crates/octopai-fabric/Cargo.toml:9:description = "8-arm cognitive router, Zenoh-style key-expression mesh, MCP 2026-07-28 & A2A 1.0 contracts, SSRF-guarded provider adapters, and 300ms PCM voice-loop analyzer."
+crates/octopai-fabric/src/lib.rs:6://! - MCP `2026-07-28` catalog and A2A `1.0` Agent Card builders
+crates/octopai-fabric/src/lib.rs:23:pub const MCP_PROTOCOL_VERSION: &str = "2026-07-28";
+crates/octopai-fabric/src/lib.rs:548:        "tools" => "Mapped request against local MCP 2026-07-28 tools and A2A 1.0 task envelope conventions.",
+crates/octopai-fabric/src/lib.rs:1527:/// Built-in MCP `2026-07-28` catalog (tools, resources, prompts).

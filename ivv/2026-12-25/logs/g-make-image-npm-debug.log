@@ -1,0 +1,32 @@
+0 verbose cli /usr/local/bin/node /usr/local/bin/npm
+1 info using npm@10.9.9
+2 info using node@v22.24.0
+3 silly config load:file:/usr/local/lib/node_modules/npm/npmrc
+4 silly config load:file:/src/web/.npmrc
+5 silly config load:file:/root/.npmrc
+6 silly config load:file:/usr/local/etc/npmrc
+7 verbose title npm install
+8 verbose argv "install" "--no-audit" "--no-fund"
+9 verbose logfile logs-max:10 dir:/root/.npm/_logs/2026-12-25T20_37_06_224Z-
+10 verbose logfile /root/.npm/_logs/2026-12-25T20_37_06_224Z-debug-0.log
+11 silly logfile done cleaning log files
+12 silly packumentCache heap:2197815296 maxSize:549453824 maxEntrySize:274726912
+13 silly idealTree buildDeps
+14 silly fetch manifest @fontsource-variable/bricolage-grotesque@5.2.8
+15 silly packumentCache full:https://registry.npmjs.org/@fontsource-variable%2fbricolage-grotesque cache-miss
+16 http fetch GET https://registry.npmjs.org/npm attempt 1 failed with EAI_AGAIN
+17 http fetch GET https://registry.npmjs.org/@fontsource-variable%2fbricolage-grotesque attempt 1 failed with EAI_AGAIN
+18 http fetch GET https://registry.npmjs.org/npm attempt 2 failed with EAI_AGAIN
+19 http fetch GET https://registry.npmjs.org/@fontsource-variable%2fbricolage-grotesque attempt 2 failed with EAI_AGAIN
+20 http fetch GET https://registry.npmjs.org/@fontsource-variable%2fbricolage-grotesque attempt 3 failed with EAI_AGAIN
+21 silly fetch manifest @fontsource-variable/jetbrains-mono@5.2.6
+22 silly packumentCache full:https://registry.npmjs.org/@fontsource-variable%2fjetbrains-mono cache-miss
+23 http fetch GET https://registry.npmjs.org/npm attempt 3 failed with EAI_AGAIN
+24 http fetch GET https://registry.npmjs.org/@fontsource-variable%2fjetbrains-mono attempt 1 failed with EAI_AGAIN
+25 http fetch GET https://registry.npmjs.org/@fontsource-variable%2fjetbrains-mono attempt 2 failed with EAI_AGAIN
+26 http fetch GET https://registry.npmjs.org/@fontsource-variable%2fjetbrains-mono attempt 3 failed with EAI_AGAIN
+27 silly fetch manifest @fontsource-variable/plus-jakarta-sans@5.2.6
+28 silly packumentCache full:https://registry.npmjs.org/@fontsource-variable%2fplus-jakarta-sans cache-miss
+29 http fetch GET https://registry.npmjs.org/@fontsource-variable%2fplus-jakarta-sans attempt 1 failed with EAI_AGAIN
+30 http fetch GET https://registry.npmjs.org/@fontsource-variable%2fplus-jakarta-sans attempt 2 failed with EAI_AGAIN
+EXIT=0

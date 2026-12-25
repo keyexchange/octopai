@@ -1,0 +1,574 @@
+=== 1. VERSION STRING SCAN (1.0.0, 1.0.1, 1.1.0, 1.1.1, 1.2.0, 1.82, CARGO_PKG_VERSION, version) ===
+CHANGELOG.md:3: **Authors:** [Ash Mozano](https://github.com/amozano) and [Lars Mæhlum](https://github.com/maehluml) · **Version:** `1.1.1` · **License:** [Apache-2.0](LICENSE)
+CHANGELOG.md:5: All notable changes to **OctopAI** are recorded in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning 2.0.0](https
+CHANGELOG.md:8: > - **`1.1.1` (2026-12-23)** is a security and bug-fix release. Self-service registration is now off by default, task capability names and several per-workspace resources are limited, a password chang
+CHANGELOG.md:9: > - **`1.1.0` (2026-12-22)** introduces detached task execution with crash recovery, atomic mandate reservations, fenced reference grounding, dated real-USD cost tracking, versioned append-only arm br
+CHANGELOG.md:10: > - **`1.0.1` (2026-12-17)** is a security, correctness, UI accessibility, documentation, and deployment hardening patch release across the 8-crate Rust workspace (source edits in 6 crates; `octopai-m
+CHANGELOG.md:11: > - **`1.0.0` (2026-12-15)** is the first complete, standalone release of OctopAI, turning the March 2026 [Blueprint for a Cognitive Fabric (v1)](docs/Blueprint%20for%20a%20Cognitive%20Fabric%20%28v1%
+CHANGELOG.md:12: > - Optional external runtimes (Firecracker host orchestration, native Zenoh/NATS/Iggy transports, live Substrate parachain submission, external STT/TTS, OAuth2/OIDC, WebAuthn MFA) remain clearly scop
+CHANGELOG.md:57: ## [1.1.1] - 2026-12-23
+CHANGELOG.md:67: - **Startup checks:** the node now stops at startup on a rate limit of `0`, a non-numeric rate-limit or stream setting, or a `trusted_proxies` entry that is malformed or ambiguous. That includes entri
+CHANGELOG.md:68: - **Databases:** databases are stamped with a data format marker. A database written by `1.0.x` that still holds BFT blocks or mandates is refused at startup with instructions and left unchanged (thos
+CHANGELOG.md:86: - **Chain verification after adding validators:** `verify_chain` compared every block's quorum with today's validator count, so adding two arms to the default eight marked all earlier blocks invalid f
+CHANGELOG.md:106: - **Rust build stage fixed:** The `Containerfile` build stage used `rust:1.88.0`, but the locked `uuid` `1.29.3` declares Rust `1.89` as its minimum, and Cargo refuses to compile a crate with an older
+CHANGELOG.md:110: - **What was checked, and what was not:** on the final `1.1.1` sources, in the pinned Rust image: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo
+CHANGELOG.md:141: ## [1.1.0] - 2026-12-22
+CHANGELOG.md:152: - **Upgrade note (`1.0.x` -> `1.1.0`):** Cryptographic domain/digest hardening (`octopai.bft.valset.v2`, `octopai.cap.sign.v2` with `trusted_root_dids`, `workspace_id` in mandate signatures, and RFC 6
+CHANGELOG.md:193: ## [1.0.1] — 2026-12-17
+CHANGELOG.md:231: ## [1.0.0] — 2026-12-15
+CHANGELOG.md:261: - OAuth2/OIDC SSO, WebAuthn MFA, and live HIBP k-anonymity password checks are not yet included in `1.0.0` and are tracked in [SECURITY.md](SECURITY.md) as `PLANNED`.
+CONTRIBUTING.md:3: **Authors:** [Ash Mozano](https://github.com/amozano) and [Lars Mæhlum](https://github.com/maehluml) · **Version:** `1.1.1` · **License:** [Apache-2.0](LICENSE)
+CONTRIBUTING.md:43: - **Rust:** Recent stable toolchain via [rustup](https://rustup.rs/) (`1.89+`, with `rustfmt` and `clippy`).
+Cargo.lock:71: version = "1.0.1"
+Cargo.lock:92: version = "1.0.1"
+Cargo.lock:235: version = "1.0.0"
+Cargo.lock:1287: version = "1.1.0"
+Cargo.lock:1503: version = "1.0.1"
+Cargo.lock:1509: version = "1.1.0"
+Cargo.lock:1725: version = "1.0.1"
+Cargo.lock:1853: version = "1.1.1"
+Cargo.lock:1865: version = "1.1.1"
+Cargo.lock:1878: version = "1.1.1"
+Cargo.lock:1898: version = "1.1.1"
+Cargo.lock:1914: version = "1.1.1"
+Cargo.lock:1926: version = "1.1.1"
+Cargo.lock:1946: version = "1.1.1"
+Cargo.lock:1955: version = "1.1.1"
+Cargo.lock:1992: version = "1.1.1"
+Cargo.lock:2075: version = "1.2.0"
+Cargo.lock:2084: version = "1.2.0"
+Cargo.lock:2528: version = "1.2.0"
+Cargo.lock:2858: version = "1.1.0"
+Cargo.lock:3330: version = "1.1.0"
+Cargo.lock:3345: version = "1.0.0"
+Cargo.lock:3567: version = "1.1.0"
+Cargo.toml:16: version = "1.1.1"
+Cargo.toml:18: rust-version = "1.89"
+Cargo.toml:33: octopai-crypto = { path = "crates/octopai-crypto", version = "1.1.1" }
+Cargo.toml:34: octopai-codec = { path = "crates/octopai-codec", version = "1.1.1" }
+Cargo.toml:35: octopai-bft = { path = "crates/octopai-bft", version = "1.1.1" }
+Cargo.toml:36: octopai-ledger = { path = "crates/octopai-ledger", version = "1.1.1" }
+Cargo.toml:37: octopai-memory = { path = "crates/octopai-memory", version = "1.1.1" }
+Cargo.toml:38: octopai-sandbox = { path = "crates/octopai-sandbox", version = "1.1.1" }
+Cargo.toml:39: octopai-fabric = { path = "crates/octopai-fabric", version = "1.1.1" }
+Cargo.toml:40: octopai-link = { path = "crates/octopai-link", version = "1.1.1" }
+Containerfile:6: #   podman build --format docker -t octopai:1.1.1 -f Containerfile .
+Containerfile:9: #   docker build -t octopai:1.1.1 -f Containerfile .
+Containerfile:26: # Stage 2: Build static-friendly Rust binaries (octopai-node & octopai-cli; needs Rust 1.89 or newer)
+README.md:17:   <a href="VERSION"><img src="https://img.shields.io/badge/Version-v1.1.1-F06449?style=flat-square" alt="Version 1.1.1"></a>
+README.md:134: Requires [Git](https://git-scm.com/downloads) (or [Jujutsu (`jj`)](https://jj-vcs.github.io/jj/latest/install-and-setup/)), a [Rust](https://rustup.rs/) `1.89+` toolchain, and [Node.js](https://nodejs
+README.md:159: podman build --format docker -f Containerfile -t octopai:1.1.1 .
+README.md:167:   octopai:1.1.1
+README.md:173: *(Backup / fallback: with Docker, run `docker build -f Containerfile -t octopai:1.1.1 .`, `docker run ...`, and `docker compose -f compose.yaml up -d`. For production container runs with TLS 1.3 / 1.2
+README.md:271: | [Changelog](CHANGELOG.md) | Everyone | Release history starting with `1.0.0` (2026-12-15) |
+README.md:293: ├── VERSION                  # Canonical SemVer (1.1.1)
+README.md:328: - **Version:** `1.1.1` (2026-12-23)
+SECURITY.md:3: **Authors:** [Ash Mozano](https://github.com/amozano) and [Lars Mæhlum](https://github.com/maehluml) · **Version:** `1.1.1` · **License:** [Apache-2.0](LICENSE)
+SECURITY.md:7: > - **Supported version:** `1.1.x` receives security fixes (`1.0.x` users should upgrade to `1.1.1`).
+SECURITY.md:17: | `1.1.x` | Yes | Current release line (`1.1.1`, `2026-12-23`); includes `vite` `7.3.8` (CVE-2026-140097) and `lz4_flex` `0.11.7` (CVE-2026-32829) |
+SECURITY.md:19: | `< 1.0.0` | No | Pre-release concept docs only |
+VERSION:1: 1.1.1
+compose.yaml:29:     image: octopai:1.1.1
+compose.yaml:56:     image: octopai:1.1.1
+crates/octopai-bft/Cargo.toml:5: rust-version.workspace = true
+crates/octopai-codec/Cargo.toml:5: rust-version.workspace = true
+crates/octopai-crypto/Cargo.toml:5: rust-version.workspace = true
+crates/octopai-fabric/Cargo.toml:5: rust-version.workspace = true
+crates/octopai-fabric/src/lib.rs:25: pub const OCTOPAI_VERSION: &str = env!("CARGO_PKG_VERSION");
+crates/octopai-fabric/src/lib.rs:1926:         assert_eq!(OCTOPAI_VERSION, "1.1.1");
+crates/octopai-ledger/Cargo.toml:5: rust-version.workspace = true
+crates/octopai-link/Cargo.toml:5: rust-version.workspace = true
+crates/octopai-memory/Cargo.toml:5: rust-version.workspace = true
+crates/octopai-node/Cargo.toml:5: rust-version.workspace = true
+crates/octopai-node/src/db.rs:481: /// 1.1.0 changed how BFT blocks and spending mandates are signed, so 1.0.x blocks and mandates
+crates/octopai-node/src/db.rs:484: /// 1.1.0 added on first open. A database 1.1.0 created or already opened has that column and is
+crates/octopai-node/src/db.rs:515:          1.1 with an empty one (see the 1.1.0 upgrade note in CHANGELOG.md)."
+crates/octopai-node/tests/limits_and_lifecycle.rs:1567:     /// has no `workspace_id` column: 1.1.0 added it.
+crates/octopai-node/tests/limits_and_lifecycle.rs:1684:             // Take away exactly what 1.1.1 adds to a 1.1.0 database (the data format row and the
+crates/octopai-node/tests/limits_and_lifecycle.rs:1685:             // audit log triggers), which leaves the file as 1.1.0 would have written it.
+crates/octopai-sandbox/Cargo.toml:5: rust-version.workspace = true
+deploy/kubernetes.yaml:7:     app.kubernetes.io/version: "1.1.1"
+deploy/kubernetes.yaml:30:           # Prefix with your container registry (e.g., ghcr.io/<org>/octopai:1.1.1) for remote clusters.
+deploy/kubernetes.yaml:31:           image: octopai:1.1.1
+docs/API_REFERENCE.md:3: **Authors:** [Ash Mozano](https://github.com/amozano) and [Lars Mæhlum](https://github.com/maehluml) · **Version:** `1.1.1` · **License:** [Apache-2.0](../LICENSE)
+docs/API_REFERENCE.md:95:   "version": "1.1.1",
+docs/ARCHITECTURE.md:3: **Authors:** [Ash Mozano](https://github.com/amozano) and [Lars Mæhlum](https://github.com/maehluml) · **Version:** `1.1.1` · **License:** [Apache-2.0](../LICENSE)
+docs/DEVELOPER_GUIDE.md:3: **Authors:** [Ash Mozano](https://github.com/amozano) and [Lars Mæhlum](https://github.com/maehluml) · **Version:** `1.1.1` · **License:** [Apache-2.0](../LICENSE)
+docs/DEVELOPER_GUIDE.md:262: - [ ] If `Cargo.lock` changed, check that `rust-version` in `Cargo.toml` and the Rust image in `Containerfile` and `Makefile` are still at or above the highest `rust-version` any locked dependency dec
+docs/ECONOMICS.md:3: **Authors:** [Ash Mozano](https://github.com/amozano) and [Lars Mæhlum](https://github.com/maehluml) · **Version:** `1.1.1` · **License:** [Apache-2.0](../LICENSE)
+docs/INSTALLATION.md:3: **Authors:** [Ash Mozano](https://github.com/amozano) and [Lars Mæhlum](https://github.com/maehluml) · **Version:** `1.1.1` · **License:** [Apache-2.0](../LICENSE)
+docs/INSTALLATION.md:29: | Rust (source build) | [Rust / `rustup`](https://rustup.rs/) `1.89+` (`cargo`, `rustc`) | Same (or use prebuilt `Containerfile`) |
+docs/INSTALLATION.md:41: | Rust / `rustup` | Workspace compiler toolchain (`1.89+`) | For source builds | https://rustup.rs/ |
+docs/INSTALLATION.md:127: podman build --format docker -f Containerfile -t octopai:1.1.1 .
+docs/INSTALLATION.md:137:   octopai:1.1.1
+docs/INSTALLATION.md:151:   octopai:1.1.1
+docs/INSTALLATION.md:519: 1. Read [CHANGELOG.md](../CHANGELOG.md) for breaking changes and upgrade notes. One upgrade inside the `1.x` line needs extra care: a database written by `1.0.x` does not verify under `1.1.0` or later
+docs/PROTOCOLS.md:3: **Authors:** [Ash Mozano](https://github.com/amozano) and [Lars Mæhlum](https://github.com/maehluml) · **Version:** `1.1.1` · **License:** [Apache-2.0](../LICENSE)
+docs/RESEARCH_2026.md:3: **Authors:** [Ash Mozano](https://github.com/amozano) and [Lars Mæhlum](https://github.com/maehluml) · **Version:** `1.1.1` · **License:** [Apache-2.0](../LICENSE)
+docs/RESEARCH_2026.md:25: | **Server & Runtime** | Python + GC / Node.js microservices | [Rust](https://rustup.rs/) (`1.89+`, `unsafe_code = "forbid"`) + Tokio + Axum `0.8` + `rustls` (TLS 1.3 / 1.2) | `IMPLEMENTED` | Predicta
+docs/USER_GUIDE.md:3: **Authors:** [Ash Mozano](https://github.com/amozano) and [Lars Mæhlum](https://github.com/maehluml) · **Version:** `1.1.1` · **License:** [Apache-2.0](../LICENSE)
+docs/site/app.js:282:       liveHeadline.textContent = `Connected to ${d.node_id} (${d.fabric_name || "fabric"}) · v${d.version || "1.1.1"} · ${d.tls_enabled ? "TLS 1.3 / 1.2" : "HTTP"}`;
+docs/site/data.js:204:     cargo: `# Clone, build the Studio UI, and compile the safe-Rust workspace (Rust 1.89+, Node.js 20.19+ or 22.12+)
+docs/site/data.js:214: podman build --format docker -f Containerfile -t octopai:1.1.1 .
+docs/site/data.js:222:   octopai:1.1.1
+docs/site/data.js:241:       title: "Build from Source (Rust 1.89+ & Node.js 20.19+ or 22.12+)",
+docs/site/data.js:260: podman build --format docker -f Containerfile -t octopai:1.1.1 .
+docs/site/data.js:268:   octopai:1.1.1
+docs/site/data.js:278:   octopai:1.1.1
+docs/site/data.js:395:       version: "1.1.1",
+docs/site/data.js:542:     { m: "GET", p: "/healthz", cat: "health", role: "public", desc: "Liveness probe returning node status, version, node_id, and uptime_ms.", req: "None", res: '{ "status": "ok", "version": "1.1.1", "
+docs/site/data.js:546:     { m: "GET", p: "/api/v1/status", cat: "health", role: "public", desc: "Public non-sensitive node summary (latency percentiles are null when finished task samples is zero).", req: "None", res: '{ "
+docs/site/index.html:330:                 <a href="https://rustup.rs/" rel="noopener noreferrer">Rust / rustup</a> (1.89+),
+docs/site/index.html:793:                     <tr><td>Runtime</td><td>GC microservices</td><td><a href="https://rustup.rs/" rel="noopener noreferrer">Rust</a> 1.89+ (<code>unsafe_code = "forbid"</code>) + Axum 0.8</td><td>No G
+web/package.json:3:   "version": "1.1.1",
+web/src/__tests__/regressions-v1-1-1.test.tsx:1: // OctopAI v1.1.1 — Regression tests for the 1.1.1 fixes (each fails without its fix)
+web/src/__tests__/regressions-v1-1-1.test.tsx:50: describe('1.1.1 regression suite', () => {
+web/src/__tests__/vite-security.test.ts:35:     expect(semverGte(pkg.version, '1.1.1')).toBe(true);
+
+=== 2. SECRET / PII / HOSTNAME / REGISTRY / LOCAL PATH SCAN (TRACKED FILES) ===
+[email] AGENTS.md:14: ash@keyexchange.org | - Use commit author identity `Prof Ash <ash@keyexchange.org>` for maintainer commits.
+[non_public_registry] AGENTS.md:27: registry.npmjs.org | - Never commit secrets, `.env` files, private keys, or non-public registry URLs (keep `web/package-lock.json` excluded unless generated stri
+[email] CHANGELOG.md:221: ash@keyexchange.org | - Updated the author and security-contact email to `ash@keyexchange.org` across workspace metadata, runtime status, CLI metadata, Studio UI,
+[non_public_registry] Cargo.lock:8: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:18: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:28: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:39: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:54: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:63: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:72: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:87: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:93: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:102: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:111: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:122: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:128: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:140: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:146: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:157: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:163: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:169: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:206: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:225: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:236: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:242: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:248: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:254: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:260: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:266: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:275: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:284: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:297: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:306: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:315: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:324: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:353: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:372: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:381: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:390: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:417: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:423: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:429: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:439: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:445: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:451: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:463: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:475: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:487: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:497: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:508: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:518: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:530: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:542: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:548: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:554: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:560: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:566: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:572: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:581: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:587: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:593: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:602: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:611: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:617: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:633: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:644: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:655: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:664: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:674: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:690: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:704: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:715: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:724: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:737: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:747: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:761: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:772: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:786: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:792: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:805: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:814: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:825: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:835: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:845: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:856: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:867: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:878: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:884: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:897: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:908: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:923: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:944: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:950: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:960: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:966: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:972: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:982: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:988: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:994: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1000: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1011: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1017: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1023: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1029: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1038: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1053: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1063: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1069: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1080: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1086: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1097: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1103: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1109: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1126: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1136: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1149: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1161: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1175: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1185: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1196: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1215: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1221: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1230: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1239: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1248: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1254: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1260: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1269: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1278: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1288: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1298: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1311: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1317: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1323: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1334: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1356: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1372: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1397: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1412: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1421: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1435: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1448: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1462: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1468: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1483: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1489: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1504: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1510: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1521: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1531: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1541: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1550: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1559: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1565: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1571: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1577: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1593: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1606: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1615: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1625: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1636: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1645: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1651: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1657: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1663: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1672: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1678: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1690: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1696: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1705: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1711: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1717: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1726: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1732: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1741: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1747: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1753: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1759: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1770: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1776: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1788: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1797: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1808: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1817: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1826: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1837: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:1843: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2006: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2012: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2018: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2024: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2036: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2046: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2059: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2070: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2076: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2085: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2096: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2102: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2112: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2122: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2128: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2138: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2150: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2159: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2168: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2182: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2195: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2204: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2224: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2246: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2260: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2269: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2275: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2281: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2292: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2302: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2313: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2323: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2333: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2342: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2351: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2357: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2366: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2375: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2386: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2392: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2430: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2444: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2453: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2467: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2473: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2482: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2496: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2506: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2517: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2523: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2529: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2535: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2549: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2555: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2565: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2577: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2586: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2597: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2610: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2621: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2630: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2642: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2652: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2663: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2675: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2686: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2697: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2708: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2719: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2728: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2734: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2744: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2753: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2762: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2771: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2777: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2783: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2789: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2807: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2817: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2823: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2833: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2843: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2853: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2859: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2865: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2875: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2881: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2890: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2903: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2909: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2920: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2931: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2940: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2951: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2962: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2971: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2982: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:2991: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3001: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3007: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3024: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3035: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3045: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3057: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3069: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3083: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3095: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3104: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3118: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3124: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3140: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3161: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3167: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3173: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3185: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3196: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3205: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3216: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3226: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3247: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3253: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3269: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3275: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3281: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3287: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3293: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3303: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3313: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3319: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3331: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3340: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3346: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3352: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3364: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3370: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3376: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3382: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3391: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3397: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3406: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3418: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3429: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3439: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3452: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3461: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3471: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3487: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3496: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3506: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3515: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3525: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3536: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3549: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3558: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3568: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3578: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3587: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3599: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3608: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3621: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3632: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3643: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3654: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3660: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3666: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3672: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3682: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3691: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3700: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3709: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3718: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3727: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3743: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3752: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3758: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3764: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3770: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3776: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3782: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3788: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3794: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3800: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3809: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3815: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3827: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3833: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3839: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3850: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3862: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3871: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3882: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3891: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3903: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3912: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3923: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3934: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3945: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[non_public_registry] Cargo.lock:3956: crates.io | source = "registry+https://github.com/rust-lang/crates.io-index"
+[email] SECURITY.md:6: ash@keyexchange.org | > - **Report vulnerabilities privately** to `ash@keyexchange.org` with subject `[SECURITY] OctopAI`. Do not file public GitHub issues for un
+[email] SECURITY.md:25: ash@keyexchange.org | 1. Email **ash@keyexchange.org** with the subject line `[SECURITY] OctopAI: <short summary>`.
+[corp_host] crates/octopai-fabric/src/lib.rs:643: .internal | "metadata.google.internal",
+[corp_host] crates/octopai-fabric/src/lib.rs:649: .internal | if BLOCKED_HOSTS.contains(&host_norm) || host_norm.ends_with(".internal") {
+[corp_host] crates/octopai-fabric/src/lib.rs:1735: .internal | let gcp_meta = ["https://metadata.", "google", ".internal/"].concat();
+[corp_host] crates/octopai-fabric/src/lib.rs:1760: .internal | let trailing_meta = ["https://metadata.", "google", ".internal./"].concat();
+[email] docs/site/index.html:805: ash@keyexchange.org | <strong>Vulnerability disclosure &amp; limits:</strong> Report security issues privately to <code>ash@keyexchange.org</code> with subject <c
+
+=== 3. JJ LOG FULL COMMITS & DIFFS SCAN FOR SECRETS/PII/PATHS ===
+Total revisions in jj log: 9
+[JJ:279673ea:local_path] 279673eab9160e6d85e212162e0bcae7d4de00c7 ash@keyexchange.org | <repo-root>/crates/octopai-node/src: | +<repo-root>/crates/octopai-node/src:
+[JJ:279673ea:local_path] 279673eab9160e6d85e212162e0bcae7d4de00c7 ash@keyexchange.org | <repo-root>/web: | +<repo-root>/web:
+[JJ:279673ea:local_path] 279673eab9160e6d85e212162e0bcae7d4de00c7 ash@keyexchange.org | <repo-root>/web/src: | +<repo-root>/web/src:
+[JJ:279673ea:local_path] 279673eab9160e6d85e212162e0bcae7d4de00c7 ash@keyexchange.org | $HOME/.npmrc | +; "user" config from $HOME/.npmrc
+[JJ:279673ea:local_path] 279673eab9160e6d85e212162e0bcae7d4de00c7 ash@keyexchange.org | <repo-root>/web | +; npm local prefix = <repo-root>/web
+[JJ:279673ea:local_path] 279673eab9160e6d85e212162e0bcae7d4de00c7 ash@keyexchange.org | <repo-root>/web | +; cwd = <repo-root>/web
+[JJ:279673ea:local_path] 279673eab9160e6d85e212162e0bcae7d4de00c7 ash@keyexchange.org | $HOME | +; HOME = $HOME
+[JJ:279673ea:local_path] 279673eab9160e6d85e212162e0bcae7d4de00c7 ash@keyexchange.org | <repo-root>/web/src/App.tsx | +<repo-root>/web/src/App.tsx
+[JJ:279673ea:local_path] 279673eab9160e6d85e212162e0bcae7d4de00c7 ash@keyexchange.org | <repo-root>/web/src/__tests__/api.test.ts | +<repo-root>/web/src/__tests__/api.test.ts
+[JJ:279673ea:local_path] 279673eab9160e6d85e212162e0bcae7d4de00c7 ash@keyexchange.org | <repo-root>/web/src/__tests__/components.test.tsx | +<repo-root>/web/src/__tests__/components.test.tsx
+[JJ:279673ea:local_path] 279673eab9160e6d85e212162e0bcae7d4de00c7 ash@keyexchange.org | <repo-root>/web/src/__tests__/edge-cases.test.tsx | +<repo-root>/web/src/__tests__/edge-cases.test.tsx
+[JJ:279673ea:local_path] 279673eab9160e6d85e212162e0bcae7d4de00c7 ash@keyexchange.org | <repo-root>/web/src/__tests__/functional-error-states.test.tsx | +<repo-root>/web/src/__tests__/functional-error-states.test.tsx
+[JJ:279673ea:local_path] 279673eab9160e6d85e212162e0bcae7d4de00c7 ash@keyexchange.org | <repo-root>/web/src/__tests__/functional-shell-and-api.test.tsx | +<repo-root>/web/src/__tests__/functional-shell-and-api.test.tsx
+[JJ:279673ea:local_path] 279673eab9160e6d85e212162e0bcae7d4de00c7 ash@keyexchange.org | <repo-root>/web/src/__tests__/helpers.ts | +<repo-root>/web/src/__tests__/helpers.ts
+[JJ:279673ea:local_path] 279673eab9160e6d85e212162e0bcae7d4de00c7 ash@keyexchange.org | <repo-root>/web/src/__tests__/ivv-regressions.test.tsx | +<repo-root>/web/src/__tests__/ivv-regressions.test.tsx
+[JJ:279673ea:local_path] 279673eab9160e6d85e212162e0bcae7d4de00c7 ash@keyexchange.org | <repo-root>/web/src/__tests__/lib.test.ts | +<repo-root>/web/src/__tests__/lib.test.ts
+[JJ:279673ea:local_path] 279673eab9160e6d85e212162e0bcae7d4de00c7 ash@keyexchange.org | <repo-root>/web/src/__tests__/regressions-v1-1-1.test.tsx | +<repo-root>/web/src/__tests__/regressions-v1-1-1.test.tsx
+[JJ:279673ea:local_path] 279673eab9160e6d85e212162e0bcae7d4de00c7 ash@keyexchange.org | <repo-root>/web/src/__tests__/setup.ts | +<repo-root>/web/src/__tests__/setup.ts
+[JJ:279673ea:local_path] 279673eab9160e6d85e212162e0bcae7d4de00c7 ash@keyexchange.org | <repo-root>/web/src/__tests__/views-core.test.tsx | +<repo-root>/web/src/__tests__/views-core.test.tsx
+[JJ:279673ea:local_path] 279673eab9160e6d85e212162e0bcae7d4de00c7 ash@keyexchange.org | <repo-root>/web/src/__tests__/views-platform.test.tsx | +<repo-root>/web/src/__tests__/views-platform.test.tsx
+[JJ:279673ea:local_path] 279673eab9160e6d85e212162e0bcae7d4de00c7 ash@keyexchange.org | <repo-root>/web/src/__tests__/views-protocols-settings-app.test.tsx | +<repo-root>/web/src/__tests__/views-protocols-settings-app.test.tsx
+[JJ:279673ea:local_path] 279673eab9160e6d85e212162e0bcae7d4de00c7 ash@keyexchange.org | <repo-root>/web/src/__tests__/vite-security.test.ts | +<repo-root>/web/src/__tests__/vite-security.test.ts
+[JJ:279673ea:local_path] 279673eab9160e6d85e212162e0bcae7d4de00c7 ash@keyexchange.org | <repo-root>/web/src/components/ArmInspectorDrawer.tsx | +<repo-root>/web/src/components/ArmInspectorDrawer.tsx
+[JJ:279673ea:local_path] 279673eab9160e6d85e212162e0bcae7d4de00c7 ash@keyexchange.org | <repo-root>/web/src/components/AuthScreen.tsx | +<repo-root>/web/src/components/AuthScreen.tsx
+[JJ:279673ea:local_path] 279673eab9160e6d85e212162e0bcae7d4de00c7 ash@keyexchange.org | <repo-root>/web/src/components/CommandPalette.tsx | +<repo-root>/web/src/components/CommandPalette.tsx
+[JJ:279673ea:local_path] 279673eab9160e6d85e212162e0bcae7d4de00c7 ash@keyexchange.org | <repo-root>/web/src/components/ErrorBoundary.tsx | +<repo-root>/web/src/components/ErrorBoundary.tsx
+[JJ:279673ea:local_path] 279673eab9160e6d85e212162e0bcae7d4de00c7 ash@keyexchange.org | <repo-root>/web/src/components/FabricMap.tsx | +<repo-root>/web/src/components/FabricMap.tsx
+[JJ:279673ea:local_path] 279673eab9160e6d85e212162e0bcae7d4de00c7 ash@keyexchange.org | <repo-root>/web/src/components/Modal.tsx | +<repo-root>/web/src/components/Modal.tsx
+[JJ:279673ea:local_path] 279673eab9160e6d85e212162e0bcae7d4de00c7 ash@keyexchange.org | <repo-root>/web/src/components/Primitives.tsx | +<repo-root>/web/src/components/Primitives.tsx
+[JJ:279673ea:local_path] 279673eab9160e6d85e212162e0bcae7d4de00c7 ash@keyexchange.org | <repo-root>/web/src/components/ToastHost.tsx | +<repo-root>/web/src/components/ToastHost.tsx
+[JJ:279673ea:local_path] 279673eab9160e6d85e212162e0bcae7d4de00c7 ash@keyexchange.org | <repo-root>/web/src/index.css | +<repo-root>/web/src/index.css
+[JJ:279673ea:local_path] 279673eab9160e6d85e212162e0bcae7d4de00c7 ash@keyexchange.org | <repo-root>/web/src/lib/api.ts | +<repo-root>/web/src/lib/api.ts
+[JJ:279673ea:local_path] 279673eab9160e6d85e212162e0bcae7d4de00c7 ash@keyexchange.org | <repo-root>/web/src/lib/format.ts | +<repo-root>/web/src/lib/format.ts
+[JJ:279673ea:local_path] 279673eab9160e6d85e212162e0bcae7d4de00c7 ash@keyexchange.org | <repo-root>/web/src/lib/presets.ts | +<repo-root>/web/src/lib/presets.ts
+[JJ:279673ea:local_path] 279673eab9160e6d85e212162e0bcae7d4de00c7 ash@keyexchange.org | <repo-root>/web/src/lib/sse.ts | +<repo-root>/web/src/lib/sse.ts
+[JJ:279673ea:local_path] 279673eab9160e6d85e212162e0bcae7d4de00c7 ash@keyexchange.org | <repo-root>/web/src/lib/theme.ts | +<repo-root>/web/src/lib/theme.ts
+[JJ:279673ea:local_path] 279673eab9160e6d85e212162e0bcae7d4de00c7 ash@keyexchange.org | <repo-root>/web/src/lib/types.ts | +<repo-root>/web/src/lib/types.ts
+[JJ:279673ea:local_path] 279673eab9160e6d85e212162e0bcae7d4de00c7 ash@keyexchange.org | <repo-root>/web/src/main.tsx | +<repo-root>/web/src/main.tsx
+[JJ:279673ea:local_path] 279673eab9160e6d85e212162e0bcae7d4de00c7 ash@keyexchange.org | <repo-root>/web/src/views/CodecsView.tsx | +<repo-root>/web/src/views/CodecsView.tsx
+[JJ:279673ea:local_path] 279673eab9160e6d85e212162e0bcae7d4de00c7 ash@keyexchange.org | <repo-root>/web/src/views/ConsensusView.tsx | +<repo-root>/web/src/views/ConsensusView.tsx
+[JJ:279673ea:local_path] 279673eab9160e6d85e212162e0bcae7d4de00c7 ash@keyexchange.org | <repo-root>/web/src/views/ExchangeView.tsx | +<repo-root>/web/src/views/ExchangeView.tsx
+[JJ:279673ea:local_path] 279673eab9160e6d85e212162e0bcae7d4de00c7 ash@keyexchange.org | <repo-root>/web/src/views/FabricView.tsx | +<repo-root>/web/src/views/FabricView.tsx
+[JJ:279673ea:local_path] 279673eab9160e6d85e212162e0bcae7d4de00c7 ash@keyexchange.org | <repo-root>/web/src/views/MemoryView.tsx | +<repo-root>/web/src/views/MemoryView.tsx
+[JJ:279673ea:local_path] 279673eab9160e6d85e212162e0bcae7d4de00c7 ash@keyexchange.org | <repo-root>/web/src/views/ProtocolsView.tsx | +<repo-root>/web/src/views/ProtocolsView.tsx
+[JJ:279673ea:local_path] 279673eab9160e6d85e212162e0bcae7d4de00c7 ash@keyexchange.org | <repo-root>/web/src/views/RouterView.tsx | +<repo-root>/web/src/views/RouterView.tsx
+[JJ:279673ea:local_path] 279673eab9160e6d85e212162e0bcae7d4de00c7 ash@keyexchange.org | <repo-root>/web/src/views/SandboxView.tsx | +<repo-root>/web/src/views/SandboxView.tsx
+[JJ:279673ea:local_path] 279673eab9160e6d85e212162e0bcae7d4de00c7 ash@keyexchange.org | <repo-root>/web/src/views/SettingsView.tsx | +<repo-root>/web/src/views/SettingsView.tsx
+[JJ:279673ea:local_path] 279673eab9160e6d85e212162e0bcae7d4de00c7 ash@keyexchange.org | <repo-root>/web/src/vite-env.d.ts | +<repo-root>/web/src/vite-env.d.ts
+[JJ:279673ea:local_path] 279673eab9160e6d85e212162e0bcae7d4de00c7 ash@keyexchange.org | <repo-root> | +- **Repository:** `<repo-root>`
+[JJ:279673ea:local_path] 279673eab9160e6d85e212162e0bcae7d4de00c7 ash@keyexchange.org | <repo-root>, | +at <repo-root>, version 1.1.1 as recorded in VERSION.

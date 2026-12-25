@@ -1,0 +1,130 @@
+=== Version parity scan ===
+VERSION:1:1.1.1
+Cargo.toml:16:version = "1.1.1"
+Cargo.toml:33:octopai-crypto = { path = "crates/octopai-crypto", version = "1.1.1" }
+Cargo.toml:34:octopai-codec = { path = "crates/octopai-codec", version = "1.1.1" }
+Cargo.toml:35:octopai-bft = { path = "crates/octopai-bft", version = "1.1.1" }
+Cargo.toml:36:octopai-ledger = { path = "crates/octopai-ledger", version = "1.1.1" }
+Cargo.toml:37:octopai-memory = { path = "crates/octopai-memory", version = "1.1.1" }
+Cargo.toml:38:octopai-sandbox = { path = "crates/octopai-sandbox", version = "1.1.1" }
+Cargo.toml:39:octopai-fabric = { path = "crates/octopai-fabric", version = "1.1.1" }
+Cargo.toml:40:octopai-link = { path = "crates/octopai-link", version = "1.1.1" }
+web/package.json:3:  "version": "1.1.1",
+web/package.json:6:  "description": "OctopAI v1.1.1 Distributed Cognitive Fabric — Studio UI",
+Containerfile:1:# OctopAI v1.1.1 — Multi-Stage Production Containerfile
+Containerfile:6:#   podman build --format docker -t octopai:1.1.1 -f Containerfile .
+Containerfile:9:#   docker build -t octopai:1.1.1 -f Containerfile .
+compose.yaml:1:# OctopAI v1.1.1 — Two-Node Local & Optional Adapter Compose Stack
+compose.yaml:29:    image: octopai:1.1.1
+compose.yaml:56:    image: octopai:1.1.1
+deploy/kubernetes.yaml:7:    app.kubernetes.io/version: "1.1.1"
+deploy/kubernetes.yaml:30:          # Prefix with your container registry (e.g., ghcr.io/<org>/octopai:1.1.1) for remote clusters.
+deploy/kubernetes.yaml:31:          image: octopai:1.1.1
+Makefile:1:# OctopAI v1.1.1 — Build, Test & Run Targets
+README.md:17:  <a href="VERSION"><img src="https://img.shields.io/badge/Version-v1.1.1-F06449?style=flat-square" alt="Version 1.1.1"></a>
+README.md:42:> - **What it is:** A standalone, self-hosted Rust runtime and web Studio for routing, verifying, and settling multi-agent AI work (`v1.1.1`, Apache-2.0).
+README.md:159:podman build --format docker -f Containerfile -t octopai:1.1.1 .
+README.md:167:  octopai:1.1.1
+README.md:173:*(Backup / fallback: with Docker, run `docker build -f Containerfile -t octopai:1.1.1 .`, `docker run ...`, and `docker compose -f compose.yaml up -d`. For production container runs with TLS 1.3 / 1.2 and `OCTOPAI_MASTER_KEY`, see the [Installation Guide](docs/INSTALLATION.md).)*
+README.md:198:OctopAI separates what ships inside `octopai-node` `v1.1.1` from what runs as an external service or planned roadmap item. It does **not** embed a [Firecracker](https://firecracker-microvm.github.io/) hypervisor, a full [Substrate](https://docs.polkadot.com/develop/parachains/install-polkadot-sdk/) blockchain node, a [Zenoh](https://zenoh.io/docs/getting-started/installation/)/Kafka broker daemon, or LLM weights.
+README.md:219:| OAuth2/OIDC SSO, WebAuthn MFA, live HIBP check | Identity roadmap | `PLANNED` | `v1.1.1` uses Argon2id passwords, server-side sessions, and scoped Bearer API keys |
+README.md:271:| [Changelog](CHANGELOG.md) | Everyone | Release history starting with `1.0.0` (2026-12-15) |
+README.md:279:| `v1.0.0` | Single-binary 8-arm fabric, BFT + slashing, TOON + Graphlink v2, 3-tier memory, `wasmi` sandbox, KeyExchange ledger (`x402` + AP2), MCP/A2A, Studio UI, Docs SPA | `IMPLEMENTED` |
+README.md:280:| `v1.1.0` | Hardened detached task pipeline, atomic mandate reservation & escrow recovery, fenced reference grounding, real USD cost tracking, append-only arm briefs, optional parallel multi-arm review, security & IV&V hardening, Podman-first docs | `IMPLEMENTED` |
+README.md:281:| `v1.1.1` | Security and bug-fix release: registration off by default, capability and per-workspace limits, API keys revoked on password change, chain verification that stays valid when validators are added, stricter review verdict parsing, container build fixes (current base images pinned by digest, corrected minimum Rust version), Studio UI fixes, docs site calculator fixes, and documentation corrections; see the [changelog](CHANGELOG.md) | `IMPLEMENTED` |
+README.md:293:├── VERSION                  # Canonical SemVer (1.1.1)
+README.md:328:- **Version:** `1.1.1` (2026-12-23)
+CHANGELOG.md:3:**Authors:** [Ash Mozano](https://github.com/amozano) and [Lars Mæhlum](https://github.com/maehluml) · **Version:** `1.1.1` · **License:** [Apache-2.0](LICENSE)
+CHANGELOG.md:5:All notable changes to **OctopAI** are recorded in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html).
+CHANGELOG.md:8:> - **`1.1.1` (2026-12-23)** is a security and bug-fix release. Self-service registration is now off by default, task capability names and several per-workspace resources are limited, a password change revokes API keys, chain verification stays valid when validators are added, and the container build uses a Rust compiler new enough for the locked dependencies with all images pinned by digest. The Studio UI shows exact prices and gains keyboard and screen-reader fixes, and the docs site calculator and documentation are corrected to match the code. Read the upgrade notes before updating a node.
+CHANGELOG.md:9:> - **`1.1.0` (2026-12-22)** introduces detached task execution with crash recovery, atomic mandate reservations, fenced reference grounding, dated real-USD cost tracking, versioned append-only arm briefs, optional parallel multi-arm answer review, broad security and IV&V hardening, updated dependencies (`vite` `7.3.8`, `vitest`, `react` `19.1.10`, `lz4_flex` `0.11.7`), and Podman-first documentation and manifests.
+CHANGELOG.md:10:> - **`1.0.1` (2026-12-17)** is a security, correctness, UI accessibility, documentation, and deployment hardening patch release across the 8-crate Rust workspace (source edits in 6 crates; `octopai-memory` and `octopai-sandbox` version-bumped in lockstep), the React 19 Studio UI, the Docs SPA, and container/systemd/Kubernetes manifests.
+CHANGELOG.md:11:> - **`1.0.0` (2026-12-15)** is the first complete, standalone release of OctopAI, turning the March 2026 [Blueprint for a Cognitive Fabric (v1)](docs/Blueprint%20for%20a%20Cognitive%20Fabric%20%28v1%29.pdf) into an 8-crate safe-Rust workspace, `octopai-node`, `octopai-cli`, React 19 Studio UI, and offline-capable interactive documentation SPA.
+CHANGELOG.md:12:> - Optional external runtimes (Firecracker host orchestration, native Zenoh/NATS/Iggy transports, live Substrate parachain submission, external STT/TTS, OAuth2/OIDC, WebAuthn MFA) remain clearly scoped as `PLANNED` on the post-`1.0.0` roadmap.
+CHANGELOG.md:57:## [1.1.1] - 2026-12-23
+CHANGELOG.md:67:- **Startup checks:** the node now stops at startup on a rate limit of `0`, a non-numeric rate-limit or stream setting, or a `trusted_proxies` entry that is malformed or ambiguous. That includes entries with address bits beyond the prefix, such as `10.0.0.1/8` (write `10.0.0.0/8`), which `1.1.0` accepted, and IPv4-mapped addresses with a prefix shorter than `/96`.
+CHANGELOG.md:68:- **Databases:** databases are stamped with a data format marker. A database written by `1.0.x` that still holds BFT blocks or mandates is refused at startup with instructions and left unchanged (those records were signed in a format `1.1.x` does not accept). Databases created or already opened by `1.1.0` open normally.
+CHANGELOG.md:86:- **Chain verification after adding validators:** `verify_chain` compared every block's quorum with today's validator count, so adding two arms to the default eight marked all earlier blocks invalid for good. History now stays valid as the validator set grows. Earlier blocks are covered by the rule that a later block's validator set contains the previous one, by the hash links, and by the node co-signatures. Only the newest block is compared with today's validators: its quorum must exceed today's fault bound, which shows it was not signed by faulty validators alone. Limits: this check is weaker than requiring two thirds of today's validators on the newest block (validators can be added without committing a block, so a stricter check would report a healthy chain invalid until the next commit); growing the set to at least `3 * q + 1` validators (where `q` is the newest block's quorum, e.g., 19 for 8) without a commit still reports invalid until the next block; and blocks from before validator sets were bound into the header are still compared with today's count (the node refuses unmigrated 1.0.x databases holding such blocks, though databases already opened by 1.1.0 are not refused).
+CHANGELOG.md:110:- **What was checked, and what was not:** on the final `1.1.1` sources, in the pinned Rust image: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo test --workspace --locked` (145 tests), the release build of both binaries (`cargo build --release --locked --bins`), and `make test-rust-podman`. The web build stage (`npm install && npm run build`) was run in the pinned Node image on the `1.1.0` sources before the web changes, and on the host for the final sources. The complete image has not been built or started, and the Compose stack and Kubernetes manifest have not been run.
+CHANGELOG.md:141:## [1.1.0] - 2026-12-22
+CHANGELOG.md:152:- **Upgrade note (`1.0.x` -> `1.1.0`):** Cryptographic domain/digest hardening (`octopai.bft.valset.v2`, `octopai.cap.sign.v2` with `trusted_root_dids`, `workspace_id` in mandate signatures, and RFC 6962 odd-node Merkle promotion) means pre-`1.1.0` persisted BFT blocks, mandates, and odd-leaf Merkle proofs do not verify under `1.1.0`; start from a fresh SQLite database when upgrading from `1.0.x`.
+CHANGELOG.md:193:## [1.0.1] — 2026-12-17
+CHANGELOG.md:231:## [1.0.0] — 2026-12-15
+CHANGELOG.md:256:- Replaced the initial `v0.1-alpha` placeholder `README.md` (which referenced planned `octopai-router` and `keyexchange-node` binaries) with the unified `octopai-node` and `octopai-cli` `v1.0.0` release. The original March 2026 Blueprint PDF and `img/design_v0.1.svg` remain preserved unchanged.
+CHANGELOG.md:261:- OAuth2/OIDC SSO, WebAuthn MFA, and live HIBP k-anonymity password checks are not yet included in `1.0.0` and are tracked in [SECURITY.md](SECURITY.md) as `PLANNED`.
+CHANGELOG.md:264:<summary><strong>Deep Dive: Release Evolution from Blueprint v1 to v1.0.0</strong></summary>
+CHANGELOG.md:268:  B["Mar 2026 · Blueprint v1 (PDF)"] --> R["Dec 2026 · v1.0.0 Standalone Fabric"]
+docs/API_REFERENCE.md:3:**Authors:** [Ash Mozano](https://github.com/amozano) and [Lars Mæhlum](https://github.com/maehluml) · **Version:** `1.1.1` · **License:** [Apache-2.0](../LICENSE)
+docs/API_REFERENCE.md:95:  "version": "1.1.1",
+docs/API_REFERENCE.md:361:| `POST` | `/api/v1/mcp/servers` | `admin` | Register external MCP HTTP server `{ name, url, description? }` (SSRF-validated; registration only in `v1.1.1`) |
+docs/ARCHITECTURE.md:3:**Authors:** [Ash Mozano](https://github.com/amozano) and [Lars Mæhlum](https://github.com/maehluml) · **Version:** `1.1.1` · **License:** [Apache-2.0](../LICENSE)
+docs/ARCHITECTURE.md:8:> - Every component below carries an explicit `IMPLEMENTED` or `PLANNED` status, separating built-in `v1.1.1` code from optional external services and future roadmap items.
+docs/ARCHITECTURE.md:16:In `v1.1.1` (December 2026), OctopAI keeps the 5-tier model and sharpens it so a single node runs immediately without bootstrapping a JVM Kafka cluster, a separate [Substrate](https://docs.polkadot.com/develop/parachains/install-polkadot-sdk/) chain, or a Linux-only hypervisor—while keeping clean adapters for external infrastructure.
+docs/ARCHITECTURE.md:18:| Tier | Blueprint v1 (Mar 2026) | OctopAI `v1.1.1` (Dec 2026) | Why It Evolved |
+docs/ARCHITECTURE.md:26:> **Note on Blueprint targets:** The Blueprint's `300 ms` loop (`150 ms STT + 50 ms reasoning + 100 ms TTS`), `600+` concurrent agents, and `70 credits/M records` figures are **architectural design targets**, not claimed `v1.1.1` benchmark results. Measure your own node using `/api/v1/status`, `/api/v1/voice/probe`, and `/metrics`.
+docs/ARCHITECTURE.md:260:Rows use `IMPLEMENTED` or `PLANNED` (no `PROTOTYPE` stubs ship in `octopai-node` `v1.1.1`). `UNTESTED` marks a driver that is written but has never run on its hardware.
+docs/ARCHITECTURE.md:296:<summary><strong>Deep Dive: Single-Node BFT vs. Multi-Node Federation in v1.1.1</strong></summary>
+docs/ARCHITECTURE.md:298:In `v1.1.1`, each `octopai-node` runs its own 8-arm BFT validator set in-process using 8 distinct Ed25519 keypairs, real signature verification, real equivocation proofs, and real stake slashing. Multiple `octopai-node` instances federate over HTTPS via `/api/v1/peers`, `/.well-known/agent-card.json`, `/a2a`, and `/mcp`.
+docs/DEVELOPER_GUIDE.md:3:**Authors:** [Ash Mozano](https://github.com/amozano) and [Lars Mæhlum](https://github.com/maehluml) · **Version:** `1.1.1` · **License:** [Apache-2.0](../LICENSE)
+docs/ECONOMICS.md:3:**Authors:** [Ash Mozano](https://github.com/amozano) and [Lars Mæhlum](https://github.com/maehluml) · **Version:** `1.1.1` · **License:** [Apache-2.0](../LICENSE)
+docs/ECONOMICS.md:9:> - **Scope clarity:** In `v1.1.1`, KEX is a node-local accounting unit with hybrid-signed **Merkle anchor export** (`GET /api/v1/ledger/anchor`). It does not embed a public blockchain node; automated [Substrate](https://docs.polkadot.com/develop/parachains/install-polkadot-sdk/)/Polkadot-SDK parachain relaying is `PLANNED` (`v1.4.x`).
+docs/ECONOMICS.md:116:Each `402` challenge uses `scheme: "kex-exact"`, `network` set to the node's configured `fabric_name` (for example `"keyexchange-local"`), a 16-byte CSPRNG `nonce`, and a 10-minute `expires_at` timestamp. Completed purchases return an Ed25519-signed `payment_token` bound to `(product_id, buyer_account_id, entry_hash)` (server-side single-use nonce tracking on `/purchase` is not yet enforced in `v1.1.1`).
+docs/ECONOMICS.md:185:OctopAI `v1.1.1` is open-source **Apache-2.0** software. Nothing in this repository is a token sale, investment contract, or custody service. Inside an enterprise deployment, KEX works as an internal **chargeback and metering unit** (like cloud compute credits) with cryptographic auditability, bounded agent budgets, and verifiable lineage. External settlement adapters (such as a Substrate parachain or regulated payment rail) remain strictly opt-in and operator-governed.
+docs/INSTALLATION.md:3:**Authors:** [Ash Mozano](https://github.com/amozano) and [Lars Mæhlum](https://github.com/maehluml) · **Version:** `1.1.1` · **License:** [Apache-2.0](../LICENSE)
+docs/INSTALLATION.md:8:> - **Zero mandatory dependencies:** External LLMs are optional HTTP adapters; peer nodes support registry and status probing; [Qdrant](https://qdrant.tech/documentation/guides/installation/) and [Zenoh](https://zenoh.io/docs/getting-started/installation/) REST are registration-only in `v1.1.1` (live sync/forwarding planned).
+docs/INSTALLATION.md:16:  START["Deploy OctopAI v1.1.1"] --> A["Local Dev: Cargo + Node"]
+docs/INSTALLATION.md:66:| Qdrant | Vector DB (registration-only in `v1.1.1`) | Optional adapter | https://qdrant.tech/documentation/guides/installation/ |
+docs/INSTALLATION.md:67:| Zenoh | Pub/sub mesh (REST registration-only in `v1.1.1`) | Optional / planned | https://zenoh.io/docs/getting-started/installation/ |
+docs/INSTALLATION.md:127:podman build --format docker -f Containerfile -t octopai:1.1.1 .
+docs/INSTALLATION.md:137:  octopai:1.1.1
+docs/INSTALLATION.md:151:  octopai:1.1.1
+docs/INSTALLATION.md:477:| **Qdrant** | `qdrant` | `http://127.0.0.1:6333` | Registration only in `v1.1.1` (live vector sync is `PLANNED`) |
+docs/INSTALLATION.md:478:| **Zenoh REST plugin** | `zenoh_rest` | `http://127.0.0.1:8001` | Registration only in `v1.1.1` (live REST forwarding is `PLANNED`) |
+docs/INSTALLATION.md:519:1. Read [CHANGELOG.md](../CHANGELOG.md) for breaking changes and upgrade notes. One upgrade inside the `1.x` line needs extra care: a database written by `1.0.x` does not verify under `1.1.0` or later (see the `1.1.0` upgrade note), so start `1.1.x` on a fresh database when coming from `1.0.x`. From `1.1.1` the node checks this at startup: it refuses to open a `1.0.x` database that still holds BFT blocks or spending mandates, says so in the log, and leaves the file unchanged. Databases created or already opened by `1.1.0` open normally.
+docs/INSTALLATION.md:528:- **Firecracker / KVM isolation:** `octopai-node` does not launch Firecracker microVMs itself in `v1.1.1` (`PLANNED` for `v1.4.x`). On Linux bare metal with `/dev/kvm`, place each `octopai-node` binary and its SQLite volume inside its own Firecracker microVM (or Incus/Proxmox VM) to combine `wasmi` software isolation with hardware virtualization.
+docs/PROTOCOLS.md:3:**Authors:** [Ash Mozano](https://github.com/amozano) and [Lars Mæhlum](https://github.com/maehluml) · **Version:** `1.1.1` · **License:** [Apache-2.0](../LICENSE)
+docs/PROTOCOLS.md:213:> **Note:** `octopai-node` `v1.1.1` does not bundle a neural STT or TTS model. Pair `/api/v1/voice/ws` with an external STT/TTS service (or browser Web Speech) for spoken audio; native Kyutai/Kokoro/Pulse/Lightning adapters and WebRTC are `PLANNED` for `v1.2.x`.
+docs/RESEARCH_2026.md:3:**Authors:** [Ash Mozano](https://github.com/amozano) and [Lars Mæhlum](https://github.com/maehluml) · **Version:** `1.1.1` · **License:** [Apache-2.0](../LICENSE)
+docs/RESEARCH_2026.md:6:> - This assessment explains why **OctopAI `v1.1.1`** (December 2026) chose each runtime, protocol, cryptographic primitive, and economic standard over older or heavier alternatives—building on the March 2026 [Blueprint for a Cognitive Fabric (v1)](Blueprint%20for%20a%20Cognitive%20Fabric%20%28v1%29.pdf).
+docs/RESEARCH_2026.md:23:| Layer | Legacy / Common Choice | OctopAI `v1.1.1` Choice | Status | Primary Reason |
+docs/RESEARCH_2026.md:95:- **Zenoh / NATS / Apache Iggy / Iroh:** `v1.1.1` adopts Zenoh-style key expressions in-process and stores `zenoh_rest` provider registrations (outbound REST forwarding is not wired yet). For `v1.3.x`, live Zenoh REST forwarding, native **Zenoh** (edge pub/sub/query), **NATS** (cloud fan-out), **Apache Iggy** (Rust-native persistent message streaming, avoiding JVM Kafka), and **Iroh** (QUIC NAT-traversal P2P) are the top transport candidates.
+docs/RESEARCH_2026.md:99:<summary><strong>Deep Dive: Trade-Offs &amp; What We Deliberately Left Out of v1.1.1</strong></summary>
+docs/USER_GUIDE.md:3:**Authors:** [Ash Mozano](https://github.com/amozano) and [Lars Mæhlum](https://github.com/maehluml) · **Version:** `1.1.1` · **License:** [Apache-2.0](../LICENSE)
+docs/USER_GUIDE.md:127:- **Qdrant badge:** Shows `Not configured` unless you register a `qdrant` provider in **Settings** (registration only in `v1.1.1`; live vector sync is planned).
+docs/USER_GUIDE.md:157:- **Voice Loop (300 ms Design Budget):** Connect to `/api/v1/voice/ws` to stream 16 kHz 16-bit mono PCM audio (seeing live RMS energy and zero-crossing VAD) or send a text turn (also available via `POST /api/v1/voice/probe`). Compare your real stage timings against the **300 ms design budget** (`150 ms STT + 50 ms reason + 100 ms TTS`). External STT/TTS engines are not bundled in `v1.1.1`.
+docs/USER_GUIDE.md:161:- **Providers (`admin`):** Connect optional LLM adapters (`openai_compat` for Ollama, `llama.cpp`, `BitNet.cpp`, `mistral.rs`, vLLM, OpenAI; `anthropic`; `gemini`) or register `qdrant` / `zenoh_rest` endpoints (registration only in `v1.1.1`; live sync and forwarding are planned). API keys are encrypted with AES-256-GCM; after saving, you only ever see `has_api_key` and a masked hint like `••••1234`.
+docs/USER_GUIDE.md:209:In `v1.1.1`, KEX (KeyExchange Credit, `1 KEX = 1,000,000 ukex`) is an internal, exact-integer double-entry accounting unit maintained by your node's SQLite-backed ledger. You can export hybrid-signed Merkle checkpoints (`GET /api/v1/ledger/anchor`) for external Substrate/Polkadot-SDK anchoring, which is `PLANNED` as a live relayer in a future release.
+docs/site/index.html:6:  <title>OctopAI Docs v1.1.1 — Distributed Cognitive Fabric</title>
+docs/site/index.html:7:  <meta name="description" content="Interactive documentation, architecture diagrams, formula-driven calculators, and API explorer for OctopAI v1.1.1 by Ash Mozano and Lars Mæhlum (KeyExchange.org).">
+docs/site/index.html:9:  <meta property="og:title" content="OctopAI Docs v1.1.1 — Distributed Cognitive Fabric">
+docs/site/index.html:35:        <span class="ver-mark">v1.1.1</span>
+docs/site/index.html:93:        <span>OctopAI <code>v1.1.1</code> · 2026-12-23. Safe Rust (<code>forbid(unsafe_code)</code>), SQLite WAL, single binary.</span>
+docs/site/index.html:275:                  <p><strong>Is KEX a public cryptocurrency?</strong> In <code>v1.1.1</code>, KEX is a node-local exact-integer accounting unit (1 KEX = 1,000,000 ukex) with hybrid-signed Merkle anchor export for future external settlement.</p>
+docs/site/index.html:364:                    <tr><td><a href="https://qdrant.tech/documentation/guides/installation/" rel="noopener noreferrer">Qdrant</a></td><td><code>qdrant</code></td><td><code>http://127.0.0.1:6333</code></td><td>Registration only in v1.1.1 (live vector sync <code>PLANNED</code>)</td></tr>
+docs/site/index.html:365:                    <tr><td><a href="https://zenoh.io/docs/getting-started/installation/" rel="noopener noreferrer">Zenoh</a> REST plugin</td><td><code>zenoh_rest</code></td><td><code>http://127.0.0.1:8001</code></td><td>Registration only in v1.1.1 (live REST forwarding <code>PLANNED</code>)</td></tr>
+docs/site/index.html:381:              <span class="sec-sub">Interactive animated SVG diagrams tracing the March 2026 Blueprint into v1.1.1.</span>
+docs/site/index.html:395:                <p class="panel-sub">Click any layer to inspect how the March 2026 Blueprint maps to <code>v1.1.1</code> crates, protocols, and roadmap boundaries.</p>
+docs/site/index.html:703:                <p class="panel-sub">From bounded human intent to hybrid-signed Merkle checkpoint. In <code>v1.1.1</code>, KEX is a node-local accounting unit; live <a href="https://docs.polkadot.com/develop/parachains/install-polkadot-sdk/" rel="noopener noreferrer">Substrate</a> parachain relaying is <code>PLANNED</code>.</p>
+docs/site/index.html:788:                      <th>OctopAI v1.1.1 (Dec 2026)</th>
+docs/site/index.html:805:                <strong>Vulnerability disclosure &amp; limits:</strong> Report security issues privately to <code>ash@keyexchange.org</code> with subject <code>[SECURITY] OctopAI</code>. Note that OAuth2/OIDC SSO, WebAuthn MFA, live HIBP checks, and native Firecracker orchestration are <code>PLANNED</code> and not yet included in <code>v1.1.1</code>.
+docs/site/index.html:897:      <p>OctopAI v1.1.1 · Created by <a href="https://github.com/amozano">Ash Mozano</a> and <a href="https://github.com/maehluml">Lars Mæhlum</a> · KeyExchange.org · Apache-2.0 License</p>
+docs/site/data.js:1:/* OctopAI v1.1.1 — Interactive Documentation Reference Data
+docs/site/data.js:3: * All entries mirror the v1.1.1 API contract, Rust workspace, and Blueprint v1.
+docs/site/data.js:163:      note: "Runs standalone on CPU with deterministic local-kernel:<arm> handlers. Attach Ollama, llama.cpp, BitNet.cpp, mistral.rs, vLLM, LM Studio, OpenAI, Anthropic, or Gemini anytime; Qdrant is registration-only in v1.1.1 (live sync planned)."
+docs/site/data.js:214:podman build --format docker -f Containerfile -t octopai:1.1.1 .
+docs/site/data.js:222:  octopai:1.1.1
+docs/site/data.js:260:podman build --format docker -f Containerfile -t octopai:1.1.1 .
+docs/site/data.js:268:  octopai:1.1.1
+docs/site/data.js:278:  octopai:1.1.1
+docs/site/data.js:395:      version: "1.1.1",
+docs/site/data.js:542:    { m: "GET", p: "/healthz", cat: "health", role: "public", desc: "Liveness probe returning node status, version, node_id, and uptime_ms.", req: "None", res: '{ "status": "ok", "version": "1.1.1", "node_id": "string", "uptime_ms": "integer" }', codes: "200", curl: "curl -sf http://127.0.0.1:8080/healthz" },
+docs/site/data.js:546:    { m: "GET", p: "/api/v1/status", cat: "health", role: "public", desc: "Public non-sensitive node summary (latency percentiles are null when finished task samples is zero).", req: "None", res: '{ "name": "OctopAI", "version": "1.1.1", "node_id": "...", "arms_total": 8, "bft_quorum_size": 6, "ledger_balanced": true, "latency_ms": { "p50": null, "budget_ms": 300, "samples": 0 } }', codes: "200", curl: "curl -sf http://127.0.0.1:8080/api/v1/status" },
+docs/site/data.js:616:    { m: "POST", p: "/api/v1/mcp/servers", cat: "protocols", role: "admin", desc: "Registers an external HTTP MCP server (SSRF-validated; registration only in v1.1.1).", req: '{ "name": "string", "url": "https://...", "description?": "string" }', res: '{ "server": "McpServer" }', codes: "201, 400, 403", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_ADMIN_KEY" -H "Content-Type: application/json" -d \'{"name":"ext-tools","url":"https://mcp.example.com/mcp"}\' http://127.0.0.1:8080/api/v1/mcp/servers' },
+docs/site/app.js:1:/* OctopAI v1.1.1 — Interactive Documentation SPA Controller
+docs/site/app.js:282:      liveHeadline.textContent = `Connected to ${d.node_id} (${d.fabric_name || "fabric"}) · v${d.version || "1.1.1"} · ${d.tls_enabled ? "TLS 1.3 / 1.2" : "HTTP"}`;
+docs/site/app.js:447:      el("div", { class: "kv-line" }, [el("strong", { text: "OctopAI v1.1.1 (Dec 2026)" }), t.current]),
+EXIT=0
+=== Docs site syntax check ===
+v26.15.1
+data.js EXIT=0
+app.js EXIT=0

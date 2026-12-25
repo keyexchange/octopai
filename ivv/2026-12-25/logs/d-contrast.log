@@ -1,0 +1,21 @@
+=== dark ===
+  ink on bg_surface: 15.92:1
+  ink_secondary on bg_surface: 11.88:1
+  ink_muted on bg_surface: 6.88:1
+  coral on bg_surface: 6.67:1
+  teal on bg_surface: 9.47:1
+  kelp on bg_surface: 9.17:1
+  amber on bg_surface: 10.56:1
+  rose on bg_surface: 6.55:1
+  coral_ink on coral: 7.21:1
+=== light ===
+  ink on bg_surface: 17.95:1
+  ink_secondary on bg_surface: 12.44:1
+  ink_muted on bg_surface: 7.58:1
+  coral on bg_surface: 5.86:1
+  teal on bg_surface: 5.47:1
+  kelp on bg_surface: 7.13:1
+  amber on bg_surface: 7.09:1
+  rose on bg_surface: 6.29:1
+  coral_ink on coral: 5.86:1
+EXIT=0

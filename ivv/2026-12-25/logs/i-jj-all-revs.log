@@ -1,0 +1,44 @@
+c89ec41b | oxtqokts | ash@keyexchange.org | 2026-12-25 12:04 | docs: describe radio links, their limits and what has been tested
+6aa7596a | yqsltrxv | ash@keyexchange.org | 2026-12-25 11:58 | feat(node): carry chosen events over direct links and report their state
+97c87d35 | txvqzlwr | ash@keyexchange.org | 2026-12-25 11:58 | feat(link): add UDP, byte-stream, serial and Bluetooth LE drivers
+0e6b99d8 | xzqvovpv | ash@keyexchange.org | 2026-12-25 11:58 | feat(link): run one device over several links
+e3fd829f | kqxlqozr | ash@keyexchange.org | 2026-12-25 11:58 | feat(link): split frames into packets and carry them over byte streams
+3b649c3c | mzntquvk | ash@keyexchange.org | 2026-12-25 11:58 | feat(link): add sessions, replay protection and relay rules
+488c9b1a | ysmrnnwt | ash@keyexchange.org | 2026-12-25 11:49 | feat(link): add device keys, the fleet key and certificates
+69380708 | qmmvzuqw | ash@keyexchange.org | 2026-12-25 11:49 | wip
+968db885 | qltqzpty | <redacted-email> | 2026-12-25 11:54 | Merge pull request #9 from keyexchange/fix/flaky-sse-test
+76c22e24 | uzkyptpv | <redacted-email> | 2026-12-25 11:49 | test(web): wait for the event stream in two more App tests
+23129f51 | stoxszls | ash@keyexchange.org | 2026-12-25 01:22 | docs: list Ash Mozano and Lars Mæhlum as authors throughout
+491adaec | mquyoyrv | ash@keyexchange.org | 2026-12-25 01:22 | test(web): wait for the event stream to open before checking it
+b39755d9 | yxrposxo | ash@keyexchange.org | 2026-12-25 01:05 | docs(readme): describe the current task flow and list both authors
+0c40bf3f | ztrnrtux | 32810362+amozano@users.noreply.github.com | 2026-12-25 01:01 | Merge pull request #3 from keyexchange/fix/node-security-hardening
+0cbabd66 | ppsqzqnr | 32810362+amozano@users.noreply.github.com | 2026-12-25 01:00 | Merge pull request #6 from keyexchange/ci/github-actions-and-deploy
+eaaed442 | sxwzwlot | 32810362+amozano@users.noreply.github.com | 2026-12-25 01:00 | Merge pull request #2 from keyexchange/fix/trust-score-isolation-and-bounds
+abb2005f | zotuzywy | ash@keyexchange.org | 2026-12-25 00:28 | ci: pin rust-toolchain to a master commit and Rust 1.100.1
+6ecd54f7 | rnlpwoxw | ash@keyexchange.org | 2026-12-25 00:28 | Merge branch 'main' into ci/github-actions-and-deploy
+dcfe2d4d | zvmmmmzy | ash@keyexchange.org | 2026-12-25 00:28 | fix(node): limit concurrent memory searches and recover leftover rollback journals
+f6a37817 | vvpxrown | ash@keyexchange.org | 2026-12-25 00:28 | Merge branch 'main' into fix/node-security-hardening
+1e8d6b53 | nykrxkpz | ash@keyexchange.org | 2026-12-25 00:28 | fix(node): limit free trust rejections per user and lower the rejection penalty
+0e553fe4 | uuutkrsz | ash@keyexchange.org | 2026-12-25 00:28 | Merge branch 'main' into fix/trust-score-isolation-and-bounds
+442a5781 | uqquxkyt | 32810362+amozano@users.noreply.github.com | 2026-12-25 00:08 | Merge pull request #7 from keyexchange/fix/answer-accounting-and-protocol-gaps
+c22f86a0 | untzyokw | 32810362+amozano@users.noreply.github.com | 2026-12-25 00:08 | Merge pull request #8 from keyexchange/feat/background-tasks
+0fcb24d4 | ytszkolz | <redacted-email> | 2026-12-25 02:53 | feat(node): add background tasks, cancel, and safe retries
+73694f85 | ywyrooyz | <redacted-email> | 2026-12-25 02:53 | fix(node): stop paying for cut-off answers and close accounting, privacy and protocol gaps
+252d6908 | oulkrrzz | <redacted-email> | 2026-12-24 23:28 | Merge pull request #5 from keyexchange/chore/deps-security-updates
+5a48d7b5 | wpptlkqp | <redacted-email> | 2026-12-24 23:28 | Merge pull request #4 from keyexchange/fix/session-bound-csrf
+bc4d1ce8 | yxywknyt | ash@keyexchange.org | 2026-12-23 17:52 | fix(auth): bind CSRF tokens to server-side sessions
+a959e58f | uwqnwrqn | ash@keyexchange.org | 2026-12-23 17:51 | ci(deploy): add GitHub Actions CI, harden deploy manifests, add crypto tests
+21656f78 | ouqzuvwo | ash@keyexchange.org | 2026-12-23 17:51 | chore(deps): upgrade fips204 and rusqlite, replace rustls-pemfile
+c879bb6e | kqttulow | ash@keyexchange.org | 2026-12-23 17:50 | fix(node): harden memory search, verdict parser, proxies, limiter, and startup
+99ad3f66 | zkpuropo | ash@keyexchange.org | 2026-12-23 17:26 | fix(node): isolate shared arm trust scores and enforce configured bounds
+87879d5c | orytwvwu | 32810362+amozano@users.noreply.github.com | 2026-12-23 16:31 | Merge pull request #1 from keyexchange/feat/configurable-trust
+aea695a0 | mmvtunku | 420629+maehluml@users.noreply.github.com | 2026-12-24 01:29 | feat(node): lower an arm's trust on rejected answers and make trust settings configurable
+08ddb4be | nqkpuxsx | 420629+maehluml@users.noreply.github.com | 2026-12-24 01:29 | test(node): write TOML paths with forward slashes so the test passes on Windows
+150b7078 | urxqkzow | ash@keyexchange.org | 2026-12-23 13:07 | v1.1.1: security and bug fixes, container build fix, Studio UI and docs corrections
+c0615c83 | smryrymq | ash@keyexchange.org | 2026-12-22 12:48 | v1.1.0: IV&V security hardening, Podman-first docs, and lockstep release
+610b2a28 | lmvtotnl | <redacted-email> | 2026-12-22 00:24 | feat: harden task pipeline, real cost tracking, arm briefs, and answer review
+5f226f68 | kqnvkszq | <redacted-email> | 2026-12-17 15:02 | docs: routine README refactoring and economics overview
+662e98e6 | zzlrsrzs | <redacted-email> | 2026-12-17 14:39 | docs: add prominent one-sentence summary to README
+58f41577 | swztwkou | ash@keyexchange.org | 2026-12-17 11:01 | v1.0.1: IV&V security, correctness, UI, docs, and deployment fixes
+dfc83ba7 | oksozxtv | ash@keyexchange.org | 2026-12-16 10:16 | feat: initial project setup
+00000000 | zzzzzzzz |  | 1970-01-01 00:00 | 

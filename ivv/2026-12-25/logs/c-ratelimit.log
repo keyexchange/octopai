@@ -1,0 +1,14 @@
+1. Rate limit on /readyz with X-Forwarded-For spoofing (trusted_proxies=[]):
+  req 1 (XFF=198.51.100.1) -> 200
+  req 2 (XFF=198.51.100.2) -> 200
+  req 3 (XFF=198.51.100.3) -> 200
+  req 4 (XFF=198.51.100.4) -> 200
+  req 5 (XFF=198.51.100.5) -> 429
+  req 6 (XFF=198.51.100.6) -> 429
+2. /healthz is NOT rate-limited:
+  /healthz 1 -> 200
+  /healthz 2 -> 200
+  /healthz 3 -> 200
+3. /metrics IS rate-limited (same bucket, already exhausted -> 429):
+  /metrics -> 429
+EXIT=0

@@ -1,0 +1,213 @@
+=== config/local_mesh.toml ===
+  [node].id = 'node-alpha'
+  [node].fabric_name = 'keyexchange-local'
+  [node].environment = 'development'
+  [node].bind = '127.0.0.1:8080'
+  [node].data_dir = './data'
+  [node].web_dir = './web/dist'
+  [node].docs_dir = './docs/site'
+  [node].brand_dir = './assets/brand'
+  [security].allowed_origins = ['http://127.0.0.1:8080', 'http://localhost:8080', 'http://127.0.0.1:5173']
+  [security].session_ttl_seconds = 28800
+  [security].session_idle_seconds = 3600
+  [security].rate_limit_per_minute = 240
+  [security].auth_rate_limit_per_minute = 30
+  [security].allow_private_upstreams = False
+  [security].allow_public_registration = True
+  [security].max_registered_workspaces = 100
+  [security].max_streams_total = 256
+  [security].max_streams_per_user = 8
+  [memory].working_budget_tokens = 4096
+  [voice].budget_ms = 300
+  [voice].stt_budget_ms = 150
+  [voice].reason_budget_ms = 50
+  [voice].tts_budget_ms = 100
+  [providers].memory_sharing = 'local_only'
+  [providers].max_reference_chars = 8000
+  [providers].max_output_tokens = 1024
+  [providers].execute_timeout_secs = 30
+  [providers].daily_spend_limit_usd_micros = 0
+  [background].slots = 16
+  [background].execute_timeout_secs = 600
+  [review].refund_on_reject = True
+  [review].default_reviewers = 2
+  [review].timeout_secs = 20
+  [trust].completed_delta = 0.002
+  [trust].approved_delta = 0.005
+  [trust].rejected_delta = -0.02
+  [trust].free_rejections_per_day = 3
+  [trust].slash_delta = -0.35
+  [trust].min = 0.1
+  [trust].max = 0.999
+  [trust].rehabilitate_floor = 0.8
+  [links].enabled = False
+=== config/production.toml ===
+  [node].id = 'octopai-prod-01'
+  [node].fabric_name = 'keyexchange-mainnet'
+  [node].environment = 'production'
+  [node].bind = '127.0.0.1:8443'
+  [node].data_dir = '/var/lib/octopai'
+  [node].web_dir = '/opt/octopai/web'
+  [node].docs_dir = '/opt/octopai/docs'
+  [node].brand_dir = '/opt/octopai/brand'
+  [security].allowed_origins = ['https://octopai.example.com']
+  [security].session_ttl_seconds = 14400
+  [security].session_idle_seconds = 1800
+  [security].rate_limit_per_minute = 180
+  [security].auth_rate_limit_per_minute = 15
+  [security].allow_private_upstreams = False
+  [security].allow_public_registration = False
+  [security].max_registered_workspaces = 100
+  [security].max_streams_total = 256
+  [security].max_streams_per_user = 8
+  [security].force_secure_cookies = True
+  [tls].cert_path = '/etc/octopai/tls/tls.crt'
+  [tls].key_path = '/etc/octopai/tls/tls.key'
+  [memory].working_budget_tokens = 8192
+  [voice].budget_ms = 300
+  [voice].stt_budget_ms = 150
+  [voice].reason_budget_ms = 50
+  [voice].tts_budget_ms = 100
+  [providers].memory_sharing = 'local_only'
+  [providers].max_reference_chars = 8000
+  [providers].max_output_tokens = 1024
+  [providers].execute_timeout_secs = 30
+  [providers].daily_spend_limit_usd_micros = 0
+  [background].slots = 16
+  [background].execute_timeout_secs = 600
+  [review].refund_on_reject = True
+  [review].default_reviewers = 2
+  [review].timeout_secs = 20
+  [trust].completed_delta = 0.002
+  [trust].approved_delta = 0.005
+  [trust].rejected_delta = -0.02
+  [trust].free_rejections_per_day = 3
+  [trust].slash_delta = -0.35
+  [trust].min = 0.1
+  [trust].max = 0.999
+  [trust].rehabilitate_floor = 0.8
+  [links].enabled = False
+=== .env.example keys ===
+  OCTOPAI_CONFIG (commented=True)
+  OCTOPAI_ENV (commented=False)
+  OCTOPAI_NODE_ID (commented=False)
+  OCTOPAI_FABRIC_NAME (commented=False)
+  OCTOPAI_BIND (commented=False)
+  OCTOPAI_DATA_DIR (commented=False)
+  OCTOPAI_WEB_DIR (commented=True)
+  OCTOPAI_DOCS_DIR (commented=True)
+  OCTOPAI_BRAND_DIR (commented=True)
+  OCTOPAI_MASTER_KEY (commented=True)
+  OCTOPAI_TLS_CERT (commented=True)
+  OCTOPAI_TLS_KEY (commented=True)
+  OCTOPAI_PUBLIC_URL (commented=True)
+  OCTOPAI_ALLOWED_ORIGINS (commented=True)
+  OCTOPAI_ALLOW_PUBLIC_REGISTRATION (commented=True)
+  OCTOPAI_MAX_REGISTERED_WORKSPACES (commented=True)
+  OCTOPAI_FORCE_SECURE_COOKIES (commented=True)
+  OCTOPAI_TRUSTED_PROXIES (commented=True)
+  OCTOPAI_RATE_LIMIT_PER_MINUTE (commented=True)
+  OCTOPAI_AUTH_RATE_LIMIT_PER_MINUTE (commented=True)
+  OCTOPAI_MAX_STREAMS_TOTAL (commented=True)
+  OCTOPAI_MAX_STREAMS_PER_USER (commented=True)
+  OCTOPAI_ALLOW_PRIVATE_UPSTREAMS (commented=False)
+  OCTOPAI_MEMORY_SHARING (commented=True)
+  OCTOPAI_MAX_REFERENCE_CHARS (commented=True)
+  OCTOPAI_MAX_OUTPUT_TOKENS (commented=True)
+  OCTOPAI_EXECUTE_TIMEOUT_SECS (commented=True)
+  OCTOPAI_DAILY_SPEND_LIMIT_USD_MICROS (commented=True)
+  OCTOPAI_BACKGROUND_SLOTS (commented=True)
+  OCTOPAI_BACKGROUND_EXECUTE_TIMEOUT_SECS (commented=True)
+  OCTOPAI_REVIEW_REFUND_ON_REJECT (commented=True)
+  OCTOPAI_REVIEW_DEFAULT_REVIEWERS (commented=True)
+  OCTOPAI_REVIEW_TIMEOUT_SECS (commented=True)
+  OCTOPAI_TRUST_COMPLETED_DELTA (commented=True)
+  OCTOPAI_TRUST_APPROVED_DELTA (commented=True)
+  OCTOPAI_TRUST_REJECTED_DELTA (commented=True)
+  OCTOPAI_TRUST_FREE_REJECTIONS_PER_DAY (commented=True)
+  OCTOPAI_TRUST_SLASH_DELTA (commented=True)
+  OCTOPAI_TRUST_MIN (commented=True)
+  OCTOPAI_TRUST_MAX (commented=True)
+  OCTOPAI_TRUST_REHABILITATE_FLOOR (commented=True)
+  OCTOPAI_LINKS_ENABLED (commented=True)
+  OCTOPAI_URL (commented=True)
+  OCTOPAI_API_KEY (commented=True)
+  RUST_LOG (commented=False)
+=== Rust OCTOPAI_* and RUST_LOG references in crates/ ===
+  OCTOPAI_ALLOWED_ORIGINS -> crates/octopai-node/src/config.rs
+  OCTOPAI_ALLOW_PRIVATE_UPSTREAMS -> crates/octopai-node/src/config.rs
+  OCTOPAI_ALLOW_PUBLIC_REGISTRATION -> crates/octopai-node/src/config.rs
+  OCTOPAI_API_KEY -> crates/octopai-node/src/bin/octopai-cli.rs
+  OCTOPAI_AUTH_RATE_LIMIT_PER_MINUTE -> crates/octopai-node/src/config.rs
+  OCTOPAI_BACKGROUND_EXECUTE_TIMEOUT_SECS -> crates/octopai-node/src/config.rs
+  OCTOPAI_BACKGROUND_SLOTS -> crates/octopai-node/src/config.rs
+  OCTOPAI_BIND -> crates/octopai-node/src/config.rs
+  OCTOPAI_BRAND_DIR -> crates/octopai-node/src/config.rs
+  OCTOPAI_CONFIG -> crates/octopai-node/src/main.rs
+  OCTOPAI_DAILY_SPEND_LIMIT_USD_MICROS -> crates/octopai-node/src/config.rs
+  OCTOPAI_DATA_DIR -> crates/octopai-node/src/config.rs
+  OCTOPAI_DOCS_DIR -> crates/octopai-node/src/config.rs
+  OCTOPAI_ENV -> crates/octopai-node/src/config.rs
+  OCTOPAI_EXECUTE_TIMEOUT_SECS -> crates/octopai-node/src/config.rs
+  OCTOPAI_FABRIC_NAME -> crates/octopai-node/src/config.rs
+  OCTOPAI_FORCE_SECURE_COOKIES -> crates/octopai-node/src/config.rs
+  OCTOPAI_LINKS_ENABLED -> crates/octopai-node/src/config.rs
+  OCTOPAI_MASTER_KEY -> crates/octopai-node/src/config.rs
+  OCTOPAI_MAX_OUTPUT_TOKENS -> crates/octopai-node/src/config.rs
+  OCTOPAI_MAX_REFERENCE_CHARS -> crates/octopai-node/src/config.rs
+  OCTOPAI_MAX_REGISTERED_WORKSPACES -> crates/octopai-node/src/config.rs
+  OCTOPAI_MAX_STREAMS_PER_USER -> crates/octopai-node/src/config.rs
+  OCTOPAI_MAX_STREAMS_TOTAL -> crates/octopai-node/src/config.rs
+  OCTOPAI_MEMORY_SHARING -> crates/octopai-node/src/config.rs
+  OCTOPAI_NODE_ID -> crates/octopai-node/src/config.rs
+  OCTOPAI_PUBLIC_URL -> crates/octopai-node/src/config.rs
+  OCTOPAI_RATE_LIMIT_PER_MINUTE -> crates/octopai-node/src/config.rs
+  OCTOPAI_REVIEW_DEFAULT_REVIEWERS -> crates/octopai-node/src/config.rs
+  OCTOPAI_REVIEW_REFUND_ON_REJECT -> crates/octopai-node/src/config.rs
+  OCTOPAI_REVIEW_TIMEOUT_SECS -> crates/octopai-node/src/config.rs
+  OCTOPAI_TLS_CERT -> crates/octopai-node/src/config.rs
+  OCTOPAI_TLS_KEY -> crates/octopai-node/src/config.rs
+  OCTOPAI_TRUSTED_PROXIES -> crates/octopai-node/src/config.rs
+  OCTOPAI_TRUST_APPROVED_DELTA -> crates/octopai-node/src/config.rs
+  OCTOPAI_TRUST_COMPLETED_DELTA -> crates/octopai-node/src/config.rs
+  OCTOPAI_TRUST_FREE_REJECTIONS_PER_DAY -> crates/octopai-node/src/config.rs
+  OCTOPAI_TRUST_MAX -> crates/octopai-node/src/config.rs
+  OCTOPAI_TRUST_MIN -> crates/octopai-node/src/config.rs
+  OCTOPAI_TRUST_REHABILITATE_FLOOR -> crates/octopai-node/src/config.rs
+  OCTOPAI_TRUST_REJECTED_DELTA -> crates/octopai-node/src/config.rs
+  OCTOPAI_TRUST_SLASH_DELTA -> crates/octopai-node/src/config.rs
+  OCTOPAI_URL -> crates/octopai-node/src/bin/octopai-cli.rs
+  OCTOPAI_WEB_DIR -> crates/octopai-node/src/config.rs
+
+--- Parity check: config/local_mesh.toml ---
+  OMITTED (uses code default) in config/local_mesh.toml: [node].public_url
+  OMITTED (uses code default) in config/local_mesh.toml: [security].trusted_proxies
+  OMITTED (uses code default) in config/local_mesh.toml: [security].force_secure_cookies
+  OMITTED (uses code default) in config/local_mesh.toml: [security].stream_recheck_seconds
+  OMITTED (uses code default) in config/local_mesh.toml: [tls].cert_path
+  OMITTED (uses code default) in config/local_mesh.toml: [tls].key_path
+  OMITTED (uses code default) in config/local_mesh.toml: [links].device_key_file
+  OMITTED (uses code default) in config/local_mesh.toml: [links].fleet_public_file
+  OMITTED (uses code default) in config/local_mesh.toml: [links].certificates_dir
+  OMITTED (uses code default) in config/local_mesh.toml: [links].key_exprs
+  OMITTED (uses code default) in config/local_mesh.toml: [links].relay
+  OMITTED (uses code default) in config/local_mesh.toml: [links].reliable_secs
+  OMITTED (uses code default) in config/local_mesh.toml: [links].udp
+  OMITTED (uses code default) in config/local_mesh.toml: [links].serial
+
+--- Parity check: config/production.toml ---
+  OMITTED (uses code default) in config/production.toml: [node].public_url
+  OMITTED (uses code default) in config/production.toml: [security].trusted_proxies
+  OMITTED (uses code default) in config/production.toml: [security].stream_recheck_seconds
+  OMITTED (uses code default) in config/production.toml: [links].device_key_file
+  OMITTED (uses code default) in config/production.toml: [links].fleet_public_file
+  OMITTED (uses code default) in config/production.toml: [links].certificates_dir
+  OMITTED (uses code default) in config/production.toml: [links].key_exprs
+  OMITTED (uses code default) in config/production.toml: [links].relay
+  OMITTED (uses code default) in config/production.toml: [links].reliable_secs
+  OMITTED (uses code default) in config/production.toml: [links].udp
+  OMITTED (uses code default) in config/production.toml: [links].serial
+
+--- Env var parity ---
+In .env.example ONLY (not referenced in Rust crates/src): ['RUST_LOG']
+In Rust crates/src ONLY (missing from .env.example): []

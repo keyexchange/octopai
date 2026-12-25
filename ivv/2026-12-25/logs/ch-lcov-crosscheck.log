@@ -1,0 +1,131 @@
+=== grep model-prices in crates/ ===
+crates/octopai-node/tests/task_pipeline.rs:600:        "/api/v1/model-prices",
+crates/octopai-node/tests/task_pipeline.rs:629:    req(&app, Method::POST, "/api/v1/model-prices", &h,
+crates/octopai-node/src/lib.rs:79:            "/api/v1/model-prices",
+=== grep list_escrows_for_workspace in crates/ ===
+crates/octopai-node/src/routes_exchange.rs:51:            db::list_escrows_for_workspace(&conn, &user.workspace_id, 50)
+crates/octopai-node/src/db.rs:1136:pub fn list_escrows_for_workspace(
+=== grep api/v1/links in crates/octopai-node/tests/ ===
+crates/octopai-node/tests/links.rs:219:        let (status, links) = get(&app_a, "/api/v1/links", &cookie_a).await;
+crates/octopai-node/tests/links.rs:225:    let (_, links) = get(&app_a, "/api/v1/links", &cookie_a).await;
+crates/octopai-node/tests/links.rs:256:        let (_, links) = get(&app_a, "/api/v1/links", &cookie_a).await;
+crates/octopai-node/tests/links.rs:281:    let (_, links) = get(&app_a, "/api/v1/links", &cookie_a).await;
+crates/octopai-node/tests/links.rs:287:        let (_, links) = get(&app_a, "/api/v1/links", &cookie_a).await;
+crates/octopai-node/tests/links.rs:316:        let (_, links) = get(&app, "/api/v1/links", &cookie).await;
+crates/octopai-node/tests/links.rs:391:    let (status, _) = get(&app, "/api/v1/links", "").await;
+crates/octopai-node/tests/links.rs:394:    let (status, links) = get(&app, "/api/v1/links", &cookie).await;
+crates/octopai-node/tests/links.rs:400:    let (status, _) = get(&app, "/api/v1/links", &cookie).await;
+=== check b-llvm-cov.lcov hits for routes_quality.rs:182-194 and routes_protocols.rs:1461-1522 ===
+/workspace/crates/octopai-node/src/db.rs 1134 4
+/workspace/crates/octopai-node/src/db.rs 1136 0
+/workspace/crates/octopai-node/src/db.rs 1137 0
+/workspace/crates/octopai-node/src/db.rs 1138 0
+/workspace/crates/octopai-node/src/db.rs 1139 0
+/workspace/crates/octopai-node/src/db.rs 1140 0
+/workspace/crates/octopai-node/src/db.rs 1141 0
+/workspace/crates/octopai-node/src/db.rs 1142 0
+/workspace/crates/octopai-node/src/db.rs 1143 0
+/workspace/crates/octopai-node/src/db.rs 1144 0
+/workspace/crates/octopai-node/src/db.rs 1145 0
+/workspace/crates/octopai-node/src/db.rs 1147 0
+/workspace/crates/octopai-node/src/db.rs 1148 0
+/workspace/crates/octopai-node/src/db.rs 1149 0
+/workspace/crates/octopai-node/src/db.rs 1150 0
+/workspace/crates/octopai-node/src/db.rs 1151 0
+/workspace/crates/octopai-node/src/db.rs 1152 0
+/workspace/crates/octopai-node/src/db.rs 1153 0
+/workspace/crates/octopai-node/src/db.rs 1154 0
+/workspace/crates/octopai-node/src/db.rs 1156 0
+/workspace/crates/octopai-node/src/db.rs 1157 0
+/workspace/crates/octopai-node/src/db.rs 1158 0
+/workspace/crates/octopai-node/src/db.rs 1160 4
+/workspace/crates/octopai-node/src/routes_protocols.rs 1455 1
+/workspace/crates/octopai-node/src/routes_protocols.rs 1456 1
+/workspace/crates/octopai-node/src/routes_protocols.rs 1457 1
+/workspace/crates/octopai-node/src/routes_protocols.rs 1458 51
+/workspace/crates/octopai-node/src/routes_protocols.rs 1459 51
+/workspace/crates/octopai-node/src/routes_protocols.rs 1461 0
+/workspace/crates/octopai-node/src/routes_protocols.rs 1462 0
+/workspace/crates/octopai-node/src/routes_protocols.rs 1463 0
+/workspace/crates/octopai-node/src/routes_protocols.rs 1464 0
+/workspace/crates/octopai-node/src/routes_protocols.rs 1465 0
+/workspace/crates/octopai-node/src/routes_protocols.rs 1466 0
+/workspace/crates/octopai-node/src/routes_protocols.rs 1467 0
+/workspace/crates/octopai-node/src/routes_protocols.rs 1468 0
+/workspace/crates/octopai-node/src/routes_protocols.rs 1470 0
+/workspace/crates/octopai-node/src/routes_protocols.rs 1471 0
+/workspace/crates/octopai-node/src/routes_protocols.rs 1474 51
+/workspace/crates/octopai-node/src/routes_protocols.rs 1475 51
+/workspace/crates/octopai-node/src/routes_protocols.rs 1476 0
+/workspace/crates/octopai-node/src/routes_protocols.rs 1477 0
+/workspace/crates/octopai-node/src/routes_protocols.rs 1478 0
+/workspace/crates/octopai-node/src/routes_protocols.rs 1479 0
+/workspace/crates/octopai-node/src/routes_protocols.rs 1480 0
+/workspace/crates/octopai-node/src/routes_protocols.rs 1482 0
+/workspace/crates/octopai-node/src/routes_protocols.rs 1483 0
+/workspace/crates/octopai-node/src/routes_protocols.rs 1484 0
+/workspace/crates/octopai-node/src/routes_protocols.rs 1485 0
+/workspace/crates/octopai-node/src/routes_protocols.rs 1486 0
+/workspace/crates/octopai-node/src/routes_protocols.rs 1487 0
+/workspace/crates/octopai-node/src/routes_protocols.rs 1489 0
+/workspace/crates/octopai-node/src/routes_protocols.rs 1490 0
+/workspace/crates/octopai-node/src/routes_protocols.rs 1491 0
+/workspace/crates/octopai-node/src/routes_protocols.rs 1492 0
+/workspace/crates/octopai-node/src/routes_protocols.rs 1493 0
+/workspace/crates/octopai-node/src/routes_protocols.rs 1494 0
+/workspace/crates/octopai-node/src/routes_protocols.rs 1495 0
+/workspace/crates/octopai-node/src/routes_protocols.rs 1496 0
+/workspace/crates/octopai-node/src/routes_protocols.rs 1497 0
+/workspace/crates/octopai-node/src/routes_protocols.rs 1498 0
+/workspace/crates/octopai-node/src/routes_protocols.rs 1500 0
+/workspace/crates/octopai-node/src/routes_protocols.rs 1501 0
+/workspace/crates/octopai-node/src/routes_protocols.rs 1502 0
+/workspace/crates/octopai-node/src/routes_protocols.rs 1503 0
+/workspace/crates/octopai-node/src/routes_protocols.rs 1504 0
+/workspace/crates/octopai-node/src/routes_protocols.rs 1505 0
+/workspace/crates/octopai-node/src/routes_protocols.rs 1507 0
+/workspace/crates/octopai-node/src/routes_protocols.rs 1508 0
+/workspace/crates/octopai-node/src/routes_protocols.rs 1509 0
+/workspace/crates/octopai-node/src/routes_protocols.rs 1510 0
+/workspace/crates/octopai-node/src/routes_protocols.rs 1511 0
+/workspace/crates/octopai-node/src/routes_protocols.rs 1512 0
+/workspace/crates/octopai-node/src/routes_protocols.rs 1513 0
+/workspace/crates/octopai-node/src/routes_protocols.rs 1514 0
+/workspace/crates/octopai-node/src/routes_protocols.rs 1515 0
+/workspace/crates/octopai-node/src/routes_protocols.rs 1516 0
+/workspace/crates/octopai-node/src/routes_protocols.rs 1517 0
+/workspace/crates/octopai-node/src/routes_protocols.rs 1518 0
+/workspace/crates/octopai-node/src/routes_protocols.rs 1519 0
+/workspace/crates/octopai-node/src/routes_protocols.rs 1520 0
+/workspace/crates/octopai-node/src/routes_protocols.rs 1521 0
+/workspace/crates/octopai-node/src/routes_protocols.rs 1522 0
+/workspace/crates/octopai-node/src/routes_protocols.rs 1524 0
+/workspace/crates/octopai-node/src/routes_protocols.rs 1525 0
+/workspace/crates/octopai-node/src/routes_protocols.rs 1526 51
+/workspace/crates/octopai-node/src/routes_protocols.rs 1527 0
+/workspace/crates/octopai-node/src/routes_protocols.rs 1529 0
+/workspace/crates/octopai-node/src/routes_protocols.rs 1530 0
+/workspace/crates/octopai-node/src/routes_quality.rs 180 11
+/workspace/crates/octopai-node/src/routes_quality.rs 182 0
+/workspace/crates/octopai-node/src/routes_quality.rs 183 0
+/workspace/crates/octopai-node/src/routes_quality.rs 184 0
+/workspace/crates/octopai-node/src/routes_quality.rs 185 0
+/workspace/crates/octopai-node/src/routes_quality.rs 186 0
+/workspace/crates/octopai-node/src/routes_quality.rs 187 0
+/workspace/crates/octopai-node/src/routes_quality.rs 188 0
+/workspace/crates/octopai-node/src/routes_quality.rs 189 0
+/workspace/crates/octopai-node/src/routes_quality.rs 190 0
+/workspace/crates/octopai-node/src/routes_quality.rs 191 0
+/workspace/crates/octopai-node/src/routes_quality.rs 192 0
+/workspace/crates/octopai-node/src/routes_quality.rs 193 0
+/workspace/crates/octopai-node/src/routes_quality.rs 194 0
+/workspace/crates/octopai-node/src/state.rs 90 0
+/workspace/crates/octopai-node/src/state.rs 91 0
+/workspace/crates/octopai-node/src/state.rs 92 0
+/workspace/crates/octopai-node/src/state.rs 93 0
+/workspace/crates/octopai-node/src/state.rs 94 0
+/workspace/crates/octopai-node/src/state.rs 95 0
+/workspace/crates/octopai-node/src/state.rs 96 0
+/workspace/crates/octopai-node/src/state.rs 97 0
+/workspace/crates/octopai-node/src/state.rs 98 0
+EXIT=0

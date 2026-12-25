@@ -1,0 +1,52 @@
+=== USER ===
+octopai
+uid=10001(octopai) gid=10001(octopai) groups=10001(octopai)
+/var/lib/octopai
+=== BINARIES ===
+-rwxr-xr-x    1 root     root       4141496 Dec 25 20:51 /usr/local/bin/octopai-cli
+-rwxr-xr-x    1 root     root      12286816 Dec 25 20:52 /usr/local/bin/octopai-node
+/lib/ld-musl-aarch64.so.1: /usr/local/bin/octopai-node: Not a valid dynamic program
+/lib/ld-musl-aarch64.so.1: /usr/local/bin/octopai-cli: Not a valid dynamic program
+octopai-node 1.1.1
+octopai-cli 1.1.1
+=== DIRS ===
+drwxr-xr-x    1 root     root            29 Dec 25 20:52 /etc/octopai
+drwxr-xr-x    1 root     root            19 Dec 25 20:52 /opt/octopai
+drwxr-xr-x    1 root     root          4096 Dec 25 20:52 /opt/octopai/brand
+drwxr-xr-x    1 root     root            85 Dec 25 20:52 /opt/octopai/docs
+drwxr-xr-x    1 root     root            94 Dec 25 20:52 /opt/octopai/web
+drwxr-sr-x    2 octopai  octopai          6 Dec 25 20:52 /var/lib/octopai
+-rw-r--r--    1 root     root          4629 Dec 25 19:58 /etc/octopai/production.toml
+total 28
+drwxr-xr-x    1 root     root            94 Dec 25 20:52 .
+drwxr-xr-x    1 root     root            19 Dec 25 20:52 ..
+drwxr-xr-x    2 root     root          4096 Dec 25 20:41 assets
+drwxr-xr-x    3 root     root          4096 Dec 25 20:41 brand
+-rw-r--r--    1 root     root          9241 Dec 25 20:41 favicon.ico
+-rw-r--r--    1 root     root          2356 Dec 25 20:41 index.html
+-rw-r--r--    1 root     root           677 Dec 25 20:41 site.webmanifest
+total 256
+drwxr-xr-x    1 root     root            85 Dec 25 20:52 .
+drwxr-xr-x    1 root     root            19 Dec 25 20:52 ..
+-rw-r--r--    1 root     root         82536 Dec 25 19:58 app.js
+drwxr-xr-x    3 root     root            19 Dec 16 02:57 assets
+-rw-r--r--    1 root     root         81751 Dec 25 19:58 data.js
+-rw-r--r--    1 root     root         60261 Dec 25 09:20 index.html
+-rw-r--r--    1 root     root         30646 Dec 25 09:20 styles.css
+total 848
+drwxr-xr-x    1 root     root          4096 Dec 25 20:52 .
+drwxr-xr-x    1 root     root            19 Dec 25 20:52 ..
+-rw-r--r--    1 root     root         40035 Dec 16 02:57 apple-touch-icon.png
+-rw-r--r--    1 root     root           842 Dec 16 02:57 favicon-16x16.png
+-rw-r--r--    1 root     root          2559 Dec 16 02:57 favicon-32x32.png
+-rw-r--r--    1 root     root          8438 Dec 16 02:57 favicon-64x64.png
+-rw-r--r--    1 root     root          9241 Dec 16 02:57 favicon.ico
+-rw-r--r--    1 root     root        146998 Dec 16 02:57 hero-dark.jpg
+-rw-r--r--    1 root     root        103131 Dec 16 02:57 hero-light.jpg
+-rw-r--r--    1 root     root         49640 Dec 16 02:57 icon-192.png
+-rw-r--r--    1 root     root        315218 Dec 16 02:57 icon-512.png
+-rw-r--r--    1 root     root        118657 Dec 16 02:57 og-card.jpg
+-rw-r--r--    1 root     root         40075 Dec 16 02:57 otti-mascot.jpg
+-rw-r--r--    1 root     root           677 Dec 16 02:57 site.webmanifest
+drwxr-xr-x    2 root     root          4096 Dec 22 19:52 svg
+EXIT=0

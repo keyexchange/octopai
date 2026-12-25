@@ -1,0 +1,22 @@
+; "builtin" config from /opt/homebrew/lib/node_modules/npm/npmrc
+
+prefix = "/opt/homebrew"
+
+; "global" config from /usr/local/etc/npmrc
+
+registry = "http://<internal-npm-proxy>/npm/"
+
+; "user" config from $HOME/.npmrc
+
+//us-npm.pkg.dev/artifact-foundry-prod/ah-3p-staging-npm/:_authToken = (protected)
+//us-npm.pkg.dev/artifact-foundry-prod/npm-3p-trusted/:_authToken = (protected)
+
+; node bin location = /opt/homebrew/Cellar/node/26.15.1_2/bin/node
+; node version = v26.15.1
+; npm local prefix = <repo-root>/web
+; npm version = 11.21.3
+; cwd = <repo-root>/web
+; HOME = $HOME
+; Run `npm config ls -l` to show all defaults.
+-rw-r--r--@ 1 <user>  <group>  127181 Dec 22 12:20 node_modules/.package-lock.json
+EXIT=0

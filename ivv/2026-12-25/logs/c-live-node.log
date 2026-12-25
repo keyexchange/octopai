@@ -1,0 +1,94 @@
+=== TEST A: Production mode fail-closed checks ===
+Prod without master key: rc=1 stderr=Error: OCTOPAI_MASTER_KEY (64 hex chars / 32 random bytes) is required in production mode
+Partial TLS config: rc=1 stderr=Error: both tls.cert_path and tls.key_path must be configured together
+
+=== TEST B: Production mode HTTP without TLS (Secure cookie & HSTS check) ===
+GET /api/v1/auth/csrf in prod-no-TLS: status=200
+Set-Cookie: ['__Host-octopai_csrf=7b2e7581692046f0f1ee1f07bbab7275ae94a8a6d7cefbb22962c6c3920618bb; Path=/; HttpOnly; SameSite=Lax; Max-Age=86400; Secure']
+HSTS: max-age=31536000; includeSubDomains
+Prod-no-TLS exit=0
+
+=== TEST C: Production mode WITH self-signed TLS ===
+TLS curl rc=0
+HTTP/2 200 
+content-type: application/json
+set-cookie: __Host-octopai_csrf=8683653dd3ad10a0a467b901511a1d16b1c614e13ff15c4cca36f2f7ebf90260; Path=/; HttpOnly; SameSite=Lax; Max-Age=86400; Secure
+x-content-type-options: nosniff
+x-frame-options: DENY
+referrer-policy: no-referrer
+permissions-policy: camera=(), geolocation=(), payment=(), usb=(), microphone=(self)
+cross-origin-opener-policy: same-origin
+content-security-policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
+strict-transport-security: max-age=31536000; includeSubDomains
+cache-control: no-store
+content-length: 81
+date: Fri, 25 Dec 2026 20:41:31 GMT
+
+{"csrf_token":"8683653dd3ad10a0a467b901511a1d16b1c614e13ff15c4cca36f2f7ebf90260"}
+
+=== TEST D: Comprehensive Live Node API, Security, Auth, Exchange, Sandbox, Memory, Links ===
+GET /healthz -> 200 (len=73)
+GET /readyz -> 200 (len=94)
+GET /metrics -> 200 (len=1208)
+GET /.well-known/agent-card.json -> 200 (len=2374)
+GET /.well-known/agent.json -> 404 (len=0)
+GET /api/v1/status -> 200 (len=946)
+GET /api/v1/auth/me -> 200 (len=57)
+Register before setup: 403 {"error":{"code":"forbidden","message":"Initial admin setup must be completed before registration."}}
+Setup admin: 201
+Second setup: 409 {"error":{"code":"conflict","message":"Initial admin setup has already been completed."}}
+Create API key via session: 201
+Create API key via Bearer: 403 {"error":{"code":"forbidden","message":"API keys cannot manage API keys. Sign in to create or revoke keys."}}
+Revoke API key via Bearer: 403 {"error":{"code":"forbidden","message":"API keys cannot manage API keys. Sign in to create or revoke keys."}}
+Revoke API key via session: 200 {"id":"key_6abf62d9116e48cdab15af3bcef743f5","ok":true}
+Register tenant1: 201
+GET /api/v1/links as tenant: 403 {"error":{"code":"forbidden","message":"Only members of the node's default workspace can see its links."}}
+GET /api/v1/links as default admin: 200 {"enabled":false}
+POST /api/v1/tasks: 202
+POST /api/v1/tasks replay: 200
+POST /api/v1/tasks conflict: 409
+GET /api/v1/tasks/tsk_603d0199bb9640fcbdae1012ad558102: 200 status=completed
+Create mandate: 201
+Transfer: 201
+Revoke mandate: 200
+Ledger verify: 200 balanced=True chain_valid=True
+Ledger anchor: 200 has_sig=True
+Create product: 201
+Access unpaid product (expect 402 + PAYMENT-REQUIRED):
+HTTP/1.1 402 Payment Required
+content-type: application/json
+payment-required: eyJ4NDAyX3ZlcnNpb24iOjEsImFjY2VwdHMiOlt7InNjaGVtZSI6ImtleC1leGFjdCIsIm5ldHdvcmsiOiJrZXlleGNoYW5nZS1sb2NhbCIsIm1heF9hbW91bnRfcmVxdWlyZWRfdWtleCI6NTAwLCJtYXhfYW1vdW50X3JlcXVpcmVkX2tleCI6IjAuMDAwNTAwIiwicGF5X3RvIjoiYWNjdDphcm0tY29yYWwiLCJyZXNvdXJjZSI6Ii9hcGkvdjEvbWFya2V0cGxhY2UvcHJvZHVjdHMvcHJkXzI4NWY4NjU5NDBhMDQ3NWE4NTVhMDBiMTNkZGM1ODIyL2FjY2VzcyIsImRlc2NyaXB0aW9uIjoiVW5sb2NrIHNpZ25lZCBWYWx1ZS1BZGQgUHJvZHVjdDogVGVzdCBQcm9kIiwibm9uY2UiOiI2YzA3M2FkM2RhZmY1OGQzMTNhZDQ5ODMxYzhhZDAyYSIsImV4cGlyZXNfYXQiOiIyMDI2LTEyLTI1VDIwOjUxOjM0Ljk3MjYxMjQwNyswMDowMCJ9XX0=
+x-content-type-options: nosniff
+x-frame-options: DENY
+referrer-policy: no-referrer
+permissions-policy: camera=(), geolocation=(), payment=(), usb=(), microphone=(self)
+cross-origin-opener-policy: same-origin
+content-security-policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
+cache-control: no-store
+content-length: 535
+date: Fri, 25 Dec 2026 20:41:34 GMT
+Purchase product: 200
+Access paid product: 200 has_content=True
+Page memory: 200 {"evicted_to_semantic":[],"id":"mem_11afda22b4d84907bdbe90f800a41f69","ok":true,"raw_bytes":46,"stored_bytes":40,"tier":"archival"}
+Delete memory: 200 {"id":"mem_11afda22b4d84907bdbe90f800a41f69","ok":true}
+Method PUT /api/v1/status -> 405
+Method DELETE /api/v1/status -> 405
+Method PATCH /api/v1/status -> 405
+Method TRACE /api/v1/status -> 405
+CORS OPTIONS allowed -> 204 ACAO=http://127.0.0.1:8080 Vary=Origin
+CORS OPTIONS disallowed -> 403 ACAO=None
+CORS GET disallowed -> 200 ACAO=None Vary=None
+Path traversal /../etc/passwd -> 404
+Path traversal /docs/../Cargo.toml -> 404
+Path traversal /brand/../Cargo.toml -> 404
+Path traversal /.env -> 404
+Path traversal /docs/.hidden -> 404
+Logout: 200 {"ok":true}
+GET /api/v1/arms after logout: 401
+
+=== Main Node Stdout/Stderr ===
+[2m2026-12-25T20:41:31.869748Z[0m [33m WARN[0m [2moctopai_node::config[0m[2m:[0m OCTOPAI_MASTER_KEY is not set; generating a random instance-isolated development key persisted at /tmp/octo_main_3csg_jxf/.dev_master_key. Set OCTOPAI_MASTER_KEY via a secret manager for production and horizontal scaling.
+[2m2026-12-25T20:41:31.908737Z[0m [32m INFO[0m [2moctopai_node[0m[2m:[0m OctopAI node listening over HTTP [3mversion[0m[2m=[0m"1.1.1" [3mnode_id[0m[2m=[0mnode-alpha [3mdid[0m[2m=[0mdid:key:z6Mkup7SMhPpQEf4gC53vvrxzyuXuYZx8YxkmiozDtXrxokf [3mpq_fingerprint[0m[2m=[0mblake3:aa562fb26b9e1888 [3maddr[0m[2m=[0m127.0.0.1:8080
+[2m2026-12-25T20:41:35.045678Z[0m [32m INFO[0m [2moctopai_node[0m[2m:[0m shutdown signal received; draining connections
+
+EXIT=0

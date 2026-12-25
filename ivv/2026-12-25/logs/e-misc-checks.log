@@ -1,0 +1,15 @@
+=== styles.css url() / @import check ===
+NONE
+=== Test counts in crates & web ===
+     301
+=== Rust version in Cargo.toml & Containerfile & Makefile & docs/site ===
+Cargo.toml:18:rust-version = "1.89"
+Containerfile:26:# Stage 2: Build static-friendly Rust binaries (octopai-node & octopai-cli; needs Rust 1.89 or newer)
+Containerfile:27:FROM docker.io/library/rust:1.100.1-alpine3.24@sha256:8dff9d92dbf2ec89a5f1dca2cc9f1e8fff245268023e8697a1c219c5c175f31d AS rust-builder
+Makefile:7:RUST_IMAGE := docker.io/library/rust:1.100.1-alpine3.24@sha256:8dff9d92dbf2ec89a5f1dca2cc9f1e8fff245268023e8697a1c219c5c175f31d
+Makefile:17:	@echo "  make test-rust-podman Run cargo test --workspace --locked inside Podman (rust:1.100.1-alpine3.24)"
+docs/site/index.html:330:                <a href="https://rustup.rs/" rel="noopener noreferrer">Rust / rustup</a> (1.89+),
+docs/site/index.html:793:                    <tr><td>Runtime</td><td>GC microservices</td><td><a href="https://rustup.rs/" rel="noopener noreferrer">Rust</a> 1.89+ (<code>unsafe_code = "forbid"</code>) + Axum 0.8</td><td>No GC pauses, single stripped binary</td></tr>
+docs/site/data.js:204:    cargo: `# Clone, build the Studio UI, and compile the safe-Rust workspace (Rust 1.89+, Node.js 20.19+ or 22.12+)
+docs/site/data.js:241:      title: "Build from Source (Rust 1.89+ & Node.js 20.19+ or 22.12+)",
+EXIT=0

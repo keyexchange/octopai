@@ -1,0 +1,90 @@
+cd web && ([ -d node_modules ] || npm install --no-audit --no-fund) && npm run build
+cargo build --release --locked --bins
+make: Nothing to be done for `build-rust'.
+make: Nothing to be done for `build-web'.
+cargo test --workspace --locked
+cd web && npx vitest run --coverage
+make: Nothing to be done for `test-rust'.
+command -v podman >/dev/null 2>&1 || { echo "Error: install Podman (https://podman.io/docs/installation)"; exit 1; }
+podman run --rm -v "<repo-root>:/workspace:Z" -w /workspace -e CARGO_TARGET_DIR=/workspace/target/podman docker.io/library/rust:1.100.1-alpine3.24@sha256:8dff9d92dbf2ec89a5f1dca2cc9f1e8fff245268023e8697a1c219c5c175f31d \
+		sh -c 'apk add --no-cache musl-dev gcc g++ make pkgconf && cargo test --workspace --locked'
+make: Nothing to be done for `test-web'.
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cd web && npm run typecheck
+node --check docs/site/data.js && node --check docs/site/app.js
+cargo fmt --all
+cargo run --release --bin octopai-node -- --config config/local_mesh.toml
+test -n "/opt/homebrew/bin/podman" || { echo "Error: install Podman (https://podman.io/docs/installation) or Docker (https://docs.docker.com/get-started/get-docker/)"; exit 1; }
+case "/opt/homebrew/bin/podman" in \
+		*podman) "/opt/homebrew/bin/podman" build --format docker -t octopai:1.1.1 -f Containerfile . ;; \
+		*) "/opt/homebrew/bin/podman" build -t octopai:1.1.1 -f Containerfile . ;; \
+	esac
+test -n "/opt/homebrew/bin/podman" || { echo "Error: install Podman (https://podman.io/docs/installation) or Docker (https://docs.docker.com/get-started/get-docker/)"; exit 1; }
+"/opt/homebrew/bin/podman" compose -f compose.yaml up -d
+test -n "/opt/homebrew/bin/podman" || { echo "Error: install Podman (https://podman.io/docs/installation) or Docker (https://docs.docker.com/get-started/get-docker/)"; exit 1; }
+"/opt/homebrew/bin/podman" compose -f compose.yaml down
+mkdir -p web/public/brand/svg docs/site/assets/brand/svg
+cp -f assets/brand/*.png assets/brand/*.jpg assets/brand/*.ico assets/brand/site.webmanifest web/public/brand/
+cp -f assets/brand/*.png assets/brand/*.jpg assets/brand/*.ico assets/brand/site.webmanifest docs/site/assets/brand/
+cp -f assets/brand/svg/*.svg web/public/brand/svg/
+cp -f assets/brand/svg/*.svg docs/site/assets/brand/svg/
+cp -f assets/brand/favicon.ico web/public/favicon.ico
+cp -f assets/brand/site.webmanifest web/public/site.webmanifest
+cargo clean
+rm -rf web/dist web/coverage
+---
+<repo-root>/assets/brand:
+total 1680
+drwxr-xr-x@ 15 <user>  <group>     480 Dec 15 18:57 .
+drwxr-xr-x@  4 <user>  <group>     128 Dec 19 21:22 ..
+-rw-r--r--@  1 <user>  <group>   40035 Dec 15 18:57 apple-touch-icon.png
+-rw-r--r--@  1 <user>  <group>     842 Dec 15 18:57 favicon-16x16.png
+-rw-r--r--@  1 <user>  <group>    2559 Dec 15 18:57 favicon-32x32.png
+-rw-r--r--@  1 <user>  <group>    8438 Dec 15 18:57 favicon-64x64.png
+-rw-r--r--@  1 <user>  <group>    9241 Dec 15 18:57 favicon.ico
+-rw-r--r--@  1 <user>  <group>  146998 Dec 15 18:57 hero-dark.jpg
+-rw-r--r--@  1 <user>  <group>  103131 Dec 15 18:57 hero-light.jpg
+-rw-r--r--@  1 <user>  <group>   49640 Dec 15 18:57 icon-192.png
+-rw-r--r--@  1 <user>  <group>  315218 Dec 15 18:57 icon-512.png
+-rw-r--r--@  1 <user>  <group>  118657 Dec 15 18:57 og-card.jpg
+-rw-r--r--@  1 <user>  <group>   40075 Dec 15 18:57 otti-mascot.jpg
+-rw-r--r--@  1 <user>  <group>     677 Dec 15 18:57 site.webmanifest
+drwxr-xr-x@ 27 <user>  <group>     864 Dec 22 11:52 svg
+
+<repo-root>/docs/site/assets/brand:
+total 1680
+drwxr-xr-x@ 15 <user>  <group>     480 Dec 15 19:56 .
+drwxr-xr-x@  3 <user>  <group>      96 Dec 15 18:57 ..
+-rw-r--r--@  1 <user>  <group>   40035 Dec 22 12:41 apple-touch-icon.png
+-rw-r--r--@  1 <user>  <group>     842 Dec 22 12:41 favicon-16x16.png
+-rw-r--r--@  1 <user>  <group>    2559 Dec 22 12:41 favicon-32x32.png
+-rw-r--r--@  1 <user>  <group>    8438 Dec 22 12:41 favicon-64x64.png
+-rw-r--r--@  1 <user>  <group>    9241 Dec 22 12:41 favicon.ico
+-rw-r--r--@  1 <user>  <group>  146998 Dec 22 12:41 hero-dark.jpg
+-rw-r--r--@  1 <user>  <group>  103131 Dec 22 12:41 hero-light.jpg
+-rw-r--r--@  1 <user>  <group>   49640 Dec 22 12:41 icon-192.png
+-rw-r--r--@  1 <user>  <group>  315218 Dec 22 12:41 icon-512.png
+-rw-r--r--@  1 <user>  <group>  118657 Dec 22 12:41 og-card.jpg
+-rw-r--r--@  1 <user>  <group>   40075 Dec 22 12:41 otti-mascot.jpg
+-rw-r--r--@  1 <user>  <group>     677 Dec 22 12:41 site.webmanifest
+drwxr-xr-x@ 27 <user>  <group>     864 Dec 22 11:52 svg
+
+<repo-root>/web/public/brand:
+total 1680
+drwxr-xr-x@ 15 <user>  <group>     480 Dec 15 19:56 .
+drwxr-xr-x@  5 <user>  <group>     160 Dec 15 18:57 ..
+-rw-r--r--@  1 <user>  <group>   40035 Dec 22 12:41 apple-touch-icon.png
+-rw-r--r--@  1 <user>  <group>     842 Dec 22 12:41 favicon-16x16.png
+-rw-r--r--@  1 <user>  <group>    2559 Dec 22 12:41 favicon-32x32.png
+-rw-r--r--@  1 <user>  <group>    8438 Dec 22 12:41 favicon-64x64.png
+-rw-r--r--@  1 <user>  <group>    9241 Dec 22 12:41 favicon.ico
+-rw-r--r--@  1 <user>  <group>  146998 Dec 22 12:41 hero-dark.jpg
+-rw-r--r--@  1 <user>  <group>  103131 Dec 22 12:41 hero-light.jpg
+-rw-r--r--@  1 <user>  <group>   49640 Dec 22 12:41 icon-192.png
+-rw-r--r--@  1 <user>  <group>  315218 Dec 22 12:41 icon-512.png
+-rw-r--r--@  1 <user>  <group>  118657 Dec 22 12:41 og-card.jpg
+-rw-r--r--@  1 <user>  <group>   40075 Dec 22 12:41 otti-mascot.jpg
+-rw-r--r--@  1 <user>  <group>     677 Dec 22 12:41 site.webmanifest
+drwxr-xr-x@ 27 <user>  <group>     864 Dec 22 11:52 svg
+EXIT=0

@@ -29,8 +29,9 @@ data
 .env.*
 !.env.example
 
-# Archives, Python caches, OS & editor artifacts
+# Archives, audit outputs, Python caches, OS & editor artifacts
 archive
+ivv
 __pycache__
 *.py[cod]
 .pytest_cache

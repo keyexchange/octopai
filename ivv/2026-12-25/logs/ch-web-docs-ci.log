@@ -1,0 +1,20 @@
+=== 7. web/ XSS, secrets/internal URLs, fake telemetry ===
+web/src/__tests__/lib.test.ts:190:    expect(safeHexColor('javascript:alert(1)')).toBe('#2DD4BF');
+web/src/__tests__/lib.test.ts:195:    expect(safeHttpUrl('javascript:void(0)')).toBeNull();
+--- web/dist/ secrets & internal URLs ---
+--- web/src/ fake telemetry (excluding __tests__) ---
+=== 8. docs/site/app.js XSS & brand asset parity ===
+--- 37/37 brand parity ---
+assets/brand=37, docs/site/assets/brand=37
+mismatches: 0 []
+=== 9. ci.yml SHA pins & untrusted interpolation ===
+28:      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+32:      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+37:      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+60:      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+62:      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+67:      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+81:      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+83:      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+112:      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+EXIT=0

@@ -1,0 +1,9 @@
+fc1d1cff | oxtqokts | ash@keyexchange.org | 2026-12-25 12:04 | docs: describe radio links, their limits and what has been tested
+6aa7596a | yqsltrxv | ash@keyexchange.org | 2026-12-25 11:58 | feat(node): carry chosen events over direct links and report their state
+97c87d35 | txvqzlwr | ash@keyexchange.org | 2026-12-25 11:58 | feat(link): add UDP, byte-stream, serial and Bluetooth LE drivers
+0e6b99d8 | xzqvovpv | ash@keyexchange.org | 2026-12-25 11:58 | feat(link): run one device over several links
+e3fd829f | kqxlqozr | ash@keyexchange.org | 2026-12-25 11:58 | feat(link): split frames into packets and carry them over byte streams
+3b649c3c | mzntquvk | ash@keyexchange.org | 2026-12-25 11:58 | feat(link): add sessions, replay protection and relay rules
+488c9b1a | ysmrnnwt | ash@keyexchange.org | 2026-12-25 11:49 | feat(link): add device keys, the fleet key and certificates
+69380708 | qmmvzuqw | ash@keyexchange.org | 2026-12-25 11:49 | wip
+968db885 | qltqzpty | <redacted-email> | 2026-12-25 11:54 | Merge pull request #9 from keyexchange/fix/flaky-sse-test

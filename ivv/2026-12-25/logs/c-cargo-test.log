@@ -1,0 +1,78 @@
+   Compiling octopai-node v1.1.1 (/workspace/crates/octopai-node)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.68s
+     Running unittests src/lib.rs (/tmp/ivv-target-c/debug/build/octopai-node/634164987a2c9416/out/octopai_node-634164987a2c9416)
+
+running 13 tests
+test pipeline::tests::aggregation_rules ... ok
+test pipeline::tests::grounding_includes_memories_and_context_as_fenced_data ... ok
+test pipeline::tests::defang_handles_edges_without_touching_other_tags ... ok
+test pipeline::tests::grounding_respects_size_limit_and_defangs_fence ... ok
+test pipeline::tests::verdict_parsing_never_defaults_to_approve ... ok
+test pipeline::tests::usage_totals_are_null_unless_every_call_reported ... ok
+test state::tests::bucket_is_limited_at_respects_sliding_window ... ok
+test pipeline::tests::memory_sharing_policy ... ok
+test config::tests::links_config_is_off_by_default_and_checked_when_on ... ok
+test config::tests::config_load_toml_validate_and_helpers ... ok
+test pipeline::tests::grounding_withholds_memories_when_sharing_is_off ... ok
+test state::tests::rate_limiter_evicts_expired_buckets_before_live_ones_within_prune_interval ... ok
+test routes_protocols::tests::a_send_to_a_client_that_stopped_reading_gives_up_within_the_limit ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+
+     Running unittests src/bin/octopai-cli.rs (/tmp/ivv-target-c/debug/build/octopai-node/24bf6661862317b9/out/octopai_cli-24bf6661862317b9)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/main.rs (/tmp/ivv-target-c/debug/build/octopai-node/0162c65c316750e5/out/octopai_node-0162c65c316750e5)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+EXIT=0
+   Compiling octopai-node v1.1.1 (/workspace/crates/octopai-node)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 13.26s
+     Running tests/functional_all_routes.rs (/tmp/ivv-target-c/debug/build/octopai-node/7f1d86218e4ed3f9/out/functional_all_routes-7f1d86218e4ed3f9)
+
+running 1 test
+test functional_all_routes_mcp_a2a_static_and_config ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.90s
+
+     Running tests/regression_security.rs (/tmp/ivv-target-c/debug/build/octopai-node/6b9f8395713f680a/out/regression_security-6b9f8395713f680a)
+
+running 18 tests
+test regression_h1_client_key_ignores_untrusted_xff ... ok
+test regression_h8_register_blocked_before_initial_admin_setup ... ok
+test regression_error_paths_and_edge_validation_coverage ... ok
+test regression_l1_config_validate_rejects_u64_max_without_overflow ... ok
+test regression_m2_parse_review_verdict_hardening ... ok
+test regression_c2_bft_slash_during_route_task_posts_ledger_debit_and_credit ... ok
+test regression_m8_price_at_tiebreaks_to_newer_row ... ok
+test regression_production_master_key_fails_closed_when_unset ... ok
+test regression_health_metrics_agent_card_voice_and_mesh ... ok
+test regression_rate_limiter_returns_429 ... ok
+test regression_m6_h7_m4_l3_l10_hardening_checks ... ok
+test regression_c1_toon_decode_dos_and_depth_rejected ... ok
+test regression_quorum_failure_voids_escrow_and_keeps_ledger_balanced ... ok
+test regression_c3_multitenant_isolation_bft_peers_events_and_providers ... ok
+test regression_secure_cookies_use_host_prefix_and_hsts ... ok
+test regression_rbac_codec_voice_gemini_model_injection_and_cswsh ... ok
+test regression_h5_admin_created_agent_gets_isolated_zero_wallet ... ok
+test regression_user_deactivation_and_password_rotation_revoke_sessions_and_keys ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.44s
+
+     Running tests/session_csrf.rs (/tmp/ivv-target-c/debug/build/octopai-node/d28f5d5a2544addb/out/session_csrf-d28f5d5a2544addb)
+
+running 4 tests
+test pre_login_csrf_with_invalid_session_cookie_falls_back_to_double_submit ... ok
+test csrf_endpoint_returns_500_on_database_error_instead_of_swallowing ... ok
+test legacy_empty_csrf_hash_recovers_via_csrf_endpoint_and_reuses_matching_token ... ok
+test csrf_token_is_bound_to_the_session ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.92s
+
+EXIT=0

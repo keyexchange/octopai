@@ -1,0 +1,40 @@
+1116:pub fn list_escrows(conn: &Connection, limit: usize) -> Result<Vec<Escrow>> {
+1117-    let mut stmt = conn.prepare(
+1118-        "SELECT id, task_id, payer_account, payee_account, amount_ukex, status, created_at, resolved_at
+1119-         FROM escrows ORDER BY created_at DESC LIMIT ?1",
+1120-    )?;
+1121-    let rows = stmt.query_map(params![limit as i64], |r| {
+1122-        Ok(Escrow {
+1123-            id: r.get(0)?,
+1124-            task_id: r.get(1)?,
+1125-            payer_account: r.get(2)?,
+1126-            payee_account: r.get(3)?,
+1127-            amount_ukex: r.get(4)?,
+1128-            status: r.get(5)?,
+1129-            created_at: r.get(6)?,
+1130-            resolved_at: r.get(7)?,
+1131-        })
+1132-    })?;
+1133-    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+1134-}
+--
+1136:pub fn list_escrows_for_workspace(
+1137-    conn: &Connection,
+1138-    workspace_id: &str,
+1139-    limit: usize,
+1140-) -> Result<Vec<Escrow>> {
+1141-    let mut stmt = conn.prepare(
+1142-        "SELECT id, task_id, payer_account, payee_account, amount_ukex, status, created_at, resolved_at
+1143-         FROM escrows WHERE workspace_id = ?1 ORDER BY created_at DESC LIMIT ?2",
+1144-    )?;
+1145-    let rows = stmt.query_map(params![workspace_id, limit as i64], |r| {
+1146-        Ok(Escrow {
+1147-            id: r.get(0)?,
+1148-            task_id: r.get(1)?,
+1149-            payer_account: r.get(2)?,
+1150-            payee_account: r.get(3)?,
+1151-            amount_ukex: r.get(4)?,
+1152-            status: r.get(5)?,
+1153-            created_at: r.get(6)?,
+1154-            resolved_at: r.get(7)?,
+EXIT=0

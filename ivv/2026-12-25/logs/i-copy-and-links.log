@@ -1,0 +1,66 @@
+=== 1. AI-SLOP / HYPE WORDS ===
+
+=== 2. EMOJIS / DECORATIVE UNICODE ===
+docs/site/app.js:75: [U+2713 ✓] navigator.clipboard.writeText(text).then(() => done("Copied ✓"), () => done("Select manually"));
+docs/site/app.js:112: [U+2600 ☀] if (themeIcon) themeIcon.textContent = next === "dark" ? "☀️" : "🌙";
+docs/site/app.js:112: [U+1F319 🌙] if (themeIcon) themeIcon.textContent = next === "dark" ? "☀️" : "🌙";
+docs/site/app.js:664: [U+2713 ✓] badgeTxt = "prevote ✓";
+docs/site/app.js:666: [U+2713 ✓] badgeTxt = canCommit ? "precommit ✓" : "no quorum";
+docs/site/app.js:1650: [U+2713 ✓] makeReadout("Balanced sum", `${fmtInt(producerNet + paidRoyalty)} ukex ✓`)
+docs/site/data.js:13: [U+1F9E0 🧠] emoji: "🧠",
+docs/site/data.js:29: [U+1F33F 🌿] emoji: "🌿",
+docs/site/data.js:45: [U+1F9ED 🧭] emoji: "🧭",
+docs/site/data.js:61: [U+1F6E1 🛡] emoji: "🛡️",
+docs/site/data.js:77: [U+2696 ⚖] emoji: "⚖️",
+docs/site/data.js:93: [U+1FAE7 🫧] emoji: "🫧",
+docs/site/data.js:109: [U+1F30A 🌊] emoji: "🌊",
+docs/site/data.js:125: [U+1F525 🔥] emoji: "🔥",
+docs/site/index.html:30: [U+2630 ☰] ☰ Menu
+docs/site/index.html:54: [U+2600 ☀] <span id="theme-icon" aria-hidden="true">☀️</span>
+web/src/views/SettingsView.tsx:100: [U+1F419 🐙] const [armEmoji, setArmEmoji] = useState('🐙');
+web/src/views/SettingsView.tsx:238: [U+1F419 🐙] emoji: armEmoji.trim() || '🐙',
+
+=== 3. THIRD-PARTY TOOL LINKS CHECK IN DOCS ===
+[MISSING_LINK] AGENTS.md mentions 'Rust' without matching URL (rustup\.rs|rust-lang\.org)
+[MISSING_LINK] AGENTS.md mentions 'npm' without matching URL (npmjs\.com)
+[MISSING_LINK] AGENTS.md mentions 'Git' without matching URL (git-scm\.com)
+[MISSING_LINK] CHANGELOG.md mentions 'Podman' without matching URL (podman\.io)
+[MISSING_LINK] CHANGELOG.md mentions 'Docker' without matching URL (docker\.com)
+[MISSING_LINK] CHANGELOG.md mentions 'Rust' without matching URL (rustup\.rs|rust-lang\.org)
+[MISSING_LINK] CHANGELOG.md mentions 'npm' without matching URL (npmjs\.com)
+[MISSING_LINK] CHANGELOG.md mentions 'SQLite' without matching URL (sqlite\.org)
+[MISSING_LINK] CHANGELOG.md mentions 'Ollama' without matching URL (ollama\.com)
+[MISSING_LINK] CHANGELOG.md mentions 'Qdrant' without matching URL (qdrant\.tech)
+[MISSING_LINK] CHANGELOG.md mentions 'Zenoh' without matching URL (zenoh\.io)
+[MISSING_LINK] CHANGELOG.md mentions 'NATS' without matching URL (nats\.io)
+[MISSING_LINK] CHANGELOG.md mentions 'Substrate' without matching URL (polkadot\.com|substrate\.io)
+[MISSING_LINK] CHANGELOG.md mentions 'Firecracker' without matching URL (firecracker-microvm\.github\.io)
+[MISSING_LINK] CHANGELOG.md mentions 'wasmi' without matching URL (github\.com/wasmi-labs/wasmi)
+[MISSING_LINK] SECURITY.md mentions 'Rust' without matching URL (rustup\.rs|rust-lang\.org)
+[MISSING_LINK] SECURITY.md mentions 'SQLite' without matching URL (sqlite\.org)
+[MISSING_LINK] SECURITY.md mentions 'Ollama' without matching URL (ollama\.com)
+[MISSING_LINK] SECURITY.md mentions 'Qdrant' without matching URL (qdrant\.tech)
+[MISSING_LINK] SECURITY.md mentions 'Zenoh' without matching URL (zenoh\.io)
+[MISSING_LINK] docs/API_REFERENCE.md mentions 'Qdrant' without matching URL (qdrant\.tech)
+[MISSING_LINK] docs/API_REFERENCE.md mentions 'Substrate' without matching URL (polkadot\.com|substrate\.io)
+[MISSING_LINK] docs/ARCHITECTURE.md mentions 'Rust' without matching URL (rustup\.rs|rust-lang\.org)
+[MISSING_LINK] docs/ARCHITECTURE.md mentions 'Ollama' without matching URL (ollama\.com)
+[MISSING_LINK] docs/DEVELOPER_GUIDE.md mentions 'Zenoh' without matching URL (zenoh\.io)
+[MISSING_LINK] docs/ECONOMICS.md mentions 'Rust' without matching URL (rustup\.rs|rust-lang\.org)
+[MISSING_LINK] docs/ECONOMICS.md mentions 'SQLite' without matching URL (sqlite\.org)
+[MISSING_LINK] docs/PROTOCOLS.md mentions 'SQLite' without matching URL (sqlite\.org)
+[MISSING_LINK] docs/PROTOCOLS.md mentions 'Qdrant' without matching URL (qdrant\.tech)
+[MISSING_LINK] docs/RADIO_LINKS.md mentions 'Rust' without matching URL (rustup\.rs|rust-lang\.org)
+[MISSING_LINK] docs/RESEARCH_2026.md mentions 'Docker' without matching URL (docker\.com)
+[MISSING_LINK] docs/RESEARCH_2026.md mentions 'Node.js' without matching URL (nodejs\.org)
+[MISSING_LINK] docs/RESEARCH_2026.md mentions 'SQLite' without matching URL (sqlite\.org)
+[MISSING_LINK] docs/RESEARCH_2026.md mentions 'Qdrant' without matching URL (qdrant\.tech)
+[MISSING_LINK] docs/USER_GUIDE.md mentions 'SQLite' without matching URL (sqlite\.org)
+[MISSING_LINK] docs/USER_GUIDE.md mentions 'Ollama' without matching URL (ollama\.com)
+[MISSING_LINK] docs/USER_GUIDE.md mentions 'Qdrant' without matching URL (qdrant\.tech)
+[MISSING_LINK] docs/USER_GUIDE.md mentions 'Zenoh' without matching URL (zenoh\.io)
+[MISSING_LINK] docs/USER_GUIDE.md mentions 'Substrate' without matching URL (polkadot\.com|substrate\.io)
+[MISSING_LINK] docs/USER_GUIDE.md mentions 'Firecracker' without matching URL (firecracker-microvm\.github\.io)
+[MISSING_LINK] docs/USER_GUIDE.md mentions 'wasmi' without matching URL (github\.com/wasmi-labs/wasmi)
+
+=== 4. LEAKED INTERNALS IN WEB UI COPY ===

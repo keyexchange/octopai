@@ -1,0 +1,18 @@
+<repo-root>/web/src/__tests__/functional-shell-and-api.test.tsx:239:    await api.getArmBrief('arm coral/1');
+<repo-root>/web/src/__tests__/functional-shell-and-api.test.tsx:240:    await api.setArmBrief('arm-coral', { purpose: 'Reason', refuse: 'Payments', good_result: 'Cited answer' });
+<repo-root>/web/src/__tests__/functional-shell-and-api.test.tsx:241:    await api.setArmModel('arm-coral', { provider_id: null });
+<repo-root>/web/src/__tests__/functional-shell-and-api.test.tsx:242:    await api.setArmModel('arm-coral', { provider_id: 'prov-1', model: 'llama3.2' });
+<repo-root>/web/src/__tests__/functional-shell-and-api.test.tsx:243:    await api.listModelPrices();
+<repo-root>/web/src/__tests__/functional-shell-and-api.test.tsx:244:    await api.addModelPrice({ model: 'llama3.2', provider_kind: 'openai_compat', input_usd_per_mtok: 0.5, output_usd_per_mtok: 1.5 });
+<repo-root>/web/src/__tests__/functional-shell-and-api.test.tsx:245:    await api.listModelCalls();
+<repo-root>/web/src/__tests__/functional-shell-and-api.test.tsx:246:    await api.listModelCalls({ task_id: 'task 1&x', limit: 5 });
+<repo-root>/web/src/__tests__/functional-shell-and-api.test.tsx:247:    const reviewStats = await api.getReviewStats();
+<repo-root>/web/src/lib/api.ts:335:  getArmBrief: (id: string) =>
+<repo-root>/web/src/lib/api.ts:337:  setArmBrief: (id: string, input: { purpose: string; refuse: string; good_result: string }) =>
+<repo-root>/web/src/lib/api.ts:339:  setArmModel: (id: string, input: { provider_id: string | null; model?: string | null }) =>
+<repo-root>/web/src/lib/api.ts:356:  listModelPrices: () =>
+<repo-root>/web/src/lib/api.ts:358:  addModelPrice: (input: {
+<repo-root>/web/src/lib/api.ts:366:  listModelCalls: (params?: { task_id?: string; limit?: number }) => {
+<repo-root>/web/src/lib/api.ts:373:  getReviewStats: () =>
+EXIT=0
+EXIT=1

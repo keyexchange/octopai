@@ -1,0 +1,6 @@
+npm notice operation is not supported.
+npm warn audit 404 Not Found - POST http://<internal-npm-proxy>/npm/-/npm/v1/security/advisories/bulk - operation is not supported.
+{ error: 'operation is not supported.' }
+npm error audit endpoint returned an error
+npm error A complete log of this run can be found in: $HOME/.npm/_logs/2026-12-25T20_36_43_794Z-debug-0.log
+EXIT=1

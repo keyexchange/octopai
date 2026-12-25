@@ -1,0 +1,401 @@
+=== jj status ===
+Working copy changes:
+M CHANGELOG.md
+M CONTRIBUTING.md
+M README.md
+M SECURITY.md
+M docs/API_REFERENCE.md
+M docs/ARCHITECTURE.md
+M docs/DEVELOPER_GUIDE.md
+M docs/PROTOCOLS.md
+A docs/RADIO_LINKS.md
+M docs/site/app.js
+M docs/site/data.js
+A ivv/2026-12-25/areas/a-traceability.md
+A ivv/2026-12-25/areas/b-rust-workspace.md
+A ivv/2026-12-25/areas/c-node-http-cli.md
+A ivv/2026-12-25/areas/d-web-frontend.md
+A ivv/2026-12-25/areas/e-docs-site.md
+A ivv/2026-12-25/areas/f-ci-pipeline.md
+A ivv/2026-12-25/areas/g-build-containers-release.md
+A ivv/2026-12-25/areas/h-deploy-ops.md
+A ivv/2026-12-25/areas/i-versioning-hygiene.md
+A ivv/2026-12-25/logs/b-clippy-ble.log
+A ivv/2026-12-25/logs/b-clippy.log
+A ivv/2026-12-25/logs/b-doc.log
+A ivv/2026-12-25/logs/b-fmt.log
+A ivv/2026-12-25/logs/b-llvm-cov-summary.txt
+A ivv/2026-12-25/logs/b-llvm-cov.json
+A ivv/2026-12-25/logs/b-llvm-cov.lcov
+A ivv/2026-12-25/logs/b-llvm-cov.log
+A ivv/2026-12-25/logs/b-rust189.log
+A ivv/2026-12-25/logs/b-test-ble.log
+A ivv/2026-12-25/logs/b-test.log
+A ivv/2026-12-25/logs/c-build.log
+A ivv/2026-12-25/logs/c-cargo-test.log
+A ivv/2026-12-25/logs/c-cli.log
+A ivv/2026-12-25/logs/c-live-node.log
+A ivv/2026-12-25/logs/c-quickstart.log
+A ivv/2026-12-25/logs/c-ratelimit.log
+A ivv/2026-12-25/logs/ch-rust-static.log
+A ivv/2026-12-25/logs/ch-vcs-hygiene.log
+A ivv/2026-12-25/logs/ch-web-docs-ci.log
+A ivv/2026-12-25/logs/d-build.log
+A ivv/2026-12-25/logs/d-contrast.log
+A ivv/2026-12-25/logs/d-dist-files.log
+A ivv/2026-12-25/logs/d-escrows-db.log
+A ivv/2026-12-25/logs/d-files.log
+A ivv/2026-12-25/logs/d-jj-after-ci.log
+A ivv/2026-12-25/logs/d-jj-after.log
+A ivv/2026-12-25/logs/d-jj-before.log
+A ivv/2026-12-25/logs/d-jj-final.log
+A ivv/2026-12-25/logs/d-lockfile-urls.log
+A ivv/2026-12-25/logs/d-mock-scan.log
+A ivv/2026-12-25/logs/d-node-modules-lock.log
+A ivv/2026-12-25/logs/d-npm-ci.log
+A ivv/2026-12-25/logs/d-npm-config.log
+A ivv/2026-12-25/logs/d-pipeline-timings.log
+A ivv/2026-12-25/logs/d-post-ci-verify.log
+A ivv/2026-12-25/logs/d-public-files.log
+A ivv/2026-12-25/logs/d-public-scan.log
+A ivv/2026-12-25/logs/d-quality-usage.log
+A ivv/2026-12-25/logs/d-rust-search.log
+A ivv/2026-12-25/logs/d-rust-types.log
+A ivv/2026-12-25/logs/d-secrets-scan.log
+A ivv/2026-12-25/logs/d-src-files.log
+A ivv/2026-12-25/logs/d-typecheck.log
+A ivv/2026-12-25/logs/d-uncovered.log
+A ivv/2026-12-25/logs/d-vitest.log
+A ivv/2026-12-25/logs/d-xss-scan.log
+A ivv/2026-12-25/logs/e-app-logic.log
+A ivv/2026-12-25/logs/e-brand-parity.log
+A ivv/2026-12-25/logs/e-code-scan.log
+A ivv/2026-12-25/logs/e-code-verify.log
+A ivv/2026-12-25/logs/e-cross-check.log
+A ivv/2026-12-25/logs/e-deep-audit.log
+A ivv/2026-12-25/logs/e-js-runtime.log
+A ivv/2026-12-25/logs/e-line-refs.log
+A ivv/2026-12-25/logs/e-misc-checks.log
+A ivv/2026-12-25/logs/e-node-check-app.log
+A ivv/2026-12-25/logs/e-node-check-data.log
+A ivv/2026-12-25/logs/f-actions-sha.log
+A ivv/2026-12-25/logs/f-bluetooth.log
+A ivv/2026-12-25/logs/f-build-release.log
+A ivv/2026-12-25/logs/f-clippy.log
+A ivv/2026-12-25/logs/f-docs-and-versions.log
+A ivv/2026-12-25/logs/f-extra-audits.log
+A ivv/2026-12-25/logs/f-fmt.log
+A ivv/2026-12-25/logs/f-hygiene.log
+A ivv/2026-12-25/logs/f-msrv-189.log
+A ivv/2026-12-25/logs/f-msrv-and-allfeatures.log
+A ivv/2026-12-25/logs/f-test.log
+A ivv/2026-12-25/logs/f-web.log
+A ivv/2026-12-25/logs/g-adapters-grep.log
+A ivv/2026-12-25/logs/g-brand-sync.log
+A ivv/2026-12-25/logs/g-cargo-audit.log
+A ivv/2026-12-25/logs/g-cargo-deny.log
+A ivv/2026-12-25/logs/g-cargo-licenses-all.log
+A ivv/2026-12-25/logs/g-cargo-licenses.log
+A ivv/2026-12-25/logs/g-clean-build.log
+A ivv/2026-12-25/logs/g-compose-down.log
+A ivv/2026-12-25/logs/g-compose-version.log
+A ivv/2026-12-25/logs/g-compose.log
+A ivv/2026-12-25/logs/g-context-check.log
+A ivv/2026-12-25/logs/g-crates-manifest-check.log
+A ivv/2026-12-25/logs/g-env-health-grep.log
+A ivv/2026-12-25/logs/g-ignore-diff.log
+A ivv/2026-12-25/logs/g-image-bin-sha256.log
+A ivv/2026-12-25/logs/g-image-fs.log
+A ivv/2026-12-25/logs/g-image-inspect.log
+A ivv/2026-12-25/logs/g-image-pins.log
+A ivv/2026-12-25/logs/g-make-help.log
+A ivv/2026-12-25/logs/g-make-image-npm-debug.log
+A ivv/2026-12-25/logs/g-make-image.log
+A ivv/2026-12-25/logs/g-make-test-web.log
+A ivv/2026-12-25/logs/g-makefile-static.log
+A ivv/2026-12-25/logs/g-npm-audit-prod.log
+A ivv/2026-12-25/logs/g-npm-audit-public.log
+A ivv/2026-12-25/logs/g-npm-audit.log
+A ivv/2026-12-25/logs/g-podman-build-dns.log
+A ivv/2026-12-25/logs/g-postflight.log
+A ivv/2026-12-25/logs/g-preflight.log
+A ivv/2026-12-25/logs/g-prod-failclosed.log
+A ivv/2026-12-25/logs/g-routes-grep.log
+A ivv/2026-12-25/logs/g-two-node.log
+A ivv/2026-12-25/logs/g-web-licenses.log
+A ivv/2026-12-25/logs/g-web-lint.log
+A ivv/2026-12-25/logs/h-config-parity.log
+A ivv/2026-12-25/logs/h-k8s-validate.log
+A ivv/2026-12-25/logs/h-ops-checks.log
+A ivv/2026-12-25/logs/i-code-versions.log
+A ivv/2026-12-25/logs/i-copy-and-links.log
+A ivv/2026-12-25/logs/i-crate-and-mcp-refs.log
+A ivv/2026-12-25/logs/i-dom-hygiene.log
+A ivv/2026-12-25/logs/i-eight-crate-refs.log
+A ivv/2026-12-25/logs/i-envvars.log
+A ivv/2026-12-25/logs/i-hygiene-scan.log
+A ivv/2026-12-25/logs/i-jj-all-commits.log
+A ivv/2026-12-25/logs/i-jj-all-revs.log
+A ivv/2026-12-25/logs/i-jj-diff-scan.log
+A ivv/2026-12-25/logs/i-jj-earlier-releases.log
+A ivv/2026-12-25/logs/i-jj-log.log
+A ivv/2026-12-25/logs/i-jj-post111-commits.log
+A ivv/2026-12-25/logs/i-jj-release-commits.log
+A ivv/2026-12-25/logs/i-plain-copy.log
+A ivv/2026-12-25/logs/i-stale-10x.log
+A ivv/2026-12-25/logs/i-tracked-files.log
+A ivv/2026-12-25/logs/i-version-grep.log
+A ivv/2026-12-25/plan.md
+A ivv/2026-12-25/traceability.csv
+A ivv/prompt_2026-12-25.md
+Working copy  (@) : oxtqokts/0 7246d05b (divergent) docs: describe radio links, their limits and what has been tested
+Parent commit (@-): yqsltrxv 6aa7596a feat(node): carry chosen events over direct links and report their state
+=== jj log since 150b7078 (v1.1.1) ===
+b17a671e oxtqokts docs: describe radio links, their limits and what has been tested
+6aa7596a yqsltrxv feat(node): carry chosen events over direct links and report their state
+97c87d35 txvqzlwr feat(link): add UDP, byte-stream, serial and Bluetooth LE drivers
+0e6b99d8 xzqvovpv feat(link): run one device over several links
+e3fd829f kqxlqozr feat(link): split frames into packets and carry them over byte streams
+3b649c3c mzntquvk feat(link): add sessions, replay protection and relay rules
+488c9b1a ysmrnnwt feat(link): add device keys, the fleet key and certificates
+968db885 qltqzpty Merge pull request #9 from keyexchange/fix/flaky-sse-test
+76c22e24 uzkyptpv test(web): wait for the event stream in two more App tests
+23129f51 stoxszls docs: list Ash Mozano and Lars Mæhlum as authors throughout
+491adaec mquyoyrv test(web): wait for the event stream to open before checking it
+b39755d9 yxrposxo docs(readme): describe the current task flow and list both authors
+0c40bf3f ztrnrtux Merge pull request #3 from keyexchange/fix/node-security-hardening
+0cbabd66 ppsqzqnr Merge pull request #6 from keyexchange/ci/github-actions-and-deploy
+eaaed442 sxwzwlot Merge pull request #2 from keyexchange/fix/trust-score-isolation-and-bounds
+abb2005f zotuzywy ci: pin rust-toolchain to a master commit and Rust 1.100.1
+6ecd54f7 rnlpwoxw Merge branch 'main' into ci/github-actions-and-deploy
+dcfe2d4d zvmmmmzy fix(node): limit concurrent memory searches and recover leftover rollback journals
+f6a37817 vvpxrown Merge branch 'main' into fix/node-security-hardening
+1e8d6b53 nykrxkpz fix(node): limit free trust rejections per user and lower the rejection penalty
+0e553fe4 uuutkrsz Merge branch 'main' into fix/trust-score-isolation-and-bounds
+442a5781 uqquxkyt Merge pull request #7 from keyexchange/fix/answer-accounting-and-protocol-gaps
+c22f86a0 untzyokw Merge pull request #8 from keyexchange/feat/background-tasks
+0fcb24d4 ytszkolz feat(node): add background tasks, cancel, and safe retries
+73694f85 ywyrooyz fix(node): stop paying for cut-off answers and close accounting, privacy and protocol gaps
+252d6908 oulkrrzz Merge pull request #5 from keyexchange/chore/deps-security-updates
+5a48d7b5 wpptlkqp Merge pull request #4 from keyexchange/fix/session-bound-csrf
+bc4d1ce8 yxywknyt fix(auth): bind CSRF tokens to server-side sessions
+a959e58f uwqnwrqn ci(deploy): add GitHub Actions CI, harden deploy manifests, add crypto tests
+21656f78 ouqzuvwo chore(deps): upgrade fips204 and rusqlite, replace rustls-pemfile
+c879bb6e kqttulow fix(node): harden memory search, verdict parser, proxies, limiter, and startup
+99ad3f66 zkpuropo fix(node): isolate shared arm trust scores and enforce configured bounds
+87879d5c orytwvwu Merge pull request #1 from keyexchange/feat/configurable-trust
+aea695a0 mmvtunku feat(node): lower an arm's trust on rejected answers and make trust settings configurable
+08ddb4be nqkpuxsx test(node): write TOML paths with forward slashes so the test passes on Windows
+=== Cargo.lock curve25519-dalek & chrono ===
+672:name = "curve25519-dalek"
+673-version = "4.1.3"
+674-source = "registry+https://github.com/rust-lang/crates.io-index"
+675-checksum = "97fb8b7c4503de7d6ae7b42ab72a5a59857b4c937ec27a3d4539dba95b5ab2be"
+676-dependencies = [
+677- "cfg-if",
+678- "cpufeatures 0.2.17",
+--
+688:name = "curve25519-dalek"
+689-version = "5.1.0"
+690-source = "registry+https://github.com/rust-lang/crates.io-index"
+691-checksum = "94c1aa5a9b7626ed65ac0cf5ea9d4f1547af89017fbac20bd4de40022fff516f"
+692-dependencies = [
+693- "cfg-if",
+694- "cpufeatures 0.3.2",
+473:name = "chrono"
+474-version = "0.4.46"
+475-source = "registry+https://github.com/rust-lang/crates.io-index"
+476-checksum = "5431821880927e54cba8ee9780c01a498b96e7ae3e8fc9916bdd85c073c1e8cb"
+477-dependencies = [
+478- "iana-time-zone",
+479- "num-traits",
+=== Cargo.lock ed25519-dalek dependencies ===
+906:name = "ed25519-dalek"
+907-version = "2.2.0"
+908-source = "registry+https://github.com/rust-lang/crates.io-index"
+909-checksum = "70e796c081cee67dc755e1a36a0a172b897fab85fc3f6bc48307991f64e4eca9"
+910-dependencies = [
+911- "curve25519-dalek 4.1.3",
+912- "ed25519",
+913- "rand_core 0.6.4",
+914- "serde",
+915- "sha2 0.10.9",
+916- "subtle",
+=== .gitignore check ===
+# Rust / Cargo
+/target
+debug
+**/*.rs.bk
+*.pdb
+**/mutants.out*/
+
+# Node / Web
+node_modules/
+web/dist/
+web/coverage/
+web/package-lock.json
+
+# Runtime data & local secrets (never commit)
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.pem
+*.key
+.env
+.env.*
+!.env.example
+data/
+
+# Python caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+
+# OS & editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+=== ivv/ files tracked in jj ===
+ivv/2026-12-25/areas/a-traceability.md
+ivv/2026-12-25/areas/b-rust-workspace.md
+ivv/2026-12-25/areas/c-node-http-cli.md
+ivv/2026-12-25/areas/d-web-frontend.md
+ivv/2026-12-25/areas/e-docs-site.md
+ivv/2026-12-25/areas/f-ci-pipeline.md
+ivv/2026-12-25/areas/g-build-containers-release.md
+ivv/2026-12-25/areas/h-deploy-ops.md
+ivv/2026-12-25/areas/i-versioning-hygiene.md
+ivv/2026-12-25/logs/b-clippy-ble.log
+ivv/2026-12-25/logs/b-clippy.log
+ivv/2026-12-25/logs/b-doc.log
+ivv/2026-12-25/logs/b-fmt.log
+ivv/2026-12-25/logs/b-llvm-cov-summary.txt
+ivv/2026-12-25/logs/b-llvm-cov.json
+ivv/2026-12-25/logs/b-llvm-cov.lcov
+ivv/2026-12-25/logs/b-llvm-cov.log
+ivv/2026-12-25/logs/b-rust189.log
+ivv/2026-12-25/logs/b-test-ble.log
+ivv/2026-12-25/logs/b-test.log
+ivv/2026-12-25/logs/c-build.log
+ivv/2026-12-25/logs/c-cargo-test.log
+ivv/2026-12-25/logs/c-cli.log
+ivv/2026-12-25/logs/c-live-node.log
+ivv/2026-12-25/logs/c-quickstart.log
+ivv/2026-12-25/logs/c-ratelimit.log
+ivv/2026-12-25/logs/ch-rust-static.log
+ivv/2026-12-25/logs/ch-vcs-hygiene.log
+ivv/2026-12-25/logs/ch-web-docs-ci.log
+ivv/2026-12-25/logs/d-build.log
+ivv/2026-12-25/logs/d-contrast.log
+ivv/2026-12-25/logs/d-dist-files.log
+ivv/2026-12-25/logs/d-escrows-db.log
+ivv/2026-12-25/logs/d-files.log
+ivv/2026-12-25/logs/d-jj-after-ci.log
+ivv/2026-12-25/logs/d-jj-after.log
+ivv/2026-12-25/logs/d-jj-before.log
+ivv/2026-12-25/logs/d-jj-final.log
+ivv/2026-12-25/logs/d-lockfile-urls.log
+ivv/2026-12-25/logs/d-mock-scan.log
+ivv/2026-12-25/logs/d-node-modules-lock.log
+ivv/2026-12-25/logs/d-npm-ci.log
+ivv/2026-12-25/logs/d-npm-config.log
+ivv/2026-12-25/logs/d-pipeline-timings.log
+ivv/2026-12-25/logs/d-post-ci-verify.log
+ivv/2026-12-25/logs/d-public-files.log
+ivv/2026-12-25/logs/d-public-scan.log
+ivv/2026-12-25/logs/d-quality-usage.log
+ivv/2026-12-25/logs/d-rust-search.log
+ivv/2026-12-25/logs/d-rust-types.log
+ivv/2026-12-25/logs/d-secrets-scan.log
+ivv/2026-12-25/logs/d-src-files.log
+ivv/2026-12-25/logs/d-typecheck.log
+ivv/2026-12-25/logs/d-uncovered.log
+ivv/2026-12-25/logs/d-vitest.log
+ivv/2026-12-25/logs/d-xss-scan.log
+ivv/2026-12-25/logs/e-app-logic.log
+ivv/2026-12-25/logs/e-brand-parity.log
+ivv/2026-12-25/logs/e-code-scan.log
+ivv/2026-12-25/logs/e-code-verify.log
+ivv/2026-12-25/logs/e-cross-check.log
+ivv/2026-12-25/logs/e-deep-audit.log
+ivv/2026-12-25/logs/e-js-runtime.log
+ivv/2026-12-25/logs/e-line-refs.log
+ivv/2026-12-25/logs/e-misc-checks.log
+ivv/2026-12-25/logs/e-node-check-app.log
+ivv/2026-12-25/logs/e-node-check-data.log
+ivv/2026-12-25/logs/f-actions-sha.log
+ivv/2026-12-25/logs/f-bluetooth.log
+ivv/2026-12-25/logs/f-build-release.log
+ivv/2026-12-25/logs/f-clippy.log
+ivv/2026-12-25/logs/f-docs-and-versions.log
+ivv/2026-12-25/logs/f-extra-audits.log
+ivv/2026-12-25/logs/f-fmt.log
+ivv/2026-12-25/logs/f-hygiene.log
+ivv/2026-12-25/logs/f-msrv-189.log
+ivv/2026-12-25/logs/f-msrv-and-allfeatures.log
+ivv/2026-12-25/logs/f-test.log
+ivv/2026-12-25/logs/f-web.log
+ivv/2026-12-25/logs/g-adapters-grep.log
+ivv/2026-12-25/logs/g-brand-sync.log
+ivv/2026-12-25/logs/g-cargo-audit.log
+ivv/2026-12-25/logs/g-cargo-deny.log
+ivv/2026-12-25/logs/g-cargo-licenses-all.log
+ivv/2026-12-25/logs/g-cargo-licenses.log
+ivv/2026-12-25/logs/g-clean-build.log
+ivv/2026-12-25/logs/g-compose-down.log
+ivv/2026-12-25/logs/g-compose-version.log
+ivv/2026-12-25/logs/g-compose.log
+ivv/2026-12-25/logs/g-context-check.log
+ivv/2026-12-25/logs/g-crates-manifest-check.log
+ivv/2026-12-25/logs/g-env-health-grep.log
+ivv/2026-12-25/logs/g-ignore-diff.log
+ivv/2026-12-25/logs/g-image-bin-sha256.log
+ivv/2026-12-25/logs/g-image-fs.log
+ivv/2026-12-25/logs/g-image-inspect.log
+ivv/2026-12-25/logs/g-image-pins.log
+ivv/2026-12-25/logs/g-make-help.log
+ivv/2026-12-25/logs/g-make-image-npm-debug.log
+ivv/2026-12-25/logs/g-make-image.log
+ivv/2026-12-25/logs/g-make-test-web.log
+ivv/2026-12-25/logs/g-makefile-static.log
+ivv/2026-12-25/logs/g-npm-audit-prod.log
+ivv/2026-12-25/logs/g-npm-audit-public.log
+ivv/2026-12-25/logs/g-npm-audit.log
+ivv/2026-12-25/logs/g-podman-build-dns.log
+ivv/2026-12-25/logs/g-postflight.log
+ivv/2026-12-25/logs/g-preflight.log
+ivv/2026-12-25/logs/g-prod-failclosed.log
+ivv/2026-12-25/logs/g-routes-grep.log
+ivv/2026-12-25/logs/g-two-node.log
+ivv/2026-12-25/logs/g-web-licenses.log
+ivv/2026-12-25/logs/g-web-lint.log
+ivv/2026-12-25/logs/h-config-parity.log
+ivv/2026-12-25/logs/h-k8s-validate.log
+ivv/2026-12-25/logs/h-ops-checks.log
+ivv/2026-12-25/logs/i-code-versions.log
+ivv/2026-12-25/logs/i-copy-and-links.log
+ivv/2026-12-25/logs/i-crate-and-mcp-refs.log
+ivv/2026-12-25/logs/i-dom-hygiene.log
+ivv/2026-12-25/logs/i-eight-crate-refs.log
+ivv/2026-12-25/logs/i-envvars.log
+ivv/2026-12-25/logs/i-hygiene-scan.log
+ivv/2026-12-25/logs/i-jj-all-commits.log
+ivv/2026-12-25/logs/i-jj-all-revs.log
+ivv/2026-12-25/logs/i-jj-diff-scan.log
+ivv/2026-12-25/logs/i-jj-earlier-releases.log
+ivv/2026-12-25/logs/i-jj-log.log
+ivv/2026-12-25/logs/i-jj-post111-commits.log
+ivv/2026-12-25/logs/i-jj-release-commits.log
+ivv/2026-12-25/logs/i-plain-copy.log
+ivv/2026-12-25/logs/i-stale-10x.log
+ivv/2026-12-25/logs/i-tracked-files.log
+ivv/2026-12-25/logs/i-version-grep.log
+ivv/2026-12-25/plan.md
+ivv/2026-12-25/traceability.csv
+ivv/prompt_2026-12-25.md
+EXIT=0

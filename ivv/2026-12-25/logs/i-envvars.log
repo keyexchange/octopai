@@ -1,0 +1,230 @@
+.env.example:# OCTOPAI_ALLOWED_ORIGINS=https
+.env.example:# OCTOPAI_ALLOW_PUBLIC_REGISTRATION=true
+.env.example:# OCTOPAI_API_KEY=
+.env.example:# OCTOPAI_AUTH_RATE_LIMIT_PER_MINUTE=30
+.env.example:# OCTOPAI_BACKGROUND_EXECUTE_TIMEOUT_SECS=600
+.env.example:# OCTOPAI_BACKGROUND_SLOTS=16
+.env.example:# OCTOPAI_BRAND_DIR=./assets/brand
+.env.example:# OCTOPAI_CONFIG=config/local_mesh.toml
+.env.example:# OCTOPAI_DAILY_SPEND_LIMIT_USD_MICROS=0
+.env.example:# OCTOPAI_DOCS_DIR=./docs/site
+.env.example:# OCTOPAI_EXECUTE_TIMEOUT_SECS=30
+.env.example:# OCTOPAI_FORCE_SECURE_COOKIES=true
+.env.example:# OCTOPAI_LINKS_ENABLED=true
+.env.example:# OCTOPAI_MASTER_KEY=
+.env.example:# OCTOPAI_MAX_OUTPUT_TOKENS=1024
+.env.example:# OCTOPAI_MAX_REFERENCE_CHARS=8000
+.env.example:# OCTOPAI_MAX_REGISTERED_WORKSPACES=100
+.env.example:# OCTOPAI_MAX_STREAMS_PER_USER=8
+.env.example:# OCTOPAI_MAX_STREAMS_TOTAL=256
+.env.example:# OCTOPAI_MEMORY_SHARING=local_only
+.env.example:# OCTOPAI_PUBLIC_URL=https
+.env.example:# OCTOPAI_RATE_LIMIT_PER_MINUTE=240
+.env.example:# OCTOPAI_REVIEW_DEFAULT_REVIEWERS=2
+.env.example:# OCTOPAI_REVIEW_REFUND_ON_REJECT=true
+.env.example:# OCTOPAI_REVIEW_TIMEOUT_SECS=20
+.env.example:# OCTOPAI_TLS_CERT=
+.env.example:# OCTOPAI_TLS_KEY=
+.env.example:# OCTOPAI_TRUSTED_PROXIES=127.0.0.1,
+.env.example:# OCTOPAI_TRUST_APPROVED_DELTA=0.005
+.env.example:# OCTOPAI_TRUST_COMPLETED_DELTA=0.002
+.env.example:# OCTOPAI_TRUST_FREE_REJECTIONS_PER_DAY=3
+.env.example:# OCTOPAI_TRUST_MAX=0.999
+.env.example:# OCTOPAI_TRUST_MIN=0.10
+.env.example:# OCTOPAI_TRUST_REHABILITATE_FLOOR=0.80
+.env.example:# OCTOPAI_TRUST_REJECTED_DELTA=-0.02
+.env.example:# OCTOPAI_TRUST_SLASH_DELTA=-0.35
+.env.example:# OCTOPAI_URL=http
+.env.example:# OCTOPAI_WEB_DIR=./web/dist
+.env.example:# Required when OCTOPAI_ENV=production (generate with
+.env.example:OCTOPAI_ALLOW_PRIVATE_UPSTREAMS=false
+.env.example:OCTOPAI_BIND=127.0.0.1
+.env.example:OCTOPAI_DATA_DIR=./data
+.env.example:OCTOPAI_ENV=development
+.env.example:OCTOPAI_FABRIC_NAME=keyexchange-local
+.env.example:OCTOPAI_NODE_ID=node-alpha
+config/local_mesh.toml:# In production, set OCTOPAI_MASTER_KEY (64 hex chars = 32 bytes) via your secret manager.
+config/production.toml:#   OCTOPAI_MASTER_KEY   64-character hex (32 random bytes, e.g. `openssl rand -hex 32`)
+config/production.toml:#   OCTOPAI_TLS_CERT     Path to PEM certificate chain
+config/production.toml:#   OCTOPAI_TLS_KEY      Path to PEM private key
+crates/octopai-node/src/config.rs:                        "invalid OCTOPAI_BACKGROUND_EXECUTE_TIMEOUT_SECS; set an integer 1..=3600"
+crates/octopai-node/src/config.rs:                        "invalid OCTOPAI_DAILY_SPEND_LIMIT_USD_MICROS; set a whole number of millionths of a US dollar (0 for no limit)"
+crates/octopai-node/src/config.rs:                        "invalid OCTOPAI_EXECUTE_TIMEOUT_SECS; set a positive integer in seconds"
+crates/octopai-node/src/config.rs:                        "invalid OCTOPAI_MAX_REFERENCE_CHARS; set an integer 0..=100000"
+crates/octopai-node/src/config.rs:                        "invalid OCTOPAI_MEMORY_SHARING '{}'; set to none, local_only, or all",
+crates/octopai-node/src/config.rs:                        "invalid OCTOPAI_TRUST_FREE_REJECTIONS_PER_DAY; set an integer of 0 or more"
+crates/octopai-node/src/config.rs:                    "invalid OCTOPAI_MAX_OUTPUT_TOKENS; set an integer 1..=32768"
+crates/octopai-node/src/config.rs:                    "invalid OCTOPAI_REVIEW_TIMEOUT_SECS; set a positive integer in seconds"
+crates/octopai-node/src/config.rs:                    .map_err(|e| anyhow
+crates/octopai-node/src/config.rs:                    .with_context(|| "invalid OCTOPAI_BACKGROUND_SLOTS; set an integer 1..=256")?;
+crates/octopai-node/src/config.rs:                    .with_context(|| "invalid OCTOPAI_REVIEW_DEFAULT_REVIEWERS; set 1, 2, or 3")?;
+crates/octopai-node/src/config.rs:                "OCTOPAI_MASTER_KEY (64 hex chars / 32 random bytes) is required in production mode"
+crates/octopai-node/src/config.rs:                "OCTOPAI_TRUST_APPROVED_DELTA",
+crates/octopai-node/src/config.rs:                "OCTOPAI_TRUST_COMPLETED_DELTA",
+crates/octopai-node/src/config.rs:                "OCTOPAI_TRUST_REHABILITATE_FLOOR",
+crates/octopai-node/src/config.rs:                "OCTOPAI_TRUST_REJECTED_DELTA",
+crates/octopai-node/src/config.rs:             persisted at {}. Set OCTOPAI_MASTER_KEY via a secret manager for production and horizontal scaling.",
+crates/octopai-node/src/config.rs:            "OCTOPAI_MASTER_KEY is not set; generating a random instance-isolated development key \
+crates/octopai-node/src/config.rs:            ("OCTOPAI_TRUST_MAX", &mut self.trust.max),
+crates/octopai-node/src/config.rs:            ("OCTOPAI_TRUST_MIN", &mut self.trust.min),
+crates/octopai-node/src/config.rs:            ("OCTOPAI_TRUST_SLASH_DELTA", &mut self.trust.slash_delta),
+crates/octopai-node/src/config.rs:            if let Some(b) = parse_bool_env("OCTOPAI_ALLOW_PRIVATE_UPSTREAMS", &v)? {
+crates/octopai-node/src/config.rs:            if let Some(b) = parse_bool_env("OCTOPAI_ALLOW_PUBLIC_REGISTRATION", &v)? {
+crates/octopai-node/src/config.rs:            if let Some(b) = parse_bool_env("OCTOPAI_FORCE_SECURE_COOKIES", &v)? {
+crates/octopai-node/src/config.rs:            if let Some(b) = parse_bool_env("OCTOPAI_LINKS_ENABLED", &v)? {
+crates/octopai-node/src/config.rs:            if let Some(b) = parse_bool_env("OCTOPAI_REVIEW_REFUND_ON_REJECT", &v)? {
+crates/octopai-node/src/config.rs:            if let Some(n) = parse_u32_env("OCTOPAI_AUTH_RATE_LIMIT_PER_MINUTE", &v)? {
+crates/octopai-node/src/config.rs:            if let Some(n) = parse_u32_env("OCTOPAI_MAX_REGISTERED_WORKSPACES", &v)? {
+crates/octopai-node/src/config.rs:            if let Some(n) = parse_u32_env("OCTOPAI_MAX_STREAMS_PER_USER", &v)? {
+crates/octopai-node/src/config.rs:            if let Some(n) = parse_u32_env("OCTOPAI_MAX_STREAMS_TOTAL", &v)? {
+crates/octopai-node/src/config.rs:            if let Some(n) = parse_u32_env("OCTOPAI_RATE_LIMIT_PER_MINUTE", &v)? {
+crates/octopai-node/src/config.rs:        if let Ok(hex_key) = std
+crates/octopai-node/src/config.rs:        if let Ok(v) = std
+crates/octopai-node/src/config.rs:        if std
+crates/octopai-node/src/config.rs:    /// - Non-production
+crates/octopai-node/src/config.rs:    /// - Production
+docs/INSTALLATION.md:  -H "Authorization
+docs/INSTALLATION.md:  -e OCTOPAI_ALLOWED_ORIGINS=https
+docs/INSTALLATION.md:  -e OCTOPAI_BIND=0.0.0.0
+docs/INSTALLATION.md:  -e OCTOPAI_ENV=development \
+docs/INSTALLATION.md:  -e OCTOPAI_MASTER_KEY \
+docs/INSTALLATION.md:  -e OCTOPAI_PUBLIC_URL=http
+docs/INSTALLATION.md:  -e OCTOPAI_PUBLIC_URL=https
+docs/INSTALLATION.md:  -e OCTOPAI_TLS_CERT=/etc/octopai/tls/tls.crt \
+docs/INSTALLATION.md:  -e OCTOPAI_TLS_KEY=/etc/octopai/tls/tls.key \
+docs/INSTALLATION.md:  B --> TLS["TLS 1.3 / 1.2 + OCTOPAI_MASTER_KEY + Persistent SQLite WAL"]
+docs/INSTALLATION.md:# 3. Edit OCTOPAI_PUBLIC_URL, OCTOPAI_ALLOWED_ORIGINS, and image registry prefix, then apply
+docs/INSTALLATION.md:# Containerfile defaults to OCTOPAI_ENV=production, which enforces Secure cookies
+docs/INSTALLATION.md:# Production run (requires OCTOPAI_MASTER_KEY and TLS certs or a TLS-terminating proxy)
+docs/INSTALLATION.md:# and requires OCTOPAI_MASTER_KEY. Pass development + public URL for plain local HTTP.
+docs/INSTALLATION.md:- **Reverse proxy note
+docs/INSTALLATION.md:- `args
+docs/INSTALLATION.md:> **Local/LAN note
+docs/INSTALLATION.md:> - **Production must-haves
+docs/INSTALLATION.md:Environment variables override matching values from the TOML config file (invalid `OCTOPAI_*` values fail closed at startup; check `./target/release/octopai-node --help` and `config/production.toml` for exact precedence)
+docs/INSTALLATION.md:OCTOPAI_ALLOWED_ORIGINS="https
+docs/INSTALLATION.md:OCTOPAI_BIND="127.0.0.1
+docs/INSTALLATION.md:OCTOPAI_BRAND_DIR="./assets/brand" \
+docs/INSTALLATION.md:OCTOPAI_DATA_DIR="./data" \
+docs/INSTALLATION.md:OCTOPAI_DOCS_DIR="./docs/site" \
+docs/INSTALLATION.md:OCTOPAI_MASTER_KEY="$(openssl rand -hex 32)" \
+docs/INSTALLATION.md:OCTOPAI_PUBLIC_URL="https
+docs/INSTALLATION.md:OCTOPAI_TLS_CERT="/tmp/octopai-tls/node.crt" \
+docs/INSTALLATION.md:OCTOPAI_TLS_KEY="/tmp/octopai-tls/node.key" \
+docs/INSTALLATION.md:OCTOPAI_WEB_DIR="./web/dist" \
+docs/INSTALLATION.md:Start from the file layout in [section 2](#single-binary--static-bundle-layout) (binaries in `/usr/local/bin`, `production.toml` in `/etc/octopai`, static files in `/opt/octopai`). Edit `/etc/octopai/production.toml` for your host (`allowed_origins`, `public_url`, `id`), then create a dedicated `octopai` user, put `OCTOPAI_MASTER_KEY` in `/etc/octopai/octopai.env` (`0640`, `root
+docs/INSTALLATION.md:Store a backup of `OCTOPAI_MASTER_KEY` separately in your secrets manager. Without it, stored provider API keys cannot be decrypted after a restore (you would need to re-enter them).
+docs/INSTALLATION.md:The `Containerfile` defaults to `OCTOPAI_ENV=production` and `OCTOPAI_ALLOW_PUBLIC_REGISTRATION=false`, and its `curl`-based `HEALTHCHECK` derives the port from `OCTOPAI_BIND` and probes `https
+docs/INSTALLATION.md:When `OCTOPAI_TLS_CERT` and `OCTOPAI_TLS_KEY` are set (PEM format), `octopai-node` enables **TLS 1.3 / 1.2** via `rustls` and upgrades session and CSRF cookies to `__Host-octopai_session` and `__Host-octopai_csrf` with the `Secure` flag. Startup fails closed if only one of `tls.cert_path` or `tls.key_path` is set. Independently, setting `OCTOPAI_ENV=production` unconditionally enforces `Secure` `__Host-` cookies and HSTS even if TLS is terminated at a reverse proxy.
+docs/INSTALLATION.md:curl -sf -H "Authorization
+docs/INSTALLATION.md:export OCTOPAI_MASTER_KEY="$(openssl rand -hex 32)"
+docs/INSTALLATION.md:printf 'OCTOPAI_MASTER_KEY=%s\n' "$(openssl rand -hex 32)" | sudo tee /etc/octopai/octopai.env >/dev/null
+docs/INSTALLATION.md:| Cookies | `octopai_session`, `octopai_csrf` (`HttpOnly`, `SameSite=Lax`) | `force_secure_cookies = true` (`__Host-` + `Secure`; also forced unconditionally when `OCTOPAI_ENV=production`) |
+docs/INSTALLATION.md:| TLS 1.3 / 1.2 | Off unless cert/key provided | `/etc/octopai/tls/tls.crt` & `tls.key` (or `OCTOPAI_TLS_*`) |
+docs/INSTALLATION.md:| `OCTOPAI_ALLOWED_ORIGINS` | No | `https
+docs/INSTALLATION.md:| `OCTOPAI_ALLOW_PRIVATE_UPSTREAMS` | No | `false` | Set `true` to allow SSRF guard to reach loopback/RFC1918 upstreams (e.g., local Ollama, Qdrant, LAN peers) |
+docs/INSTALLATION.md:| `OCTOPAI_ALLOW_PUBLIC_REGISTRATION` | No | `false` | Overrides `security.allow_public_registration`. Self-service sign-up is off unless you turn it on (`config/local_mesh.toml` turns it on for local demos) |
+docs/INSTALLATION.md:| `OCTOPAI_API_KEY` | No (`octopai-cli`) | `oct_...` | Bearer API key used by `octopai-cli` (alternative to `--api-key`; never commit) |
+docs/INSTALLATION.md:| `OCTOPAI_AUTH_RATE_LIMIT_PER_MINUTE` | No | `30` (prod
+docs/INSTALLATION.md:| `OCTOPAI_BACKGROUND_EXECUTE_TIMEOUT_SECS` | No | `600` | Timeout for the execution call of a background task (`1..=3600`) |
+docs/INSTALLATION.md:| `OCTOPAI_BACKGROUND_SLOTS` | No | `16` | Background tasks that may run at once (`1..=256`), separate from ordinary tasks |
+docs/INSTALLATION.md:| `OCTOPAI_BIND` | No | `127.0.0.1
+docs/INSTALLATION.md:| `OCTOPAI_BRAND_DIR` | No | `assets/brand` | Path to brand assets served under `/brand/*` |
+docs/INSTALLATION.md:| `OCTOPAI_CONFIG` | No | `config/local_mesh.toml` | Path to TOML configuration file (alternative to `--config`) |
+docs/INSTALLATION.md:| `OCTOPAI_DAILY_SPEND_LIMIT_USD_MICROS` | No | `0` | Most that model calls may cost in any 24 hours, in millionths of a US dollar. `0` means no limit. With a limit, models without a price are refused |
+docs/INSTALLATION.md:| `OCTOPAI_DATA_DIR` | No | `./data` (prod
+docs/INSTALLATION.md:| `OCTOPAI_DOCS_DIR` | No | `docs/site` | Path to interactive Docs SPA |
+docs/INSTALLATION.md:| `OCTOPAI_ENV` | No | `development` / `production` | Enables strict production fail-closed checks and unconditionally enforces `Secure` `__Host-` cookies and HSTS when set to `production` |
+docs/INSTALLATION.md:| `OCTOPAI_EXECUTE_TIMEOUT_SECS` | No | `30` | Task execution LLM timeout in seconds (`execute + review <= 58`) |
+docs/INSTALLATION.md:| `OCTOPAI_FABRIC_NAME` | No | `keyexchange-local` | Logical mesh/fabric name |
+docs/INSTALLATION.md:| `OCTOPAI_FORCE_SECURE_COOKIES` | No | `false` (prod
+docs/INSTALLATION.md:| `OCTOPAI_MASTER_KEY` | **Prod
+docs/INSTALLATION.md:| `OCTOPAI_MASTER_KEY` | Optional (persists random `<data_dir>/.dev_master_key` `0600` with warning if unset) | **Required** (64 hex chars = 32 bytes; fails closed if unset) |
+docs/INSTALLATION.md:| `OCTOPAI_MAX_OUTPUT_TOKENS` | No | `1024` | Max output tokens per task execution call (`1..=32768`) |
+docs/INSTALLATION.md:| `OCTOPAI_MAX_REFERENCE_CHARS` | No | `8000` | Character budget for fenced memories plus attached `context_json` |
+docs/INSTALLATION.md:| `OCTOPAI_MAX_REGISTERED_WORKSPACES` | No | `100` | Overrides `security.max_registered_workspaces`
+docs/INSTALLATION.md:| `OCTOPAI_MAX_STREAMS_PER_USER` | No | `8` | Overrides `security.max_streams_per_user`
+docs/INSTALLATION.md:| `OCTOPAI_MAX_STREAMS_TOTAL` | No | `256` | Overrides `security.max_streams_total`
+docs/INSTALLATION.md:| `OCTOPAI_MEMORY_SHARING` | No | `local_only` | Who may receive recalled workspace memories
+docs/INSTALLATION.md:| `OCTOPAI_NODE_ID` | No | `node-alpha` | Unique node identifier shown in `/api/v1/status` and Agent Card |
+docs/INSTALLATION.md:| `OCTOPAI_PUBLIC_URL` | No | `https
+docs/INSTALLATION.md:| `OCTOPAI_RATE_LIMIT_PER_MINUTE` | No | `240` (prod
+docs/INSTALLATION.md:| `OCTOPAI_REVIEW_DEFAULT_REVIEWERS` | No | `2` | Default reviewer arm count (`1..=3`) when `review
+docs/INSTALLATION.md:| `OCTOPAI_REVIEW_REFUND_ON_REJECT` | No | `true` | Refund held KEX escrow when reviewers reject an answer |
+docs/INSTALLATION.md:| `OCTOPAI_REVIEW_TIMEOUT_SECS` | No | `20` | Parallel reviewer LLM timeout in seconds |
+docs/INSTALLATION.md:| `OCTOPAI_TLS_CERT` | Prod
+docs/INSTALLATION.md:| `OCTOPAI_TLS_KEY` | Prod
+docs/INSTALLATION.md:| `OCTOPAI_TRUSTED_PROXIES` | No | Unset | Comma-separated trusted reverse-proxy IPs whose `X-Forwarded-For` header is honored for rate limiting. Entries are IP addresses or CIDR ranges; a malformed entry stops the node at startup. A range must be written as its network address (`10.0.0.0/8`, not `10.0.0.1/8`). Non-mapped IPv6 ranges (including `
+docs/INSTALLATION.md:| `OCTOPAI_TRUST_APPROVED_DELTA` | No | `0.005` | Trust added when reviewers approve the answer (`0..=1`) |
+docs/INSTALLATION.md:| `OCTOPAI_TRUST_COMPLETED_DELTA` | No | `0.002` | Trust added when a task completes without an approving review (`0..=1`) |
+docs/INSTALLATION.md:| `OCTOPAI_TRUST_FREE_REJECTIONS_PER_DAY` | No | `3` | Refunded rejections that lower an arm's trust per `agent`-role user in 24 hours, plus one for each task that user completed on the arm. Paid rejections and those made with the `operator` or `admin` role always count (`0` or more) |
+docs/INSTALLATION.md:| `OCTOPAI_TRUST_MAX` | No | `0.999` | Highest trust score (`0..=1`). At startup, stored scores above it are permanently lowered to it, with a warning in the log |
+docs/INSTALLATION.md:| `OCTOPAI_TRUST_MIN` | No | `0.10` | Lowest trust score (`0..=1`, below the maximum). At startup, stored scores below it are permanently raised to it, with a warning in the log |
+docs/INSTALLATION.md:| `OCTOPAI_TRUST_REHABILITATE_FLOOR` | No | `0.80` | Rehabilitating an arm raises its trust to at least this (between the minimum and maximum) |
+docs/INSTALLATION.md:| `OCTOPAI_TRUST_REJECTED_DELTA` | No | `-0.02` | Trust change when reviewers reject the answer of a default-workspace task (`-1..=0`) |
+docs/INSTALLATION.md:| `OCTOPAI_TRUST_SLASH_DELTA` | No | `-0.35` | Trust change when an arm is slashed for equivocation (`-1..=0`) |
+docs/INSTALLATION.md:| `OCTOPAI_URL` | No (`octopai-cli`) | `http
+docs/INSTALLATION.md:| `OCTOPAI_WEB_DIR` | No | `web/dist` | Path to compiled Studio UI static files |
+docs/site/data.js:      invariants
+docs/site/data.js:      note
+docs/site/data.js:    ["OCTOPAI_ALLOWED_ORIGINS", "loopback 8080/5173", "https
+docs/site/data.js:    ["OCTOPAI_ALLOW_PRIVATE_UPSTREAMS", "false", "false", "Opt in to loopback/RFC1918 upstreams for local Ollama/Qdrant/peers"],
+docs/site/data.js:    ["OCTOPAI_ALLOW_PUBLIC_REGISTRATION", "false", "false", "Overrides security.allow_public_registration in TOML (self-service sign-up is off unless turned on)"],
+docs/site/data.js:    ["OCTOPAI_API_KEY", "Unset", "Unset", "Bearer API key (oct_...) used by octopai-cli (alternative to --api-key; never commit)"],
+docs/site/data.js:    ["OCTOPAI_AUTH_RATE_LIMIT_PER_MINUTE", "30", "15", "Overrides security.auth_rate_limit_per_minute in TOML (0 or non-integer stops startup)"],
+docs/site/data.js:    ["OCTOPAI_BACKGROUND_EXECUTE_TIMEOUT_SECS", "600", "600", "Timeout for the execution call of a background task (1..=3600)"],
+docs/site/data.js:    ["OCTOPAI_BACKGROUND_SLOTS", "16", "16", "Background tasks that may run at once (1..=256)"],
+docs/site/data.js:    ["OCTOPAI_BIND", "127.0.0.1
+docs/site/data.js:    ["OCTOPAI_BRAND_DIR", "./assets/brand", "/opt/octopai/brand", "Path to brand assets served under /brand/*"],
+docs/site/data.js:    ["OCTOPAI_CONFIG", "config/local_mesh.toml", "/etc/octopai/production.toml", "Path to TOML configuration file (alternative to --config)"],
+docs/site/data.js:    ["OCTOPAI_DAILY_SPEND_LIMIT_USD_MICROS", "0", "0", "Most that model calls may cost in any 24 hours, in millionths of a US dollar (0 = no limit)"],
+docs/site/data.js:    ["OCTOPAI_DATA_DIR", "./data", "/var/lib/octopai", "Directory for SQLite WAL database and node state"],
+docs/site/data.js:    ["OCTOPAI_DOCS_DIR", "./docs/site", "/opt/octopai/docs", "Path to interactive Docs SPA"],
+docs/site/data.js:    ["OCTOPAI_ENV", "development", "production", "Enables strict fail-closed checks and unconditionally forces Secure __Host- cookies and HSTS when set to production"],
+docs/site/data.js:    ["OCTOPAI_EXECUTE_TIMEOUT_SECS", "30", "30", "Task execution LLM timeout (execute + review must be <= 58 s)"],
+docs/site/data.js:    ["OCTOPAI_FABRIC_NAME", "keyexchange-local", "keyexchange-mainnet", "Logical fabric/mesh name"],
+docs/site/data.js:    ["OCTOPAI_FORCE_SECURE_COOKIES", "false", "true", "Forces __Host- + Secure cookies and HSTS behind a TLS-terminating proxy (always forced when OCTOPAI_ENV=production)"],
+docs/site/data.js:    ["OCTOPAI_MASTER_KEY", "Persisted .dev_master_key (warns)", "Required (64 hex)", "32-byte key for AES-256-GCM sealing of provider API keys"],
+docs/site/data.js:    ["OCTOPAI_MAX_OUTPUT_TOKENS", "1024", "1024", "Max output tokens per task execution call (1..=32768)"],
+docs/site/data.js:    ["OCTOPAI_MAX_REFERENCE_CHARS", "8000", "8000", "Character budget for fenced memories + attached context_json"],
+docs/site/data.js:    ["OCTOPAI_MAX_REGISTERED_WORKSPACES", "100", "100", "Overrides security.max_registered_workspaces
+docs/site/data.js:    ["OCTOPAI_MAX_STREAMS_PER_USER", "8", "8", "Overrides security.max_streams_per_user
+docs/site/data.js:    ["OCTOPAI_MAX_STREAMS_TOTAL", "256", "256", "Overrides security.max_streams_total
+docs/site/data.js:    ["OCTOPAI_MEMORY_SHARING", "local_only", "local_only", "Who may receive workspace memories
+docs/site/data.js:    ["OCTOPAI_NODE_ID", "node-alpha", "octopai-prod-01", "Unique node identifier in /api/v1/status and Agent Card"],
+docs/site/data.js:    ["OCTOPAI_PUBLIC_URL", "Derived from bind", "https
+docs/site/data.js:    ["OCTOPAI_RATE_LIMIT_PER_MINUTE", "240", "180", "Overrides security.rate_limit_per_minute in TOML (0 or non-integer stops startup)"],
+docs/site/data.js:    ["OCTOPAI_REVIEW_DEFAULT_REVIEWERS", "2", "2", "Default reviewer arm count (1..=3) when review
+docs/site/data.js:    ["OCTOPAI_REVIEW_REFUND_ON_REJECT", "true", "true", "Refund held KEX escrow when reviewers reject an answer"],
+docs/site/data.js:    ["OCTOPAI_REVIEW_TIMEOUT_SECS", "20", "20", "Parallel reviewer LLM timeout in seconds"],
+docs/site/data.js:    ["OCTOPAI_TLS_CERT", "Unset", "/etc/octopai/tls/tls.crt", "PEM certificate chain for rustls TLS 1.3 / 1.2 (fails closed if set without key)"],
+docs/site/data.js:    ["OCTOPAI_TLS_KEY", "Unset", "/etc/octopai/tls/tls.key", "PEM private key matching OCTOPAI_TLS_CERT (fails closed if set without cert)"],
+docs/site/data.js:    ["OCTOPAI_TRUSTED_PROXIES", "Unset", "127.0.0.1,
+docs/site/data.js:    ["OCTOPAI_TRUST_APPROVED_DELTA", "0.005", "0.005", "Trust added when reviewers approve the answer (0..=1)"],
+docs/site/data.js:    ["OCTOPAI_TRUST_COMPLETED_DELTA", "0.002", "0.002", "Trust added when a task completes without an approving review (0..=1)"],
+docs/site/data.js:    ["OCTOPAI_TRUST_FREE_REJECTIONS_PER_DAY", "3", "3", "Refunded rejections that lower an arm's trust per agent-role user in 24 hours, plus one for each task that user completed on the arm. Paid rejections and those made with the operator or admin role always count (0 or more)"],
+docs/site/data.js:    ["OCTOPAI_TRUST_MAX", "0.999", "0.999", "Highest trust score (0..=1). At startup, stored scores above it are permanently lowered to it, with a warning in the log"],
+docs/site/data.js:    ["OCTOPAI_TRUST_MIN", "0.10", "0.10", "Lowest trust score (0..=1, below the maximum). At startup, stored scores below it are permanently raised to it, with a warning in the log"],
+docs/site/data.js:    ["OCTOPAI_TRUST_REHABILITATE_FLOOR", "0.80", "0.80", "Rehabilitating an arm raises its trust to at least this (between the minimum and maximum)"],
+docs/site/data.js:    ["OCTOPAI_TRUST_REJECTED_DELTA", "-0.02", "-0.02", "Trust change when reviewers reject the answer of a default-workspace task (-1..=0)"],
+docs/site/data.js:    ["OCTOPAI_TRUST_SLASH_DELTA", "-0.35", "-0.35", "Trust change when an arm is slashed for equivocation (-1..=0)"],
+docs/site/data.js:    ["OCTOPAI_URL", "http
+docs/site/data.js:    ["OCTOPAI_WEB_DIR", "./web/dist", "/opt/octopai/web", "Path to compiled Studio UI static files"],
+docs/site/data.js:    ["upstream_error", "HTTP 502", "Optional external LLM provider (openai_compat, anthropic, gemini) failed.", "Check upstream reachability and OCTOPAI_ALLOW_PRIVATE_UPSTREAMS for local services."],
+docs/site/data.js:    { m
+docs/site/data.js:  -e OCTOPAI_ALLOWED_ORIGINS=https
+docs/site/data.js:  -e OCTOPAI_BIND=0.0.0.0
+docs/site/data.js:  -e OCTOPAI_ENV=development \\
+docs/site/data.js:  -e OCTOPAI_PUBLIC_URL=http
+docs/site/data.js:  -e OCTOPAI_PUBLIC_URL=https
+docs/site/data.js:  -e OCTOPAI_TLS_CERT=/etc/octopai/tls/tls.crt -e OCTOPAI_TLS_KEY=/etc/octopai/tls/tls.key \\
+docs/site/data.js:  window.OCTOPAI_DOCS_DATA = Object.freeze({
+docs/site/data.js:# Local HTTP quickstart on loopback (Containerfile defaults to OCTOPAI_ENV=production,
+docs/site/data.js:# Production run (requires OCTOPAI_MASTER_KEY + TLS or a TLS-terminating proxy)
+docs/site/data.js:OCTOPAI_DATA_DIR=./data OCTOPAI_WEB_DIR=./web/dist \\
+docs/site/data.js:OCTOPAI_DOCS_DIR=./docs/site OCTOPAI_BRAND_DIR=./assets/brand \\
+docs/site/data.js:OCTOPAI_ENV=production OCTOPAI_BIND=127.0.0.1
+docs/site/data.js:OCTOPAI_MASTER_KEY="$(openssl rand -hex 32)" \\
+docs/site/data.js:OCTOPAI_PUBLIC_URL=https
+docs/site/data.js:OCTOPAI_TLS_CERT=/tmp/octopai-tls/tls.crt OCTOPAI_TLS_KEY=/tmp/octopai-tls/tls.key \\
+docs/site/data.js:export OCTOPAI_MASTER_KEY="$(openssl rand -hex 32)"

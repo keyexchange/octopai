@@ -1,0 +1,30 @@
+=== Tool Availability Check ===
+kubectl: NOT FOUND
+kubeconform: NOT FOUND
+kubeval: NOT FOUND
+yamllint: NOT FOUND
+python3: /usr/local/bin/python3
+node: /opt/homebrew/bin/node
+podman: /opt/homebrew/bin/podman
+=== Podman images ===
+REPOSITORY                  TAG                  IMAGE ID      CREATED         SIZE
+localhost/borgi-dev         1                    872430319ff3  36 minutes ago  1.31 GB
+localhost/octopai-link-dev  1                    00212514425e  58 minutes ago  1.48 GB
+localhost/hive-dev          1                    bbd17adeb980  9 hours ago     1.22 GB
+docker.io/library/rust      1.100-slim           86079c906325  6 days ago      844 MB
+docker.io/library/rust      1.100.1-slim-trixie  86079c906325  6 days ago      844 MB
+docker.io/library/debian    stable-slim          a39a0ac84bab  7 days ago      81.6 MB
+<none>                      <none>               cc7e03ae5009  7 days ago      103 MB
+docker.io/library/rust      1.100.1-alpine3.24   b712eefb91c4  7 days ago      999 MB
+<none>                      <none>               6b4d93c4367e  2 months ago    1.68 GB
+docker.io/library/rust      1.89-alpine3.22      7dc37e5c91f9  16 months ago   986 MB
+=== Python YAML / TOML Check ===
+python3: 3.14.5 (v3.14.5:5607950ef23, May 10 2026, 07:38:09) [Clang 21.0.0 (clang-2100.0.123.102)]
+yaml: AVAILABLE
+tomllib: AVAILABLE
+deploy/kubernetes.yaml: PyYAML safe_load_all succeeded (4 YAML documents)
+  doc[0]: apiVersion=apps/v1, kind=StatefulSet, name=octopai
+  doc[1]: apiVersion=v1, kind=Service, name=octopai
+  doc[2]: apiVersion=v1, kind=Service, name=octopai-api
+  doc[3]: apiVersion=networking.k8s.io/v1, kind=NetworkPolicy, name=octopai
+compose.yaml: PyYAML safe_load succeeded (services=['octopai-alpha', 'octopai-beta', 'qdrant', 'ollama'])

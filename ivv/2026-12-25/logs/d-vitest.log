@@ -1,0 +1,125 @@
+(node:30629) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+
+ RUN  v3.2.7 <repo-root>/web
+      Coverage enabled with v8
+
+(node:30641) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:30646) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:30636) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:30639) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:30640) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:30643) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:30637) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:30645) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:30644) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:30642) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:30638) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ src/__tests__/api.test.ts (6 tests) 12ms
+ ✓ src/__tests__/lib.test.ts (11 tests) 37ms
+stderr | src/__tests__/regressions-v1-1-1.test.tsx > 1.1.1 regression suite > gives tab lists one tab stop, arrow-key movement, and a labelled panel
+An update to CodecsView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to CodecsView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+ ✓ src/__tests__/vite-security.test.ts (4 tests) 6ms
+ ✓ src/__tests__/components.test.tsx (8 tests) 1562ms
+   ✓ shared UI components > navigates and executes actions in CommandPalette  571ms
+   ✓ shared UI components > handles AuthScreen setup, login, register, validation, and status error  543ms
+ ✓ src/__tests__/views-core.test.tsx (4 tests) 1758ms
+   ✓ core Studio views > renders FabricView honest empty state, dispatches quick task, and shows populated chart & warnings  354ms
+   ✓ core Studio views > previews, validates, dispatches, and inspects tasks in RouterView  739ms
+   ✓ core Studio views > encodes/decodes TOON and runs Graphlink context & vector deltas in CodecsView  373ms
+ ✓ src/__tests__/functional-shell-and-api.test.tsx (8 tests) 1707ms
+   ✓ functional: Studio shell flows > treats the mobile navigation as a modal: focus moves in, stays in, and returns on Escape  438ms
+ ✓ src/__tests__/views-platform.test.tsx (3 tests) 2064ms
+   ✓ Memory, Sandbox, and Exchange views > creates, searches, pages, and deletes memories in MemoryView  1054ms
+   ✓ Memory, Sandbox, and Exchange views > executes built-in Wasm modules, shows out_of_fuel containment, and validates uploads  311ms
+   ✓ Memory, Sandbox, and Exchange views > covers ExchangeView marketplace, x402, transfers, mandates, and journal proof  698ms
+ ✓ src/__tests__/ivv-regressions.test.tsx (16 tests) 2021ms
+   ✓ IV&V regression suite > renders review verdict, real USD cost, running/interrupted polarity, and legacy stage timings in RouterView  432ms
+   ✓ IV&V regression suite > covers v1.1.0 remediation edges across RouterView, ConsensusView, SandboxView, MemoryView, CodecsView, and ProtocolsView  433ms
+ ✓ src/__tests__/edge-cases.test.tsx (5 tests) 2210ms
+   ✓ regression, contract-shape, and edge-case tests > walks App through unauthenticated login, all 9 views, mobile nav, arm drawer, and SSE error  1377ms
+ ✓ src/__tests__/regressions-v1-1-1.test.tsx (21 tests) 2250ms
+   ✓ 1.1.1 regression suite > keeps the newly dispatched task on screen when an older history lookup answers late  324ms
+ ✓ src/__tests__/views-protocols-settings-app.test.tsx (3 tests) 2435ms
+   ✓ ProtocolsView, SettingsView, and App shell > exercises MCP, A2A & peers, Mesh, and Voice Loop in ProtocolsView  1172ms
+   ✓ ProtocolsView, SettingsView, and App shell > exercises all SettingsView tabs for admin and hides admin tab for viewer  980ms
+ ✓ src/__tests__/functional-error-states.test.tsx (12 tests) 5067ms
+   ✓ functional: error states are shown, not swallowed > App: shows why node status or arms could not be read and retries on request  701ms
+   ✓ functional: error states are shown, not swallowed > FabricView: reports failed task loads and failed or unfinished quick routes  337ms
+   ✓ functional: error states are shown, not swallowed > RouterView: reports failed loads, previews, lookups, and an invalid budget  620ms
+   ✓ functional: error states are shown, not swallowed > ConsensusView: reports failed loads, proposals, and verification  424ms
+   ✓ functional: error states are shown, not swallowed > ExchangeView: reports failed loads, purchases, transfers, mandates, and proofs  608ms
+   ✓ functional: error states are shown, not swallowed > ProtocolsView: reports failed MCP, A2A, peer, mesh, and voice requests  857ms
+   ✓ functional: error states are shown, not swallowed > SettingsView: reports failed loads and saves and lets destructive dialogs be cancelled  678ms
+
+ Test Files  12 passed (12)
+      Tests  101 passed (101)
+   Start at  12:04:26
+   Duration  7.58s (transform 864ms, setup 3.12s, collect 5.64s, tests 21.13s, environment 8.60s, prepare 2.20s)
+
+ % Coverage report from v8
+-------------------|---------|----------|---------|---------|-------------------
+File               | % Stmts | % Branch | % Funcs | % Lines | Uncovered Line #s 
+-------------------|---------|----------|---------|---------|-------------------
+All files          |   98.42 |    88.48 |   85.46 |   98.42 |                   
+ src               |   95.16 |    87.28 |   83.33 |   95.16 |                   
+  App.tsx          |   95.16 |    87.28 |   83.33 |   95.16 | ...82,536-538,701 
+ src/components    |   99.07 |     94.6 |   98.21 |   99.07 |                   
+  ...torDrawer.tsx |   99.57 |    94.23 |     100 |   99.57 | 76                
+  AuthScreen.tsx   |     100 |    95.55 |     100 |     100 | 117,144-155       
+  ...ndPalette.tsx |   98.95 |    93.75 |     100 |   98.95 | 137,210           
+  ...rBoundary.tsx |   97.72 |    85.71 |     100 |   97.72 | 50                
+  FabricMap.tsx    |   99.63 |    96.29 |     100 |   99.63 | 73                
+  Modal.tsx        |   96.35 |       86 |    87.5 |   96.35 | 27-28,54-55,71-73 
+  Primitives.tsx   |   99.19 |    98.78 |     100 |   99.19 | 291-292           
+  ToastHost.tsx    |     100 |      100 |     100 |     100 |                   
+ src/lib           |     100 |    98.38 |     100 |     100 |                   
+  api.ts           |     100 |    97.28 |     100 |     100 | ...34,216,238,610 
+  format.ts        |     100 |    98.91 |     100 |     100 | 130,297,357       
+  presets.ts       |     100 |      100 |     100 |     100 |                   
+  sse.ts           |     100 |     98.7 |     100 |     100 | 42                
+  theme.ts         |     100 |      100 |     100 |     100 |                   
+  types.ts         |       0 |        0 |       0 |       0 |                   
+ src/views         |   98.32 |    83.77 |   74.67 |   98.32 |                   
+  CodecsView.tsx   |     100 |    90.43 |   85.71 |     100 | ...59,495,669-688 
+  ...ensusView.tsx |   98.19 |    84.29 |      85 |   98.19 | ...37,339-343,662 
+  ExchangeView.tsx |   98.07 |    81.66 |      62 |   98.07 | ...,974,1015,1018 
+  FabricView.tsx   |   97.72 |    76.36 |     100 |   97.72 | ...52,319,384,497 
+  MemoryView.tsx   |   97.08 |    84.07 |      90 |   97.08 | ...42,496,513,538 
+  ...ocolsView.tsx |   98.24 |    86.23 |   71.79 |   98.24 | ...94-396,590,637 
+  RouterView.tsx   |   98.34 |    82.37 |   77.27 |   98.34 | ...60,785,796,806 
+  SandboxView.tsx  |   97.51 |    88.19 |      80 |   97.51 | ...75,450,465,537 
+  SettingsView.tsx |   99.15 |    80.24 |   66.66 |   99.15 | ...75,583,785,812 
+-------------------|---------|----------|---------|---------|-------------------
+EXIT=0

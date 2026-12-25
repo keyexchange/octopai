@@ -1,0 +1,114 @@
+=== assets/brand vs docs/site/assets/brand ===
+assets/brand/apple-touch-icon.png
+assets/brand/favicon-16x16.png
+assets/brand/favicon-32x32.png
+assets/brand/favicon-64x64.png
+assets/brand/favicon.ico
+assets/brand/hero-dark.jpg
+assets/brand/hero-light.jpg
+assets/brand/icon-192.png
+assets/brand/icon-512.png
+assets/brand/og-card.jpg
+assets/brand/otti-mascot.jpg
+assets/brand/site.webmanifest
+assets/brand/svg/arm-coral.svg
+assets/brand/svg/arm-ember.svg
+assets/brand/svg/arm-kuro.svg
+assets/brand/svg/arm-nori.svg
+assets/brand/svg/arm-pearl.svg
+assets/brand/svg/arm-saffron.svg
+assets/brand/svg/arm-tide.svg
+assets/brand/svg/arm-vega.svg
+assets/brand/svg/favicon.svg
+assets/brand/svg/logo-mark.svg
+assets/brand/svg/logo-wordmark-dark.svg
+assets/brand/svg/logo-wordmark-light.svg
+assets/brand/svg/otti-alert.svg
+assets/brand/svg/otti-calm.svg
+assets/brand/svg/otti-cozy.svg
+assets/brand/svg/otti-joy.svg
+assets/brand/svg/otti-thinking.svg
+assets/brand/svg/sticker-compressed.svg
+assets/brand/svg/sticker-consensus.svg
+assets/brand/svg/sticker-memory.svg
+assets/brand/svg/sticker-routed.svg
+assets/brand/svg/sticker-sandbox.svg
+assets/brand/svg/sticker-settled.svg
+assets/brand/svg/sticker-slashed.svg
+assets/brand/svg/sticker-voice.svg
+docs/site/assets/brand/apple-touch-icon.png
+docs/site/assets/brand/favicon-16x16.png
+docs/site/assets/brand/favicon-32x32.png
+docs/site/assets/brand/favicon-64x64.png
+docs/site/assets/brand/favicon.ico
+docs/site/assets/brand/hero-dark.jpg
+docs/site/assets/brand/hero-light.jpg
+docs/site/assets/brand/icon-192.png
+docs/site/assets/brand/icon-512.png
+docs/site/assets/brand/og-card.jpg
+docs/site/assets/brand/otti-mascot.jpg
+docs/site/assets/brand/site.webmanifest
+docs/site/assets/brand/svg/arm-coral.svg
+docs/site/assets/brand/svg/arm-ember.svg
+docs/site/assets/brand/svg/arm-kuro.svg
+docs/site/assets/brand/svg/arm-nori.svg
+docs/site/assets/brand/svg/arm-pearl.svg
+docs/site/assets/brand/svg/arm-saffron.svg
+docs/site/assets/brand/svg/arm-tide.svg
+docs/site/assets/brand/svg/arm-vega.svg
+docs/site/assets/brand/svg/favicon.svg
+docs/site/assets/brand/svg/logo-mark.svg
+docs/site/assets/brand/svg/logo-wordmark-dark.svg
+docs/site/assets/brand/svg/logo-wordmark-light.svg
+docs/site/assets/brand/svg/otti-alert.svg
+docs/site/assets/brand/svg/otti-calm.svg
+docs/site/assets/brand/svg/otti-cozy.svg
+docs/site/assets/brand/svg/otti-joy.svg
+docs/site/assets/brand/svg/otti-thinking.svg
+docs/site/assets/brand/svg/sticker-compressed.svg
+docs/site/assets/brand/svg/sticker-consensus.svg
+docs/site/assets/brand/svg/sticker-memory.svg
+docs/site/assets/brand/svg/sticker-routed.svg
+docs/site/assets/brand/svg/sticker-sandbox.svg
+docs/site/assets/brand/svg/sticker-settled.svg
+docs/site/assets/brand/svg/sticker-slashed.svg
+docs/site/assets/brand/svg/sticker-voice.svg
+=== sha256 diff ===
+MATCH | apple-touch-icon.png | a=f96852fe313f(tracked=True) | b=f96852fe313f(tracked=True)
+MATCH | favicon-16x16.png | a=ad0097e4a678(tracked=True) | b=ad0097e4a678(tracked=True)
+MATCH | favicon-32x32.png | a=6b97c2132f37(tracked=True) | b=6b97c2132f37(tracked=True)
+MATCH | favicon-64x64.png | a=deda75798cb9(tracked=True) | b=deda75798cb9(tracked=True)
+MATCH | favicon.ico | a=eb24522e63f7(tracked=True) | b=eb24522e63f7(tracked=True)
+MATCH | hero-dark.jpg | a=d320775f2b42(tracked=True) | b=d320775f2b42(tracked=True)
+MATCH | hero-light.jpg | a=971f06fe60f6(tracked=True) | b=971f06fe60f6(tracked=True)
+MATCH | icon-192.png | a=d43ebe95133d(tracked=True) | b=d43ebe95133d(tracked=True)
+MATCH | icon-512.png | a=f03e1b4a9876(tracked=True) | b=f03e1b4a9876(tracked=True)
+MATCH | og-card.jpg | a=cb15675611bc(tracked=True) | b=cb15675611bc(tracked=True)
+MATCH | otti-mascot.jpg | a=6c9dbd4212f4(tracked=True) | b=6c9dbd4212f4(tracked=True)
+MATCH | site.webmanifest | a=c67518f024b8(tracked=True) | b=c67518f024b8(tracked=True)
+MATCH | svg/arm-coral.svg | a=68ed787b325b(tracked=True) | b=68ed787b325b(tracked=True)
+MATCH | svg/arm-ember.svg | a=6818344457e1(tracked=True) | b=6818344457e1(tracked=True)
+MATCH | svg/arm-kuro.svg | a=10748e19ebe5(tracked=True) | b=10748e19ebe5(tracked=True)
+MATCH | svg/arm-nori.svg | a=270cf94067fa(tracked=True) | b=270cf94067fa(tracked=True)
+MATCH | svg/arm-pearl.svg | a=13a7c8ecbf68(tracked=True) | b=13a7c8ecbf68(tracked=True)
+MATCH | svg/arm-saffron.svg | a=894f37b3c361(tracked=True) | b=894f37b3c361(tracked=True)
+MATCH | svg/arm-tide.svg | a=1d954b684218(tracked=True) | b=1d954b684218(tracked=True)
+MATCH | svg/arm-vega.svg | a=a5cab045a702(tracked=True) | b=a5cab045a702(tracked=True)
+MATCH | svg/favicon.svg | a=cddb49c0ffa0(tracked=True) | b=cddb49c0ffa0(tracked=True)
+MATCH | svg/logo-mark.svg | a=32c2a5377e36(tracked=True) | b=32c2a5377e36(tracked=True)
+MATCH | svg/logo-wordmark-dark.svg | a=0145e114e4d5(tracked=True) | b=0145e114e4d5(tracked=True)
+MATCH | svg/logo-wordmark-light.svg | a=66471dba44d2(tracked=True) | b=66471dba44d2(tracked=True)
+MATCH | svg/otti-alert.svg | a=cb3e8b23fc06(tracked=True) | b=cb3e8b23fc06(tracked=True)
+MATCH | svg/otti-calm.svg | a=00113c5f2e95(tracked=True) | b=00113c5f2e95(tracked=True)
+MATCH | svg/otti-cozy.svg | a=13d21abd576a(tracked=True) | b=13d21abd576a(tracked=True)
+MATCH | svg/otti-joy.svg | a=0fc692a2d64a(tracked=True) | b=0fc692a2d64a(tracked=True)
+MATCH | svg/otti-thinking.svg | a=a8003983b64b(tracked=True) | b=a8003983b64b(tracked=True)
+MATCH | svg/sticker-compressed.svg | a=a4b4d690d46c(tracked=True) | b=a4b4d690d46c(tracked=True)
+MATCH | svg/sticker-consensus.svg | a=2f3d9ffa694f(tracked=True) | b=2f3d9ffa694f(tracked=True)
+MATCH | svg/sticker-memory.svg | a=e5cade90d8a0(tracked=True) | b=e5cade90d8a0(tracked=True)
+MATCH | svg/sticker-routed.svg | a=75648215ccbf(tracked=True) | b=75648215ccbf(tracked=True)
+MATCH | svg/sticker-sandbox.svg | a=510a232b292e(tracked=True) | b=510a232b292e(tracked=True)
+MATCH | svg/sticker-settled.svg | a=45d5f70431e6(tracked=True) | b=45d5f70431e6(tracked=True)
+MATCH | svg/sticker-slashed.svg | a=ba7384907c99(tracked=True) | b=ba7384907c99(tracked=True)
+MATCH | svg/sticker-voice.svg | a=3526ad0fe0ba(tracked=True) | b=3526ad0fe0ba(tracked=True)
+EXIT=0

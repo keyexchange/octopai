@@ -1,0 +1,60 @@
+<repo-root>/crates/octopai-memory/src/lib.rs:81:    pub qdrant_bridge: String,
+<repo-root>/crates/octopai-node/tests/node_hardening.rs:376:                "base_url": "http://127.0.0.1:11434/v1",
+<repo-root>/crates/octopai-node/tests/node_hardening.rs:392:            "name": "ollama",
+<repo-root>/crates/octopai-node/tests/node_hardening.rs:394:            "base_url": "http://127.0.0.1:11434/v1",
+<repo-root>/crates/octopai-node/tests/node_hardening.rs:422:                "base_url": "http://127.0.0.1:11434/v1",
+<repo-root>/crates/octopai-node/tests/task_pipeline.rs:1027:    // 2. Non-inference providers (qdrant) and invalid Gemini model IDs fail closed with 400
+<repo-root>/crates/octopai-node/tests/task_pipeline.rs:1033:        Some(json!({"name": "vec-db", "kind": "qdrant", "base_url": exec_fake.base})),
+<repo-root>/crates/octopai-node/tests/task_pipeline.rs:1037:    let qdrant_pid = qv["provider"]["id"].as_str().unwrap().to_string();
+<repo-root>/crates/octopai-node/tests/task_pipeline.rs:1044:        Some(json!({"provider_id": qdrant_pid})),
+<repo-root>/crates/octopai-node/tests/task_pipeline.rs:1050:        "qdrant cannot be bound as an arm LLM"
+<repo-root>/crates/octopai-node/tests/task_pipeline.rs:1059:        Some(json!({"prompt": "hi", "preferred_provider_id": qdrant_pid})),
+<repo-root>/crates/octopai-node/tests/task_pipeline.rs:1065:        "qdrant preferred_provider_id must fail before escrow"
+<repo-root>/crates/octopai-node/tests/functional_all_routes.rs:691:        call_llm_provider(&client, "qdrant", &base, "m", None, "s", "u", true)
+<repo-root>/crates/octopai-node/src/routes_protocols.rs:1151:        "openai_compat" | "anthropic" | "gemini" | "qdrant" | "zenoh_rest"
+<repo-root>/crates/octopai-node/src/routes_protocols.rs:1154:            "kind must be openai_compat, anthropic, gemini, qdrant, or zenoh_rest.",
+<repo-root>/crates/octopai-node/src/routes_fabric.rs:760:    let (items, has_qdrant) = {
+<repo-root>/crates/octopai-node/src/routes_fabric.rs:764:        let has_qdrant: i64 = conn
+<repo-root>/crates/octopai-node/src/routes_fabric.rs:766:                "SELECT COUNT(*) FROM providers WHERE kind = 'qdrant'",
+<repo-root>/crates/octopai-node/src/routes_fabric.rs:771:        (items, has_qdrant)
+<repo-root>/crates/octopai-node/src/routes_fabric.rs:803:        qdrant_bridge: if has_qdrant > 0 {
+<repo-root>/crates/octopai-fabric/src/lib.rs:302:                "paging", "qdrant",
+<repo-root>/crates/octopai-fabric/src/lib.rs:1248:/// as opposed to registry-only entries (`qdrant`, `zenoh_rest`).
+<repo-root>/crates/octopai-fabric/src/lib.rs:1738:        assert!(validate_upstream_url("http://127.0.0.1:11434/v1", false).is_err());
+<repo-root>/crates/octopai-fabric/src/lib.rs:1739:        assert!(validate_upstream_url("http://127.0.0.1:11434/v1", true).is_ok());
+<repo-root>/crates/octopai-fabric/src/lib.rs:1932:        assert!(validate_upstream_url("http://127.0.0.1:11434/v1", true).is_ok());
+<repo-root>/crates/octopai-fabric/src/lib.rs:2129:        let ollama = "http://127.0.0.1:11434/v1";
+<repo-root>/crates/octopai-fabric/src/lib.rs:2131:            assert!(is_local_model(ollama, m), "{m}");
+<repo-root>/crates/octopai-fabric/src/lib.rs:2134:            assert!(!is_local_model(ollama, m), "{m}");
+<repo-root>/compose.yaml:21:# Qdrant supports upgrading one minor version at a time; an existing qdrant_data volume written
+<repo-root>/compose.yaml:79:  qdrant:
+<repo-root>/compose.yaml:81:    image: docker.io/qdrant/qdrant:v1.20.4@sha256:82ffd84c4e2fff9634e7d2ef1e48c17f397585e0f96e6d90362b95c89d8e6439
+<repo-root>/compose.yaml:84:      - "127.0.0.1:6333:6333"
+<repo-root>/compose.yaml:86:      - qdrant_data:/qdrant/storage
+<repo-root>/compose.yaml:90:  ollama:
+<repo-root>/compose.yaml:92:    image: docker.io/ollama/ollama:0.40.25@sha256:d77166071334b4e4f1047054cbf9492e444b2d34dcd4b4dea571ef3aeeed896d
+<repo-root>/compose.yaml:95:      - "127.0.0.1:11434:11434"
+<repo-root>/compose.yaml:97:      - ollama_data:/root/.ollama
+<repo-root>/compose.yaml:104:  qdrant_data:
+<repo-root>/compose.yaml:105:  ollama_data:
+<repo-root>/docs/USER_GUIDE.md:127:- **Qdrant badge:** Shows `Not configured` unless you register a `qdrant` provider in **Settings** (registration only in `v1.1.1`; live vector sync is planned).
+<repo-root>/docs/USER_GUIDE.md:161:- **Providers (`admin`):** Connect optional LLM adapters (`openai_compat` for Ollama, `llama.cpp`, `BitNet.cpp`, `mistral.rs`, vLLM, OpenAI; `anthropic`; `gemini`) or register `qdrant` / `zenoh_rest` endpoints (registration only in `v1.1.1`; live sync and forwarding are planned). API keys are encrypted with AES-256-GCM; after saving, you only ever see `has_api_key` and a masked hint like `••••1234`.
+<repo-root>/docs/ARCHITECTURE.md:21:| **4. Reasoning & Memory** | ZeroClaw, Rig, GraphBit, Qdrant, Letta | 8-arm `O(N+M)` router, 3-tier OS-paged memory (Working / Semantic / Archival), optional LLM adapters + [Qdrant](https://qdrant.tech/documentation/guides/installation/) registration | Standalone out of the box; connects to local or cloud LLMs when configured |
+<repo-root>/docs/API_REFERENCE.md:287:| `GET` | `/api/v1/memory` | `viewer+` | `{ items, stats }` including `working_tokens`, `working_budget_tokens`, `archival_saved_bytes`, `qdrant_bridge` |
+<repo-root>/docs/API_REFERENCE.md:367:| `POST` | `/api/v1/providers` | `admin` | Add `openai_compat`, `anthropic`, or `gemini` LLM adapter (Gemini `model` IDs must be 1–128 chars `[A-Za-z0-9._-]`, no `..`, else `400`), or register `qdrant`/`zenoh_rest` endpoint (registration only; key AES-256-GCM sealed) |
+<repo-root>/docs/RESEARCH_2026.md:33:| **Vector Prefilter** | Full-precision brute-force only | 1-bit sign-bit Hamming prefilter (RaBitQ-inspired) + cosine + lexical | `IMPLEMENTED` | 32 bytes per 256-d signature; fast local recall; `qdrant` registration only (live sync planned) |
+<repo-root>/docs/RESEARCH_2026.md:37:| **Inference** | Single-vendor cloud LLM lock-in | Pluggable `openai_compat` ([`llama.cpp`](https://github.com/ggml-org/llama.cpp), [`BitNet.cpp`](https://github.com/microsoft/BitNet), [`mistral.rs`](https://github.com/EricLBuehler/mistral.rs), [Ollama](https://ollama.com/download), [vLLM](https://docs.vllm.ai/en/latest/getting_started/installation/)), `anthropic`, `gemini` | `IMPLEMENTED` | Optional external adapter; works with quantized edge models (including 1.58-bit ternary) and cloud APIs |
+<repo-root>/docs/site/index.html:274:                  <p><strong>Does OctopAI include LLM weights or need a GPU?</strong> No. It runs on CPU-only hardware. Connect <a href="https://ollama.com/download" rel="noopener noreferrer">Ollama</a>, <a href="https://github.com/ggml-org/llama.cpp" rel="noopener noreferrer"><code>llama.cpp</code></a>, <a href="https://github.com/microsoft/BitNet" rel="noopener noreferrer"><code>BitNet.cpp</code></a>, <a href="https://github.com/EricLBuehler/mistral.rs" rel="noopener noreferrer"><code>mistral.rs</code></a>, <a href="https://docs.vllm.ai/en/latest/getting_started/installation/" rel="noopener noreferrer">vLLM</a>, <a href="https://lmstudio.ai/download" rel="noopener noreferrer">LM Studio</a>, OpenAI, Anthropic, or Gemini in Settings when you want neural inference.</p>
+<repo-root>/docs/site/index.html:360:                    <tr><td><a href="https://ollama.com/download" rel="noopener noreferrer">Ollama</a> / <a href="https://github.com/ggml-org/llama.cpp" rel="noopener noreferrer"><code>llama.cpp</code></a> / <a href="https://github.com/microsoft/BitNet" rel="noopener noreferrer"><code>BitNet.cpp</code></a> / <a href="https://github.com/EricLBuehler/mistral.rs" rel="noopener noreferrer"><code>mistral.rs</code></a> / <a href="https://docs.vllm.ai/en/latest/getting_started/installation/" rel="noopener noreferrer">vLLM</a> / <a href="https://lmstudio.ai/download" rel="noopener noreferrer">LM Studio</a></td><td><code>openai_compat</code></td><td><code>http://127.0.0.1:11434/v1</code></td><td>Self-hosted local or quantized 1.58-bit inference</td></tr>
+<repo-root>/docs/site/index.html:364:                    <tr><td><a href="https://qdrant.tech/documentation/guides/installation/" rel="noopener noreferrer">Qdrant</a></td><td><code>qdrant</code></td><td><code>http://127.0.0.1:6333</code></td><td>Registration only in v1.1.1 (live vector sync <code>PLANNED</code>)</td></tr>
+<repo-root>/docs/site/data.js:587:    { m: "GET", p: "/api/v1/memory", cat: "memory", role: "viewer", desc: "Lists memory items and per-tier counts, token budget usage, and Qdrant registration state.", req: "None", res: '{ "items": ["MemoryItem"], "stats": { "working_count", "working_tokens", "working_budget_tokens", "semantic_count", "archival_count", "archival_saved_bytes", "qdrant_bridge" } }', codes: "200, 401", curl: 'curl -sf -H "Authorization: Bearer $OCTOPAI_API_KEY" http://127.0.0.1:8080/api/v1/memory' },
+<repo-root>/docs/site/data.js:623:    { m: "POST", p: "/api/v1/providers", cat: "admin", role: "admin", desc: "Adds openai_compat, anthropic, or gemini LLM adapter (Gemini model IDs restricted to [A-Za-z0-9._-], 1-128 chars, no ..), or registers qdrant/zenoh_rest (registration only; key sealed via AES-256-GCM).", req: '{ "name", "kind", "base_url", "model?", "api_key?" }', res: '{ "provider": "ProviderSummary" }', codes: "201, 400, 403", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_ADMIN_KEY" -H "Content-Type: application/json" -d \'{"name":"local-ollama","kind":"openai_compat","base_url":"http://127.0.0.1:11434/v1","model":"llama3.2:3b"}\' http://127.0.0.1:8080/api/v1/providers' },
+<repo-root>/docs/INSTALLATION.md:8:> - **Zero mandatory dependencies:** External LLMs are optional HTTP adapters; peer nodes support registry and status probing; [Qdrant](https://qdrant.tech/documentation/guides/installation/) and [Zenoh](https://zenoh.io/docs/getting-started/installation/) REST are registration-only in `v1.1.1` (live sync/forwarding planned).
+<repo-root>/docs/INSTALLATION.md:60:| Ollama | Local `openai_compat` LLM server | Optional adapter | https://ollama.com/download |
+<repo-root>/docs/INSTALLATION.md:66:| Qdrant | Vector DB (registration-only in `v1.1.1`) | Optional adapter | https://qdrant.tech/documentation/guides/installation/ |
+<repo-root>/docs/INSTALLATION.md:181:If you already ran the adapters profile with the older Qdrant `v1.13.4` image, do not point `v1.20.4` at that `qdrant_data` volume directly: Qdrant supports upgrading one minor version at a time, so either step through the minor releases in between or remove the volume and start fresh.
+<repo-root>/docs/INSTALLATION.md:470:| **Ollama** | `openai_compat` | `http://127.0.0.1:11434/v1` | Local open-weight models (no API key needed locally) |
+<repo-root>/docs/INSTALLATION.md:477:| **Qdrant** | `qdrant` | `http://127.0.0.1:6333` | Registration only in `v1.1.1` (live vector sync is `PLANNED`) |
+<repo-root>/docs/INSTALLATION.md:487:    "name": "local-ollama",
+<repo-root>/docs/INSTALLATION.md:489:    "base_url": "http://127.0.0.1:11434/v1",
+EXIT=0

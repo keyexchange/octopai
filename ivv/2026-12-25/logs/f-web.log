@@ -1,0 +1,169 @@
+=== Environment (Node 22.24.0 Alpine container, --dns 1.1.1.1) ===
+v22.24.0
+10.9.9
+=== CMD: npm install --no-audit --no-fund ===
+npm warn deprecated whatwg-encoding@3.1.1: Use @exodus/bytes instead for a more spec-conformant and faster implementation
+npm warn deprecated glob@10.5.0: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
+
+added 231 packages in 2m
+npm notice
+npm notice New major version of npm available! 10.9.9 -> 12.2.3
+npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3
+npm notice To update run: npm install -g npm@12.2.3
+npm notice
+INSTALL_EXIT=0
+=== CMD: npm run typecheck ===
+
+> octopai-studio@1.1.1 typecheck
+> tsc --noEmit
+
+TYPECHECK_EXIT=0
+=== CMD: npm run build ===
+
+> octopai-studio@1.1.1 build
+> tsc --noEmit && vite build
+
+vite v7.3.8 building client environment for production...
+transforming...
+✓ 1668 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/assets/plus-jakarta-sans-cyrillic-ext-wght-normal-lLTsRRxN.woff2    1.72 kB
+dist/assets/jetbrains-mono-cyrillic-ext-wght-normal-EocZY2iu.woff2       2.03 kB
+dist/index.html                                                          2.36 kB │ gzip:   0.87 kB
+dist/assets/jetbrains-mono-vietnamese-wght-normal-Bt-aOZkq.woff2         7.50 kB
+dist/assets/plus-jakarta-sans-vietnamese-wght-normal-qRpaaN48.woff2      8.35 kB
+dist/assets/bricolage-grotesque-vietnamese-wght-normal-BUzh504Q.woff2    8.61 kB
+dist/assets/jetbrains-mono-greek-wght-normal-Bw9x6K1M.woff2              9.00 kB
+dist/assets/jetbrains-mono-cyrillic-wght-normal-D73BlboJ.woff2          12.11 kB
+dist/assets/jetbrains-mono-latin-ext-wght-normal-DBQx-q_a.woff2         15.20 kB
+dist/assets/bricolage-grotesque-latin-ext-wght-normal-CcLUaPy7.woff2    18.67 kB
+dist/assets/plus-jakarta-sans-latin-ext-wght-normal-Dv9GW5uV.woff2      21.75 kB
+dist/assets/plus-jakarta-sans-latin-wght-normal-eXO_dkmS.woff2          27.35 kB
+dist/assets/jetbrains-mono-latin-wght-normal-B9CIFXIH.woff2             40.40 kB
+dist/assets/bricolage-grotesque-latin-wght-normal-DLoelf7F.woff2        41.34 kB
+dist/assets/index-BwcgNTP3.css                                          49.03 kB │ gzip:   9.93 kB
+dist/assets/vendor-IS7Crxg9.js                                           3.66 kB │ gzip:   1.38 kB
+dist/assets/icons-D_ssNJD0.js                                           20.67 kB │ gzip:   7.59 kB
+dist/assets/index-B1aGzMCs.js                                          400.22 kB │ gzip: 114.79 kB
+✓ built in 3.38s
+BUILD_EXIT=0
+=== CMD: npx vitest run --coverage ===
+
+ RUN  v3.2.7 /tmp/ivv-web-f
+      Coverage enabled with v8
+
+ ✓ src/__tests__/lib.test.ts (11 tests) 270ms
+ ✓ src/__tests__/views-core.test.tsx (4 tests) 8473ms
+   ✓ core Studio views > renders FabricView honest empty state, dispatches quick task, and shows populated chart & warnings  1483ms
+   ✓ core Studio views > previews, validates, dispatches, and inspects tasks in RouterView  3836ms
+   ✓ core Studio views > runs BFT proposals, fault drills, chain verification, and drawers in ConsensusView  2082ms
+   ✓ core Studio views > encodes/decodes TOON and runs Graphlink context & vector deltas in CodecsView  1051ms
+ ✓ src/__tests__/ivv-regressions.test.tsx (16 tests) 9668ms
+   ✓ IV&V regression suite > renders singular counts and button-consistent placeholder copy in FabricView  1357ms
+   ✓ IV&V regression suite > uses singular block/signature copy, role="group" SVG, and keyboard row activation in ConsensusView  438ms
+   ✓ IV&V regression suite > supports keyboard Enter inspection on task history rows in RouterView  347ms
+   ✓ IV&V regression suite > enforces viewer RBAC on MCP/A2A, peer unreachable polarity, and audit quorum_failed polarity  799ms
+   ✓ IV&V regression suite > traps Tab focus and restores focus on close for Modal, Drawer, and CommandPalette  300ms
+   ✓ IV&V regression suite > reconnects SSE with backoff when closed and authenticated, and clears session when unauthenticated  632ms
+   ✓ IV&V regression suite > enforces operator+ RBAC on CodecsView actions and ProtocolsView HTTP voice probe  914ms
+   ✓ IV&V regression suite > renders review verdict, real USD cost, running/interrupted polarity, and legacy stage timings in RouterView  2259ms
+   ✓ IV&V regression suite > renders partial real USD cost, owned marketplace badge, modal publish errors, and plain Audit log heading  353ms
+   ✓ IV&V regression suite > covers v1.1.0 remediation edges across RouterView, ConsensusView, SandboxView, MemoryView, CodecsView, and ProtocolsView  1662ms
+ ✓ src/__tests__/regressions-v1-1-1.test.tsx (21 tests) 10275ms
+   ✓ 1.1.1 regression suite > lets only the top dialog react to Escape and Tab when a palette is open over a drawer  1109ms
+   ✓ 1.1.1 regression suite > exposes the command palette as a combobox with a listbox and a tracked active option  601ms
+   ✓ 1.1.1 regression suite > marks toggle buttons as pressed or not for screen readers  353ms
+   ✓ 1.1.1 regression suite > tells users outside the default workspace that tasks run on the local kernel  527ms
+   ✓ 1.1.1 regression suite > sends one request when a Settings form or confirm button is activated twice  1543ms
+   ✓ 1.1.1 regression suite > says that a password change revokes API keys, before and after the change  1660ms
+   ✓ 1.1.1 regression suite > labels the user list as node-wide and the model field by what the adapter needs  710ms
+   ✓ 1.1.1 regression suite > keeps the newly dispatched task on screen when an older history lookup answers late  1195ms
+   ✓ 1.1.1 regression suite > submits the account the transfer form shows, and refuses a transfer to the same account  508ms
+   ✓ 1.1.1 regression suite > marks chosen parent products as pressed in the publish dialog  351ms
+   ✓ 1.1.1 regression suite > drops a memory search reply that arrives after the query was cleared  495ms
+ ✓ src/__tests__/views-protocols-settings-app.test.tsx (3 tests) 9343ms
+   ✓ ProtocolsView, SettingsView, and App shell > exercises MCP, A2A & peers, Mesh, and Voice Loop in ProtocolsView  4494ms
+   ✓ ProtocolsView, SettingsView, and App shell > exercises all SettingsView tabs for admin and hides admin tab for viewer  3878ms
+   ✓ ProtocolsView, SettingsView, and App shell > boots App, connects SSE, handles shortcuts, switches views, and logs out cleanly  969ms
+ ✓ src/__tests__/components.test.tsx (8 tests) 5636ms
+   ✓ shared UI components > renders ToastHost with mounted aria-live region when empty, sticker, and dismisses  415ms
+   ✓ shared UI components > renders Primitives including CopyButton and PasswordMeter  311ms
+   ✓ shared UI components > navigates and executes actions in CommandPalette  1806ms
+   ✓ shared UI components > updates fault mode and rehabilitates arm in ArmInspectorDrawer  829ms
+   ✓ shared UI components > handles AuthScreen setup, login, register, validation, and status error  1817ms
+ ✓ src/__tests__/views-platform.test.tsx (3 tests) 6211ms
+   ✓ Memory, Sandbox, and Exchange views > creates, searches, pages, and deletes memories in MemoryView  3232ms
+   ✓ Memory, Sandbox, and Exchange views > executes built-in Wasm modules, shows out_of_fuel containment, and validates uploads  1220ms
+   ✓ Memory, Sandbox, and Exchange views > covers ExchangeView marketplace, x402, transfers, mandates, and journal proof  1757ms
+ ✓ src/__tests__/edge-cases.test.tsx (5 tests) 7004ms
+   ✓ regression, contract-shape, and edge-case tests > walks App through unauthenticated login, all 9 views, mobile nav, arm drawer, and SSE error  4885ms
+   ✓ regression, contract-shape, and edge-case tests > validates AuthScreen loading state, password length bounds, and tab switching  391ms
+   ✓ regression, contract-shape, and edge-case tests > renders exact Rust BFT fields (prev_hash, validator_name, evidence_hash_a/b) and failed verify  340ms
+   ✓ regression, contract-shape, and edge-case tests > renders exact Rust voice turn_result shape, Web Speech API, and invalid JSON errors in ProtocolsView  616ms
+   ✓ regression, contract-shape, and edge-case tests > handles ExchangeView empty states and SettingsView validation/empty states  766ms
+ ✓ src/__tests__/functional-shell-and-api.test.tsx (8 tests) 5489ms
+   ✓ functional: Studio shell flows > offers a skip link that moves focus to the main content  633ms
+   ✓ functional: Studio shell flows > treats the mobile navigation as a modal: focus moves in, stays in, and returns on Escape  1384ms
+   ✓ functional: Studio shell flows > closes only the command palette on Escape when the mobile navigation is open behind it  632ms
+   ✓ functional: Studio shell flows > does not leave the user menu open after the mobile navigation is closed with its Close button  1375ms
+   ✓ functional: Studio shell flows > closes the mobile navigation when Account & settings is chosen from it  495ms
+   ✓ functional: Studio shell flows > explains provider limits to a user who signed in to their own workspace  639ms
+ ✓ src/__tests__/vite-security.test.ts (4 tests) 18ms
+ ✓ src/__tests__/api.test.ts (6 tests) 26ms
+ ✓ src/__tests__/functional-error-states.test.tsx (12 tests) 21201ms
+   ✓ functional: error states are shown, not swallowed > App: shows why node status or arms could not be read and retries on request  3385ms
+   ✓ functional: error states are shown, not swallowed > FabricView: reports failed task loads and failed or unfinished quick routes  1949ms
+   ✓ functional: error states are shown, not swallowed > RouterView: reports failed loads, previews, lookups, and an invalid budget  3283ms
+   ✓ functional: error states are shown, not swallowed > ConsensusView: reports failed loads, proposals, and verification  1814ms
+   ✓ functional: error states are shown, not swallowed > ExchangeView: reports failed loads, purchases, transfers, mandates, and proofs  2037ms
+   ✓ functional: error states are shown, not swallowed > MemoryView: reports failed loads, saves, searches, paging, and deletes  1883ms
+   ✓ functional: error states are shown, not swallowed > SandboxView: rejects bad files and arguments and reports failed runs and uploads  1188ms
+   ✓ functional: error states are shown, not swallowed > CodecsView: validates inputs and reports failed codec runs and history  1052ms
+   ✓ functional: error states are shown, not swallowed > ProtocolsView: reports failed MCP, A2A, peer, mesh, and voice requests  2560ms
+   ✓ functional: error states are shown, not swallowed > SettingsView: reports failed loads and saves and lets destructive dialogs be cancelled  1906ms
+
+ Test Files  12 passed (12)
+      Tests  101 passed (101)
+   Start at  20:49:46
+   Duration  26.94s (transform 4.30s, setup 3.74s, collect 12.07s, tests 83.61s, environment 14.69s, prepare 3.35s)
+
+ % Coverage report from v8
+-------------------|---------|----------|---------|---------|-------------------
+File               | % Stmts | % Branch | % Funcs | % Lines | Uncovered Line #s 
+-------------------|---------|----------|---------|---------|-------------------
+All files          |    98.4 |    88.36 |   85.46 |    98.4 |                   
+ src               |   95.16 |    86.84 |   83.33 |   95.16 |                   
+  App.tsx          |   95.16 |    86.84 |   83.33 |   95.16 | ...82,536-538,701 
+ src/components    |   99.07 |    94.59 |   98.21 |   99.07 |                   
+  ...torDrawer.tsx |   99.57 |    94.23 |     100 |   99.57 | 76                
+  AuthScreen.tsx   |     100 |    95.55 |     100 |     100 | 117,144-155       
+  ...ndPalette.tsx |   98.95 |    93.65 |     100 |   98.95 | 137,210           
+  ...rBoundary.tsx |   97.72 |    85.71 |     100 |   97.72 | 50                
+  FabricMap.tsx    |   99.63 |    96.29 |     100 |   99.63 | 73                
+  Modal.tsx        |   96.35 |       86 |    87.5 |   96.35 | 27-28,54-55,71-73 
+  Primitives.tsx   |   99.19 |    98.78 |     100 |   99.19 | 291-292           
+  ToastHost.tsx    |     100 |      100 |     100 |     100 |                   
+ src/lib           |   99.83 |    98.01 |     100 |   99.83 |                   
+  api.ts           |     100 |    97.26 |     100 |     100 | ...34,216,238,610 
+  format.ts        |     100 |    98.91 |     100 |     100 | 130,297,357       
+  presets.ts       |     100 |      100 |     100 |     100 |                   
+  sse.ts           |     100 |    98.68 |     100 |     100 | 42                
+  theme.ts         |    91.3 |       80 |     100 |    91.3 | 16,31             
+  types.ts         |       0 |        0 |       0 |       0 |                   
+ src/views         |   98.32 |    83.77 |   74.67 |   98.32 |                   
+  CodecsView.tsx   |     100 |    90.43 |   85.71 |     100 | ...59,495,669-688 
+  ...ensusView.tsx |   98.19 |    84.29 |      85 |   98.19 | ...37,339-343,662 
+  ExchangeView.tsx |   98.07 |    81.66 |      62 |   98.07 | ...,974,1015,1018 
+  FabricView.tsx   |   97.72 |    76.36 |     100 |   97.72 | ...52,319,384,497 
+  MemoryView.tsx   |   97.08 |    84.07 |      90 |   97.08 | ...42,496,513,538 
+  ...ocolsView.tsx |   98.24 |    86.23 |   71.79 |   98.24 | ...94-396,590,637 
+  RouterView.tsx   |   98.34 |    82.37 |   77.27 |   98.34 | ...60,785,796,806 
+  SandboxView.tsx  |   97.51 |    88.19 |      80 |   97.51 | ...75,450,465,537 
+  SettingsView.tsx |   99.15 |    80.24 |   66.66 |   99.15 | ...75,583,785,812 
+-------------------|---------|----------|---------|---------|-------------------
+VITEST_EXIT=0
+=== CMD: node --check docs/site/data.js ===
+DOCS_DATA_EXIT=0
+=== CMD: node --check docs/site/app.js ===
+DOCS_APP_EXIT=0

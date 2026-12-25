@@ -1,0 +1,51 @@
+=== data.js summary ===
+Frozen: true
+ARMS: 8 [
+  'arm-coral',
+  'arm-nori',
+  'arm-vega',
+  'arm-kuro',
+  'arm-saffron',
+  'arm-pearl',
+  'arm-tide',
+  'arm-ember'
+]
+TIERS: 5 [ 5, 4, 3, 2, 1 ]
+CRATES: 9 [
+  'octopai-crypto',
+  'octopai-codec',
+  'octopai-bft',
+  'octopai-ledger',
+  'octopai-memory',
+  'octopai-sandbox',
+  'octopai-fabric',
+  'octopai-link',
+  'octopai-node'
+]
+ENDPOINTS: 77
+STUDIO_VIEWS: 9
+ECON_STEPS: 5
+WIRE_FORMATS: 5
+CONFIG_VARS: 61
+MATRIX: 34
+ERROR_CODES: 15
+TOON_PRESET[arms] valid JSON, keys=fabric,version,arms
+TOON_PRESET[mandate] valid JSON, keys=protocol,account_id,max_total_ukex,max_per_tx_ukex,ttl_seconds,allowed_categories
+TOON_PRESET[nested] valid JSON, keys=node_id,quorum,protocols,tags
+ARM arm-coral svg docs/site/assets/brand/svg/arm-coral.svg: exists=true
+ARM arm-nori svg docs/site/assets/brand/svg/arm-nori.svg: exists=true
+ARM arm-vega svg docs/site/assets/brand/svg/arm-vega.svg: exists=true
+ARM arm-kuro svg docs/site/assets/brand/svg/arm-kuro.svg: exists=true
+ARM arm-saffron svg docs/site/assets/brand/svg/arm-saffron.svg: exists=true
+ARM arm-pearl svg docs/site/assets/brand/svg/arm-pearl.svg: exists=true
+ARM arm-tide svg docs/site/assets/brand/svg/arm-tide.svg: exists=true
+ARM arm-ember svg docs/site/assets/brand/svg/arm-ember.svg: exists=true
+Claims in docs/site/index.html: [
+  '74',      '60',
+  '60',      '60',
+  '8-Crate', '60',
+  '60',      '8 Rust'
+]
+Claims in docs/site/data.js: [ '75', '75', '101', '60' ]
+Claims in docs/site/app.js: [ '60', '74', '74', '74', '60', '60' ]
+EXIT=0

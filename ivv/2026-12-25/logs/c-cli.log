@@ -1,0 +1,1034 @@
+=== 1. Offline CLI subcommands ===
+$ /tmp/ivv-target-c/debug/octopai-cli --help
+Inspect, route, verify, and encode payloads on an OctopAI cognitive fabric
+
+Usage: octopai-cli [OPTIONS] <COMMAND>
+
+Commands:
+  status           Print live node status
+  agent-card       Print the node's A2A 1.0 Agent Card
+  arms             List registered arms and BFT quorum
+  route            Route a cognitive task through the fabric
+  verify           Verify the BFT chain and KeyExchange ledger invariants
+  toon-encode      Encode a JSON string to TOON (offline)
+  toon-decode      Decode a TOON string to JSON (offline)
+  delta            Compute a Graphlink v2 semantic context delta between two strings (offline)
+  keygen-master    Generate a fresh 32-byte (64-hex) master key for OCTOPAI_MASTER_KEY
+  keygen-identity  Generate and display a new hybrid Ed25519 + ML-DSA-65 public identity (offline)
+  links            Make keys and certificates for direct links between devices (offline)
+  help             Print this message or the help of the given subcommand(s)
+
+Options:
+      --url <URL>          OctopAI node base URL [env: OCTOPAI_URL=] [default: http://127.0.0.1:8080]
+      --api-key <API_KEY>  Optional API key (oct_...) for authenticated commands [env: OCTOPAI_API_KEY=]
+  -h, --help               Print help
+  -V, --version            Print version
+EXIT=0
+
+$ /tmp/ivv-target-c/debug/octopai-cli --version
+octopai-cli 1.1.1
+EXIT=0
+
+$ /tmp/ivv-target-c/debug/octopai-cli health
+[STDERR] error: unrecognized subcommand 'health'
+
+  tip: some similar subcommands exist: 'delta', 'help'
+
+Usage: octopai-cli [OPTIONS] <COMMAND>
+
+For more information, try '--help'.
+EXIT=2
+
+$ /tmp/ivv-target-c/debug/octopai-cli toon-encode {"arms":[{"id":"arm-coral","tier":"core"}]}
+{
+  "toon": "arms[1]{id,tier}:\n  arm-coral,core",
+  "json_bytes": 77,
+  "toon_bytes": 34,
+  "bytes_saved_pct": 55.84,
+  "json_est_tokens": 28,
+  "toon_est_tokens": 16,
+  "tokens_saved_pct": 42.86,
+  "roundtrip_lossless": true,
+  "elapsed_us": 95
+}
+EXIT=0
+
+$ /tmp/ivv-target-c/debug/octopai-cli toon-decode arms[1]{id,tier}:
+  arm-coral,core
+{
+  "arms": [
+    {
+      "id": "arm-coral",
+      "tier": "core"
+    }
+  ]
+}
+EXIT=0
+
+$ /tmp/ivv-target-c/debug/octopai-cli delta v1 quorum v1 quorum with 8 arms --mode i8
+{
+  "vector_stats": {
+    "packet_b64": "R0xLMgEAAAEAAA0AAAAMijU7zfF9Z/83owAWBAoCEwgHNAwmKAQF4viBVR6BCB4eqx+6CA==",
+    "raw_bytes": 1024,
+    "compressed_bytes": 52,
+    "saved_pct": 94.92,
+    "compression_ratio": 19.69,
+    "dimensions": 256,
+    "kept_dims": 13,
+    "pruned_dims": 243,
+    "sparsity_pct": 94.92,
+    "cosine_similarity": 0.999996,
+    "rmse": 0.000176,
+    "max_abs_error": 0.001079,
+    "blake3": "3b52c7b45e75f9f0afd6c74c6732a575c0e9e43aeba456263453138deb308ef2",
+    "mode": "i8",
+    "encode_us": 27,
+    "decode_us": 22
+  },
+  "text_raw_bytes": 21,
+  "text_delta_bytes": 54,
+  "text_saved_pct": -157.14,
+  "added_segments": [
+    "v1 quorum with 8 arms"
+  ],
+  "removed_count": 1,
+  "unchanged_count": 0,
+  "semantic_drift": 0.2155
+}
+EXIT=0
+
+$ /tmp/ivv-target-c/debug/octopai-cli keygen-master
+3b576d3c1dfaa75b9f19ddf7319ae21bdec41298e093e0e43638700480eb686d
+EXIT=0
+
+$ /tmp/ivv-target-c/debug/octopai-cli keygen-identity
+{
+  "did": "did:key:z6MkjHNpgM98dYFQBNFJggiBbEavGe4CwTSanqdjPrqkrhq7",
+  "ed25519_public_key_hex": "47c24a2ce2eea753c85162a1bdc2738c702d66f23c93130654fa826f3bab9d1e",
+  "ml_dsa_65_fingerprint": "blake3:3671222d43ee2d46"
+}
+EXIT=0
+
+$ /tmp/ivv-target-c/debug/octopai-cli links --help
+Make keys and certificates for direct links between devices (offline)
+
+Usage: octopai-cli links <COMMAND>
+
+Commands:
+  fleet-key   Make a fleet key. Keep it offline; it is needed only to enrol devices
+  device-key  Make a device key on the device itself, and print its public key
+  issue       Sign a certificate that enrols a device
+  help        Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help  Print help
+EXIT=0
+
+$ /tmp/ivv-target-c/debug/octopai-cli links fleet-key --out /tmp/octo_cli_links_3r5ho9m8/fleet.key --public /tmp/octo_cli_links_3r5ho9m8/fleet.json
+Fleet key written. Copy /tmp/octo_cli_links_3r5ho9m8/fleet.json to every device.
+EXIT=0
+
+$ /tmp/ivv-target-c/debug/octopai-cli links device-key --out /tmp/octo_cli_links_3r5ho9m8/device.key
+Device ID:  4959713e3f547152
+Public key: d7c7da4be0514ec76475edf2a2bdb05f754bb6ebb4f23ea4d08f4b09f91c5253
+EXIT=0
+
+$ /tmp/ivv-target-c/debug/octopai-cli links issue --fleet-key /tmp/octo_cli_links_3r5ho9m8/fleet.key --name node-alpha --role node --device d7c7da4be0514ec76475edf2a2bdb05f754bb6ebb4f23ea4d08f4b09f91c5253 --days 30 --out /tmp/octo_cli_links_3r5ho9m8/node-alpha.json
+Certificate for node-alpha (4959713e3f547152) written to /tmp/octo_cli_links_3r5ho9m8/node-alpha.json.
+EXIT=0
+
+=== 2. Online CLI subcommands against live octopai-node ===
+$ /tmp/ivv-target-c/debug/octopai-cli status
+{
+  "allow_public_registration": true,
+  "arms_healthy": 8,
+  "arms_quarantined": 0,
+  "arms_total": 8,
+  "author": "Ash Mozano, Lars Mæhlum",
+  "bft_fault_tolerance_f": 2,
+  "bft_height": 0,
+  "bft_quorum_size": 6,
+  "fabric_name": "keyexchange-local",
+  "latency_ms": {
+    "budget_ms": 300,
+    "last": null,
+    "p50": null,
+    "p95": null,
+    "p99": null,
+    "samples": 0
+  },
+  "ledger_balanced": true,
+  "ledger_entries": 9,
+  "ledger_head_hash": "c6946f3a33b732a2321a34b18273174fe224005fb07cd1c3fb784692d54c29f6",
+  "memory_total": 0,
+  "name": "OctopAI",
+  "node_did": "did:key:z6Mkgt79BUyaG4Djzb1DRABsgfzgVSCa7aR3m8U9ohb48WoD",
+  "node_id": "node-alpha",
+  "pq_algorithm": "ML-DSA-65 (FIPS 204) + Ed25519",
+  "pq_public_key_fingerprint": "blake3:c048cd2a3f627c9c",
+  "products_total": 0,
+  "protocols": {
+    "a2a": "1.0",
+    "ap2": "1.0",
+    "graphlink": "2.0",
+    "mcp": "2026-07-28",
+    "toon": "1.0",
+    "x402": "1.0"
+  },
+  "setup_required": true,
+  "started_at": "2026-12-25T20:41:45.909998886+00:00",
+  "tasks_total": 0,
+  "tls_enabled": false,
+  "uptime_ms": 1465,
+  "version": "1.1.1",
+  "wasm_runs_total": 0
+}
+EXIT=0
+
+$ /tmp/ivv-target-c/debug/octopai-cli agent-card
+{
+  "capabilities": {
+    "pushNotifications": false,
+    "stateTransitionHistory": true,
+    "streaming": false
+  },
+  "defaultInputModes": [
+    "text/plain",
+    "application/json"
+  ],
+  "defaultOutputModes": [
+    "text/plain",
+    "application/json",
+    "text/toon"
+  ],
+  "description": "Byzantine fault tolerant distributed cognitive routing fabric with tiered memory, TOON/Graphlink v2 codecs, Wasm sandbox, and KeyExchange accounting.",
+  "documentationUrl": "http://127.0.0.1:8080/docs/",
+  "identity": {
+    "did": "did:key:z6Mkgt79BUyaG4Djzb1DRABsgfzgVSCa7aR3m8U9ohb48WoD",
+    "fabric": "keyexchange-local",
+    "postQuantum": "ML-DSA-65 (FIPS 204) + Ed25519",
+    "pqFingerprint": "blake3:c048cd2a3f627c9c"
+  },
+  "name": "OctopAI (node-alpha)",
+  "protocolVersion": "1.0",
+  "provider": {
+    "author": "Ash Mozano, Lars Mæhlum",
+    "organization": "KeyExchange.org",
+    "url": "https://keyexchange.org"
+  },
+  "securitySchemes": {
+    "bearerAuth": {
+      "description": "OctopAI API key (oct_...)",
+      "scheme": "bearer",
+      "type": "http"
+    }
+  },
+  "skills": [
+    {
+      "description": "Autonomous Coral arm (reason) executing within the core tier.",
+      "id": "arm-coral",
+      "name": "Coral — Reasoning & Planning",
+      "tags": [
+        "reason",
+        "plan",
+        "summarize",
+        "analyze"
+      ]
+    },
+    {
+      "description": "Autonomous Nori arm (memory) executing within the edge tier.",
+      "id": "arm-nori",
+      "name": "Nori — Memory & Recall",
+      "tags": [
+        "memory",
+        "recall",
+        "rag",
+        "index"
+      ]
+    },
+    {
+      "description": "Autonomous Vega arm (route) executing within the edge tier.",
+      "id": "arm-vega",
+      "name": "Vega — Signal & Topology",
+      "tags": [
+        "route",
+        "probe",
+        "classify",
+        "telemetry"
+      ]
+    },
+    {
+      "description": "Autonomous Kuro arm (guard) executing within the enclave tier.",
+      "id": "arm-kuro",
+      "name": "Kuro — Consensus & Trust",
+      "tags": [
+        "verify",
+        "bft",
+        "audit",
+        "policy"
+      ]
+    },
+    {
+      "description": "Autonomous Saffron arm (ledger) executing within the core tier.",
+      "id": "arm-saffron",
+      "name": "Saffron — Clearing & Pricing",
+      "tags": [
+        "settle",
+        "price",
+        "ledger",
+        "mandate"
+      ]
+    },
+    {
+      "description": "Autonomous Pearl arm (codec) executing within the edge tier.",
+      "id": "arm-pearl",
+      "name": "Pearl — Graphlink & TOON",
+      "tags": [
+        "compress",
+        "toon",
+        "graphlink",
+        "delta"
+      ]
+    },
+    {
+      "description": "Autonomous Tide arm (tools) executing within the cloud tier.",
+      "id": "arm-tide",
+      "name": "Tide — MCP & A2A Bridge",
+      "tags": [
+        "mcp",
+        "a2a",
+        "tools",
+        "federate"
+      ]
+    },
+    {
+      "description": "Autonomous Ember arm (sandbox) executing within the enclave tier.",
+      "id": "arm-ember",
+      "name": "Ember — Wasm Edge Compute",
+      "tags": [
+        "wasm",
+        "compute",
+        "sandbox",
+        "transform"
+      ]
+    }
+  ],
+  "url": "http://127.0.0.1:8080/a2a",
+  "version": "1.1.1"
+}
+EXIT=0
+
+$ curl -sS -c /tmp/cli_cj http://127.0.0.1:8080/api/v1/auth/csrf
+{"csrf_token":"9163aa2da3997a446f84574fd2d1c0b28866e50da62b4fa5b7bdb8fd33009675"}
+EXIT=0
+
+$ curl -sS -b /tmp/cli_cj -c /tmp/cli_cj -X POST -H X-CSRF-Token: 9163aa2da3997a446f84574fd2d1c0b28866e50da62b4fa5b7bdb8fd33009675 -H Content-Type: application/json -d {"username":"cliadmin","password":"cli-admin-strong-pass-2026!"} http://127.0.0.1:8080/api/v1/auth/setup
+{"csrf_token":"fb3574f6f088a6e9e1a3a746864d99b788b3cf119f27bec91e4e1b1e41f5d53b","user":{"created_at":"2026-12-25T20:41:47.685763014+00:00","display_name":"cliadmin","id":"usr_5e5ed429dfe34aa8b31495a2c1e2c181","role":"admin","username":"cliadmin","wallet_id":"acct:operator","workspace_id":"ws_default"}}
+EXIT=0
+
+$ curl -sS -b /tmp/cli_cj -X POST -H X-CSRF-Token: fb3574f6f088a6e9e1a3a746864d99b788b3cf119f27bec91e4e1b1e41f5d53b -H Content-Type: application/json -d {"label":"cli","role":"operator"} http://127.0.0.1:8080/api/v1/auth/api-keys
+{"created_at":"2026-12-25T20:41:47.698730081+00:00","id":"key_04444ce79c5945f3afc59c113e327e21","key":"oct_j0gT96i9U0XTehhs5Qewget7kyFTMyaG1V3gHu-cngQ","label":"cli","prefix":"oct_j0gT96i9","role":"operator"}
+EXIT=0
+
+$ /tmp/ivv-target-c/debug/octopai-cli arms
+{
+  "arms": [
+    {
+      "accent": "#F06449",
+      "avg_latency_ms": null,
+      "balance_ukex": 25000000,
+      "base_cost_ukex": 1200,
+      "capabilities": [
+        "reason",
+        "plan",
+        "summarize",
+        "analyze"
+      ],
+      "circuit_state": "closed",
+      "did": "did:key:z6Mkkuv54xx5qBPzbCL9xZGuCpBfyoV2kevSWsvMLTm9tLnM",
+      "emoji": "🧠",
+      "endpoint_url": null,
+      "fault_mode": "none",
+      "id": "arm-coral",
+      "last_active_at": null,
+      "name": "Coral",
+      "public_key_hex": "5ffa37d834f55d450671c21db5c4e9184e6aee20c4da691eadd55d267c65d9ea",
+      "role": "reason",
+      "specialty": "Reasoning & Planning",
+      "stake_ukex": 10000000,
+      "status": "healthy",
+      "tasks_completed": 0,
+      "tasks_failed": 0,
+      "tier": "core",
+      "trust_score": 0.95,
+      "wallet_id": "acct:arm-coral"
+    },
+    {
+      "accent": "#10B981",
+      "avg_latency_ms": null,
+      "balance_ukex": 25000000,
+      "base_cost_ukex": 600,
+      "capabilities": [
+        "memory",
+        "recall",
+        "rag",
+        "index"
+      ],
+      "circuit_state": "closed",
+      "did": "did:key:z6MktdgqRR9yZ4CV7en5waMzerYTaoa6jpeLub58yEu6qhB6",
+      "emoji": "🌿",
+      "endpoint_url": null,
+      "fault_mode": "none",
+      "id": "arm-nori",
+      "last_active_at": null,
+      "name": "Nori",
+      "public_key_hex": "d2af7495935dc7d4cfe526fed5b5547624409d37a3a1a9f8d0062bff2340c179",
+      "role": "memory",
+      "specialty": "Memory & Recall",
+      "stake_ukex": 10000000,
+      "status": "healthy",
+      "tasks_completed": 0,
+      "tasks_failed": 0,
+      "tier": "edge",
+      "trust_score": 0.95,
+      "wallet_id": "acct:arm-nori"
+    },
+    {
+      "accent": "#06B6D4",
+      "avg_latency_ms": null,
+      "balance_ukex": 25000000,
+      "base_cost_ukex": 400,
+      "capabilities": [
+        "route",
+        "probe",
+        "classify",
+        "telemetry"
+      ],
+      "circuit_state": "closed",
+      "did": "did:key:z6MkfyUcjtzgD63BHQXzk4wk2h1dBmfPkNRZRBenthBRdS4a",
+      "emoji": "🧭",
+      "endpoint_url": null,
+      "fault_mode": "none",
+      "id": "arm-vega",
+      "last_active_at": null,
+      "name": "Vega",
+      "public_key_hex": "1699536cee77ebbaf6e97614dd6e048bd75b69eaa0bbc9f1614951c5b7be9133",
+      "role": "route",
+      "specialty": "Signal & Topology",
+      "stake_ukex": 10000000,
+      "status": "healthy",
+      "tasks_completed": 0,
+      "tasks_failed": 0,
+      "tier": "edge",
+      "trust_score": 0.95,
+      "wallet_id": "acct:arm-vega"
+    },
+    {
+      "accent": "#6366F1",
+      "avg_latency_ms": null,
+      "balance_ukex": 25000000,
+      "base_cost_ukex": 900,
+      "capabilities": [
+        "verify",
+        "bft",
+        "audit",
+        "policy"
+      ],
+      "circuit_state": "closed",
+      "did": "did:key:z6MkjH8qWA58fsT2N9meNVJsPaH1Mt4d291BDm5YNSwH8GzA",
+      "emoji": "🛡️",
+      "endpoint_url": null,
+      "fault_mode": "none",
+      "id": "arm-kuro",
+      "last_active_at": null,
+      "name": "Kuro",
+      "public_key_hex": "47b279d8f0d0a757e18f32dad1e8b68da584481cc9d80a9d95b200355ac419a7",
+      "role": "guard",
+      "specialty": "Consensus & Trust",
+      "stake_ukex": 10000000,
+      "status": "healthy",
+      "tasks_completed": 0,
+      "tasks_failed": 0,
+      "tier": "enclave",
+      "trust_score": 0.95,
+      "wallet_id": "acct:arm-kuro"
+    },
+    {
+      "accent": "#F59E0B",
+      "avg_latency_ms": null,
+      "balance_ukex": 25000000,
+      "base_cost_ukex": 500,
+      "capabilities": [
+        "settle",
+        "price",
+        "ledger",
+        "mandate"
+      ],
+      "circuit_state": "closed",
+      "did": "did:key:z6MkprceNY1zE8iMwv6uY5iVDVGVo3Zn6QJtzTwRHtMtLmAj",
+      "emoji": "⚖️",
+      "endpoint_url": null,
+      "fault_mode": "none",
+      "id": "arm-saffron",
+      "last_active_at": null,
+      "name": "Saffron",
+      "public_key_hex": "9a90851e44ce117255c8f7243004dfdb56beefe8298935c8a3a8e6d904923acc",
+      "role": "ledger",
+      "specialty": "Clearing & Pricing",
+      "stake_ukex": 10000000,
+      "status": "healthy",
+      "tasks_completed": 0,
+      "tasks_failed": 0,
+      "tier": "core",
+      "trust_score": 0.95,
+      "wallet_id": "acct:arm-saffron"
+    },
+    {
+      "accent": "#A855F7",
+      "avg_latency_ms": null,
+      "balance_ukex": 25000000,
+      "base_cost_ukex": 350,
+      "capabilities": [
+        "compress",
+        "toon",
+        "graphlink",
+        "delta"
+      ],
+      "circuit_state": "closed",
+      "did": "did:key:z6MkrQ9NRYzusSHtG3Jcvq44Z42UWQ5co3XSQ5JpNqNo3Cwc",
+      "emoji": "🫧",
+      "endpoint_url": null,
+      "fault_mode": "none",
+      "id": "arm-pearl",
+      "last_active_at": null,
+      "name": "Pearl",
+      "public_key_hex": "b17ff3f1cd31d831f414ac2eb3b9acbb85bdc5338c417e896e5679c06eecd9bb",
+      "role": "codec",
+      "specialty": "Graphlink & TOON",
+      "stake_ukex": 10000000,
+      "status": "healthy",
+      "tasks_completed": 0,
+      "tasks_failed": 0,
+      "tier": "edge",
+      "trust_score": 0.95,
+      "wallet_id": "acct:arm-pearl"
+    },
+    {
+      "accent": "#0EA5E9",
+      "avg_latency_ms": null,
+      "balance_ukex": 25000000,
+      "base_cost_ukex": 700,
+      "capabilities": [
+        "mcp",
+        "a2a",
+        "tools",
+        "federate"
+      ],
+      "circuit_state": "closed",
+      "did": "did:key:z6MkpjHSXe6PDLKSxmWnBmf5D84Ps38BDTxFNVqw7E21Mw38",
+      "emoji": "🌊",
+      "endpoint_url": null,
+      "fault_mode": "none",
+      "id": "arm-tide",
+      "last_active_at": null,
+      "name": "Tide",
+      "public_key_hex": "98afbd760f5898fecb29e59a3cde52cc47f0f1ce53c9419cf7a7c37d86974513",
+      "role": "tools",
+      "specialty": "MCP & A2A Bridge",
+      "stake_ukex": 10000000,
+      "status": "healthy",
+      "tasks_completed": 0,
+      "tasks_failed": 0,
+      "tier": "cloud",
+      "trust_score": 0.95,
+      "wallet_id": "acct:arm-tide"
+    },
+    {
+      "accent": "#F43F5E",
+      "avg_latency_ms": null,
+      "balance_ukex": 25000000,
+      "base_cost_ukex": 800,
+      "capabilities": [
+        "wasm",
+        "compute",
+        "sandbox",
+        "transform"
+      ],
+      "circuit_state": "closed",
+      "did": "did:key:z6MkmBghPajZM35cwipQ5FsNfa9Yj5cGkwAwJsPK2EEHoe1w",
+      "emoji": "🔥",
+      "endpoint_url": null,
+      "fault_mode": "none",
+      "id": "arm-ember",
+      "last_active_at": null,
+      "name": "Ember",
+      "public_key_hex": "640463a9e41ce5a46e980208948ed1ad0c2bc3a0f7eeb885e92522d761a77d7a",
+      "role": "sandbox",
+      "specialty": "Wasm Edge Compute",
+      "stake_ukex": 10000000,
+      "status": "healthy",
+      "tasks_completed": 0,
+      "tasks_failed": 0,
+      "tier": "enclave",
+      "trust_score": 0.95,
+      "wallet_id": "acct:arm-ember"
+    }
+  ],
+  "quorum": {
+    "can_finalize": true,
+    "f": 2,
+    "healthy": 8,
+    "n": 8,
+    "quarantined": 0,
+    "required": 6
+  }
+}
+EXIT=0
+
+$ /tmp/ivv-target-c/debug/octopai-cli route Summarize BFT quorum rules --strategy balanced
+{
+  "bft_round": {
+    "committed": true,
+    "created_at": "2026-12-25T20:41:47.723710054+00:00",
+    "elapsed_us": 14245,
+    "failure_reason": null,
+    "fast_path": true,
+    "final_view": 0,
+    "height": 1,
+    "id": "rnd_acffc0c5dfe940709ca5b6ad9b95c917",
+    "precommits": [
+      {
+        "block_hash": "4b65e4552a12882f2a5aa8959307d5c234451f848b29a7c378b48de22631fe44",
+        "height": 1,
+        "outcome": "accepted",
+        "phase": "precommit",
+        "pubkey_hex": "5ffa37d834f55d450671c21db5c4e9184e6aee20c4da691eadd55d267c65d9ea",
+        "signature_hex": "1daceadaa672f63ed7a6853bbf612006ad5c938860d7b365fcb45d017d71342429d420c6bcc5fbb2890554063c83f0942f43b78c083bdc5ef822cc0443088701",
+        "valid": true,
+        "validator_id": "arm-coral",
+        "validator_name": "Coral",
+        "view": 0
+      },
+      {
+        "block_hash": "4b65e4552a12882f2a5aa8959307d5c234451f848b29a7c378b48de22631fe44",
+        "height": 1,
+        "outcome": "accepted",
+        "phase": "precommit",
+        "pubkey_hex": "d2af7495935dc7d4cfe526fed5b5547624409d37a3a1a9f8d0062bff2340c179",
+        "signature_hex": "f9e7b67225e5506a281e46374aab154beadde0ef71eced3c08f2fdac51248668e1f1844158cc387b4caf74f63972495f2a3dd48db3c7196fafc090306717d700",
+        "valid": true,
+        "validator_id": "arm-nori",
+        "validator_name": "Nori",
+        "view": 0
+      },
+      {
+        "block_hash": "4b65e4552a12882f2a5aa8959307d5c234451f848b29a7c378b48de22631fe44",
+        "height": 1,
+        "outcome": "accepted",
+        "phase": "precommit",
+        "pubkey_hex": "1699536cee77ebbaf6e97614dd6e048bd75b69eaa0bbc9f1614951c5b7be9133",
+        "signature_hex": "e510a08e13182f28dfc97a0bd69c6a361e14238737d52e0af3579283239a82bb6fadde16f4bd16239625b491b52da153865397738c0f43836da1f3ae53512e0a",
+        "valid": true,
+        "validator_id": "arm-vega",
+        "validator_name": "Vega",
+        "view": 0
+      },
+      {
+        "block_hash": "4b65e4552a12882f2a5aa8959307d5c234451f848b29a7c378b48de22631fe44",
+        "height": 1,
+        "outcome": "accepted",
+        "phase": "precommit",
+        "pubkey_hex": "47b279d8f0d0a757e18f32dad1e8b68da584481cc9d80a9d95b200355ac419a7",
+        "signature_hex": "0f246088461bc5fc1f2f44d5fa2935d53a3eeb6ac9a409332567a7f9d2faa41e0194855fb7f3f1163ecb84d18077e3ab01918aa86307ea3eec4b15db8c105005",
+        "valid": true,
+        "validator_id": "arm-kuro",
+        "validator_name": "Kuro",
+        "view": 0
+      },
+      {
+        "block_hash": "4b65e4552a12882f2a5aa8959307d5c234451f848b29a7c378b48de22631fe44",
+        "height": 1,
+        "outcome": "accepted",
+        "phase": "precommit",
+        "pubkey_hex": "9a90851e44ce117255c8f7243004dfdb56beefe8298935c8a3a8e6d904923acc",
+        "signature_hex": "d58e29098302cd0634eba36dfe14b7d3773413730fba57410f68fb66395243875f991c5e52cbdd4bd4a6eaa268937e4fac7cf82fc9d429a05433074b61e47a0d",
+        "valid": true,
+        "validator_id": "arm-saffron",
+        "validator_name": "Saffron",
+        "view": 0
+      },
+      {
+        "block_hash": "4b65e4552a12882f2a5aa8959307d5c234451f848b29a7c378b48de22631fe44",
+        "height": 1,
+        "outcome": "accepted",
+        "phase": "precommit",
+        "pubkey_hex": "b17ff3f1cd31d831f414ac2eb3b9acbb85bdc5338c417e896e5679c06eecd9bb",
+        "signature_hex": "cc2cdb025e1d18d0f64fd5fdad8e956d4bb07a49c5e6f3dc914ecd762439f0f2be0919c8339ed7c617b9d13bb60f5a6849f3dc488f4acd4b345b464fcab69603",
+        "valid": true,
+        "validator_id": "arm-pearl",
+        "validator_name": "Pearl",
+        "view": 0
+      },
+      {
+        "block_hash": "4b65e4552a12882f2a5aa8959307d5c234451f848b29a7c378b48de22631fe44",
+        "height": 1,
+        "outcome": "accepted",
+        "phase": "precommit",
+        "pubkey_hex": "98afbd760f5898fecb29e59a3cde52cc47f0f1ce53c9419cf7a7c37d86974513",
+        "signature_hex": "91d71829296d77b1e8e16249c611225f78ffc77165633345086f066e876b6ecb0e87a31329f8fe684097bdb27a1840c518c5e50babe5420da9fe138cb7048908",
+        "valid": true,
+        "validator_id": "arm-tide",
+        "validator_name": "Tide",
+        "view": 0
+      },
+      {
+        "block_hash": "4b65e4552a12882f2a5aa8959307d5c234451f848b29a7c378b48de22631fe44",
+        "height": 1,
+        "outcome": "accepted",
+        "phase": "precommit",
+        "pubkey_hex": "640463a9e41ce5a46e980208948ed1ad0c2bc3a0f7eeb885e92522d761a77d7a",
+        "signature_hex": "1ac646367ab0a10816439ef73dc4352288d82e9ad906df031a96a81d604460b24fa9c84c4aa79f1c31ca117d147a0e0b3dace22008fdec46374ecdb76fcf2809",
+        "valid": true,
+        "validator_id": "arm-ember",
+        "validator_name": "Ember",
+        "view": 0
+      }
+    ],
+    "precommits_valid": 8,
+    "prevotes": [
+      {
+        "block_hash": "4b65e4552a12882f2a5aa8959307d5c234451f848b29a7c378b48de22631fe44",
+        "height": 1,
+        "outcome": "accepted",
+        "phase": "prevote",
+        "pubkey_hex": "5ffa37d834f55d450671c21db5c4e9184e6aee20c4da691eadd55d267c65d9ea",
+        "signature_hex": "586b3ef91030bc574af651943dfb329ce650bd981dc8b569431890441e7980b40b92d864b138dfca7287cf5680d1a86a4293faed62fe6f2b601de661117bf80f",
+        "valid": true,
+        "validator_id": "arm-coral",
+        "validator_name": "Coral",
+        "view": 0
+      },
+      {
+        "block_hash": "4b65e4552a12882f2a5aa8959307d5c234451f848b29a7c378b48de22631fe44",
+        "height": 1,
+        "outcome": "accepted",
+        "phase": "prevote",
+        "pubkey_hex": "d2af7495935dc7d4cfe526fed5b5547624409d37a3a1a9f8d0062bff2340c179",
+        "signature_hex": "80703b97db546486d0243e871c69ef4c6eca0a9d14d4a2a6952e1a04ca91db06eeed6070867c8379f6e0684807750c48ca7cd7726b3b857ea56829c6aecc2d07",
+        "valid": true,
+        "validator_id": "arm-nori",
+        "validator_name": "Nori",
+        "view": 0
+      },
+      {
+        "block_hash": "4b65e4552a12882f2a5aa8959307d5c234451f848b29a7c378b48de22631fe44",
+        "height": 1,
+        "outcome": "accepted",
+        "phase": "prevote",
+        "pubkey_hex": "1699536cee77ebbaf6e97614dd6e048bd75b69eaa0bbc9f1614951c5b7be9133",
+        "signature_hex": "216ac6bf1fffebad336c5afe3cf9e04cd3bb0da0f7d9bb80bd02aa8d1cff7db05915c3bdbabd7a9bd7f198df324f4d8f5791afe506054a95e8622501f1562409",
+        "valid": true,
+        "validator_id": "arm-vega",
+        "validator_name": "Vega",
+        "view": 0
+      },
+      {
+        "block_hash": "4b65e4552a12882f2a5aa8959307d5c234451f848b29a7c378b48de22631fe44",
+        "height": 1,
+        "outcome": "accepted",
+        "phase": "prevote",
+        "pubkey_hex": "47b279d8f0d0a757e18f32dad1e8b68da584481cc9d80a9d95b200355ac419a7",
+        "signature_hex": "0790172779feb02ad244531c8ba178dee197066f5b3b9f65cfc757fa2e96ee8b95cc589843f34c30023db779992320f9638d6e8fa06a0f811cf351f05c36230f",
+        "valid": true,
+        "validator_id": "arm-kuro",
+        "validator_name": "Kuro",
+        "view": 0
+      },
+      {
+        "block_hash": "4b65e4552a12882f2a5aa8959307d5c234451f848b29a7c378b48de22631fe44",
+        "height": 1,
+        "outcome": "accepted",
+        "phase": "prevote",
+        "pubkey_hex": "9a90851e44ce117255c8f7243004dfdb56beefe8298935c8a3a8e6d904923acc",
+        "signature_hex": "7c6c722ddca42be4af995fb21db07533b02043764380de47cf48a9120580c15724257e0c780fb782f8527ca02e35df20333f588933314215360dc46e78b3f603",
+        "valid": true,
+        "validator_id": "arm-saffron",
+        "validator_name": "Saffron",
+        "view": 0
+      },
+      {
+        "block_hash": "4b65e4552a12882f2a5aa8959307d5c234451f848b29a7c378b48de22631fe44",
+        "height": 1,
+        "outcome": "accepted",
+        "phase": "prevote",
+        "pubkey_hex": "b17ff3f1cd31d831f414ac2eb3b9acbb85bdc5338c417e896e5679c06eecd9bb",
+        "signature_hex": "cdd1b858ad2d1e26b73a34d55493ac9db05b78dce7c1f0da7eb09038da685dfd707b810b41c9a76b7b68d1f8bd555d26496a8d2656a3acd466d7490f3000ed03",
+        "valid": true,
+        "validator_id": "arm-pearl",
+        "validator_name": "Pearl",
+        "view": 0
+      },
+      {
+        "block_hash": "4b65e4552a12882f2a5aa8959307d5c234451f848b29a7c378b48de22631fe44",
+        "height": 1,
+        "outcome": "accepted",
+        "phase": "prevote",
+        "pubkey_hex": "98afbd760f5898fecb29e59a3cde52cc47f0f1ce53c9419cf7a7c37d86974513",
+        "signature_hex": "23a39de27332f00bd70795cb908d84ec38b38a3659424bc8dea76b1f0cc01ead148545a6800169a28019ddb9351e38c7fdf33b12377744b0d4c6460a60c84902",
+        "valid": true,
+        "validator_id": "arm-tide",
+        "validator_name": "Tide",
+        "view": 0
+      },
+      {
+        "block_hash": "4b65e4552a12882f2a5aa8959307d5c234451f848b29a7c378b48de22631fe44",
+        "height": 1,
+        "outcome": "accepted",
+        "phase": "prevote",
+        "pubkey_hex": "640463a9e41ce5a46e980208948ed1ad0c2bc3a0f7eeb885e92522d761a77d7a",
+        "signature_hex": "d29db3c21083f88d8e5e64e21cd6edfd24fc6dc63d51339ed994880541d8ee37d06714ab50df488da042f40eec313f8cfef70744d1d3f6be5c002861b2d85e0c",
+        "valid": true,
+        "validator_id": "arm-ember",
+        "validator_name": "Ember",
+        "view": 0
+      }
+    ],
+    "prevotes_valid": 8,
+    "proposed_hash": "4b65e4552a12882f2a5aa8959307d5c234451f848b29a7c378b48de22631fe44",
+    "proposer_id": "arm-coral",
+    "quorum_required": 6,
+    "topic": "task.bft",
+    "validator_count": 8,
+    "view_changes": [],
+    "views_attempted": 1
+  },
+  "candidates": [
+    {
+      "arm_id": "arm-kuro",
+      "arm_name": "Kuro",
+      "capability_component": 0.38,
+      "cost_component": 0.0487,
+      "eligible": true,
+      "exclusion_reason": null,
+      "latency_component": 0.098,
+      "locality_component": 0.1,
+      "total_score": 0.8547,
+      "trust_component": 0.228
+    },
+    {
+      "arm_id": "arm-pearl",
+      "arm_name": "Pearl",
+      "capability_component": 0.076,
+      "cost_component": 0.1045,
+      "eligible": true,
+      "exclusion_reason": null,
+      "latency_component": 0.119,
+      "locality_component": 0.088,
+      "total_score": 0.6155,
+      "trust_component": 0.228
+    },
+    {
+      "arm_id": "arm-vega",
+      "arm_name": "Vega",
+      "capability_component": 0.076,
+      "cost_component": 0.0994,
+      "eligible": true,
+      "exclusion_reason": null,
+      "latency_component": 0.119,
+      "locality_component": 0.088,
+      "total_score": 0.6104,
+      "trust_component": 0.228
+    },
+    {
+      "arm_id": "arm-coral",
+      "arm_name": "Coral",
+      "capability_component": 0.171,
+      "cost_component": 0.0183,
+      "eligible": true,
+      "exclusion_reason": null,
+      "latency_component": 0.105,
+      "locality_component": 0.072,
+      "total_score": 0.5943,
+      "trust_component": 0.228
+    },
+    {
+      "arm_id": "arm-nori",
+      "arm_name": "Nori",
+      "capability_component": 0.076,
+      "cost_component": 0.0791,
+      "eligible": true,
+      "exclusion_reason": null,
+      "latency_component": 0.119,
+      "locality_component": 0.088,
+      "total_score": 0.5901,
+      "trust_component": 0.228
+    },
+    {
+      "arm_id": "arm-saffron",
+      "arm_name": "Saffron",
+      "capability_component": 0.076,
+      "cost_component": 0.0893,
+      "eligible": true,
+      "exclusion_reason": null,
+      "latency_component": 0.105,
+      "locality_component": 0.072,
+      "total_score": 0.5703,
+      "trust_component": 0.228
+    },
+    {
+      "arm_id": "arm-ember",
+      "arm_name": "Ember",
+      "capability_component": 0.076,
+      "cost_component": 0.0588,
+      "eligible": true,
+      "exclusion_reason": null,
+      "latency_component": 0.098,
+      "locality_component": 0.1,
+      "total_score": 0.5608,
+      "trust_component": 0.228
+    },
+    {
+      "arm_id": "arm-tide",
+      "arm_name": "Tide",
+      "capability_component": 0.076,
+      "cost_component": 0.069,
+      "eligible": true,
+      "exclusion_reason": null,
+      "latency_component": 0.077,
+      "locality_component": 0.035,
+      "total_score": 0.485,
+      "trust_component": 0.228
+    }
+  ],
+  "compression": {
+    "bytes_saved_pct": 23.24,
+    "elapsed_us": 48,
+    "json_bytes": 185,
+    "json_est_tokens": 72,
+    "roundtrip_lossless": true,
+    "tokens_saved_pct": 38.89,
+    "toon": "arm: arm-kuro\ncapability: bft\nmemories[0]:\nprompt: Summarize BFT quorum rules\nstrategy: balanced\ntask_id: tsk_be0ba91a635740e983a6ccac5a138d6b",
+    "toon_bytes": 142,
+    "toon_est_tokens": 44
+  },
+  "settlement": {
+    "amount_kex": "0.000900",
+    "amount_ukex": 900,
+    "created_at": "2026-12-25T20:41:47.738601901+00:00",
+    "credit_account": "acct:arm-kuro",
+    "debit_account": "acct:escrow",
+    "entry_hash": "3d777faae01af15ec021820e6d51c01b27981173236f33e8f469493a91397222",
+    "id": "tx_5871a82f729342f39f79e7794978f1a8",
+    "kind": "escrow_release",
+    "mandate_id": null,
+    "memo": "Settled task tsk_be0ba91a635740e983a6ccac5a138d6b to Kuro",
+    "prev_hash": "bcf128b65cbe901c15277751116b7b4155f4b6aabe9b51516df8dcb88cfc09d3",
+    "ref_id": "tsk_be0ba91a635740e983a6ccac5a138d6b",
+    "seq": 11,
+    "signature_hex": "9e634beb753992db7e4b842eab8d338be216bf802998db7db240d0a896fcf4f194516df688609a5349a46f1b0dc753dc77772abb1b2956c57c5d001b190cdd0f"
+  },
+  "task": {
+    "arm_brief": {
+      "hash": "4219254f7effc372cb9c90ebb1527d414dfa1e3e842324113296aaabe89e50db",
+      "version": 1
+    },
+    "background": false,
+    "bft_commit_hash": "4b65e4552a12882f2a5aa8959307d5c234451f848b29a7c378b48de22631fe44",
+    "bft_height": 1,
+    "capability": "bft",
+    "completed_at": "2026-12-25T20:41:47.738479938+00:00",
+    "compression_saved_pct": 23.24,
+    "cost_ukex": 900,
+    "created_at": "2026-12-25T20:41:47.712547429+00:00",
+    "ed25519_sig": "058e26ee53ae1998bab2e4a856170f36fa96d2fdee3d1d8cc1b86fc64bf788755db5a85cb81c5b3893931f91d5cf87faf4d15547859180096e186917329d8405",
+    "execution_engine": "local-kernel:arm-kuro",
+    "grounding": {
+      "context_sent": false,
+      "memories_sent": [],
+      "memory_sharing": "local_kernel",
+      "note": "Local kernel runs in-process; nothing leaves this node."
+    },
+    "held_ukex": 900,
+    "id": "tsk_be0ba91a635740e983a6ccac5a138d6b",
+    "integrity": {
+      "bft_committed": true,
+      "bft_payload_includes_reviews": false,
+      "meaning": "Signatures and the BFT vote prove this record has not been altered. Only the review section says anything about answer quality.",
+      "reviewed": false,
+      "signed": true
+    },
+    "latency_ms": 26.39,
+    "mandate_id": null,
+    "model": {
+      "source": "local_kernel"
+    },
+    "output_text": "🛡️ Kuro (Consensus & Trust) handled capability `bft` via `balanced` strategy [local deterministic kernel — no external LLM configured/selected].\n\nAction: Checked request digest and prepared signed integrity envelope for BFT quorum verification.\nInput profile: 4 words, ~8 tokens, 1 clause(s), digest blake3:eb274a25fe7e3e65.\nKey terms: bft, quorum, rules, summarize.\nAttached context: none.\nGrounded memories: none matched above threshold.\n\nTip: Connect Ollama, llama.cpp, BitNet.cpp, mistral.rs, OpenAI, Anthropic, or Gemini in Settings to run full neural generation through this same routed, BFT-verified, and settled pipeline.",
+    "output_toon": "arm: arm-kuro\ncapability: bft\nclauses: 1\ndigest: \"blake3:eb274a25fe7e3e65\"\nengine: \"local-kernel:arm-kuro\"\nest_tokens: 8\nkey_terms[4]: bft,quorum,rules,summarize\nmemories_matched: 0\nstrategy: balanced\nwords: 4",
+    "pq_sig_fingerprint": "blake3:4e1efb36fba60631",
+    "prompt": "Summarize BFT quorum rules",
+    "provenance_hash": "2942c370c245ce3d7e0850da1210621ee983e04435ec463a89fc78d129473d84",
+    "review": {
+      "requested": false,
+      "status": "not_requested"
+    },
+    "selected_arm_id": "arm-kuro",
+    "selected_arm_name": "Kuro",
+    "stage_timings_ms": {
+      "bft_ms": 16.21,
+      "execute_ms": 0.13,
+      "memory_ms": 0.6,
+      "review_ms": 0.0,
+      "route_ms": 0.59,
+      "settle_ms": 0.41
+    },
+    "status": "completed",
+    "stop_reason": null,
+    "strategy": "balanced",
+    "trust_allowance_used": false,
+    "usage": {
+      "cost_status": "no_external_calls",
+      "input_tokens": 0,
+      "known_cost_usd_micros": 0,
+      "model_calls": 0,
+      "output_tokens": 0,
+      "real_cost_usd_micros": 0
+    },
+    "workspace_id": "ws_default"
+  }
+}
+EXIT=0
+
+$ /tmp/ivv-target-c/debug/octopai-cli verify
+{
+  "bft": {
+    "blocks_checked": 1,
+    "head_hash": "4b65e4552a12882f2a5aa8959307d5c234451f848b29a7c378b48de22631fe44",
+    "issues": [],
+    "signatures_verified": 10,
+    "valid": true
+  },
+  "ledger": {
+    "balanced": true,
+    "chain_valid": true,
+    "entries_count": 11,
+    "head_hash": "3d777faae01af15ec021820e6d51c01b27981173236f33e8f469493a91397222",
+    "issues": [],
+    "net_account_sum_ukex": "0",
+    "signatures_verified": 11,
+    "total_credits_ukex": "300001800",
+    "total_debits_ukex": "300001800"
+  }
+}
+EXIT=0
+
+$ /tmp/ivv-target-c/debug/octopai-cli --url http://192.0.2.1:8080 arms
+[STDERR] warning: sending API key over plaintext http:// to non-loopback host '192.0.2.1'; use https:// for remote nodes.
+Error: error sending request for url (http://192.0.2.1:8080/api/v1/arms)
+
+Caused by:
+    0: client error (Connect)
+    1: tcp connect error
+    2: Connection refused (os error 111)
+EXIT=1
+
+EXIT=0

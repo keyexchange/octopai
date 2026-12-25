@@ -1,0 +1,112 @@
+=== docker.io/library/node@sha256:c61d3350ca158f233d0089b94230c2225bbad04cf25d7c7b9f7dd1a113ff8a75 ===
+{
+    "schemaVersion": 2,
+    "mediaType": "application/vnd.oci.image.index.v1+json",
+    "manifests": [
+        {
+            "mediaType": "application/vnd.oci.image.manifest.v1+json",
+            "size": 1724,
+            "digest": "sha256:91c9ef1b2636b5943e0e486488df5c36593c32c4f6c3b42cde5324ec96dc42b1",
+            "platform": {
+                "architecture": "amd64",
+                "os": "linux"
+            },
+            "annotations": {
+                "com.docker.official-images.bashbrew.arch": "amd64",
+                "org.opencontainers.image.base.digest": "sha256:0f49f331d9212aff11b932863be4eb01cdf962969aa86dab7d1ee21ac6f5f52b",
+                "org.opencontainers.image.base.name": "alpine:3.24",
+                "org.opencontainers.image.created": "2026-12-09T17:24:48Z",
+                "org.opencontainers.image.revision": "b2c4882ec26580c99b471818debd76e04aac40d7",
+                "org.opencontainers.image.source": "https://github.com/nodejs/docker-node.git#b2c4882ec26580c99b471818debd76e04aac40d7:22/alpine3.24",
+                "org.opencontainers.image.url": "https://hub.docker.com/_/node",
+=== docker.io/library/rust@sha256:8dff9d92dbf2ec89a5f1dca2cc9f1e8fff245268023e8697a1c219c5c175f31d ===
+{
+    "schemaVersion": 2,
+    "mediaType": "application/vnd.oci.image.index.v1+json",
+    "manifests": [
+        {
+            "mediaType": "application/vnd.oci.image.manifest.v1+json",
+            "size": 1545,
+            "digest": "sha256:e84b4ddaa9d59ea899d5db15e1d6aa2191d59d74aefebb3fba9493c32d9078c6",
+            "platform": {
+                "architecture": "amd64",
+                "os": "linux"
+            },
+            "annotations": {
+                "com.docker.official-images.bashbrew.arch": "amd64",
+                "org.opencontainers.image.base.digest": "sha256:0f49f331d9212aff11b932863be4eb01cdf962969aa86dab7d1ee21ac6f5f52b",
+                "org.opencontainers.image.base.name": "alpine:3.24",
+                "org.opencontainers.image.created": "2026-12-17T22:36:08Z",
+                "org.opencontainers.image.revision": "505b6c289ae1d7409261cdef9779c1c96b065341",
+                "org.opencontainers.image.source": "https://github.com/rust-lang/docker-rust.git#505b6c289ae1d7409261cdef9779c1c96b065341:stable/alpine/3.24",
+                "org.opencontainers.image.url": "https://hub.docker.com/_/rust",
+=== docker.io/library/alpine@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf ===
+{
+    "schemaVersion": 2,
+    "mediaType": "application/vnd.oci.image.index.v1+json",
+    "manifests": [
+        {
+            "mediaType": "application/vnd.oci.image.manifest.v1+json",
+            "size": 1022,
+            "digest": "sha256:0f49f331d9212aff11b932863be4eb01cdf962969aa86dab7d1ee21ac6f5f52b",
+            "platform": {
+                "architecture": "amd64",
+                "os": "linux"
+            },
+            "annotations": {
+                "com.docker.official-images.bashbrew.arch": "amd64",
+                "org.opencontainers.image.base.name": "scratch",
+                "org.opencontainers.image.created": "2026-11-05T18:00:01Z",
+                "org.opencontainers.image.revision": "0c9af76133a2dd9a31dedf3600e423087b29a879",
+                "org.opencontainers.image.source": "https://github.com/alpinelinux/docker-alpine.git#0c9af76133a2dd9a31dedf3600e423087b29a879:x86_64",
+                "org.opencontainers.image.url": "https://hub.docker.com/_/alpine",
+                "org.opencontainers.image.version": "3.24.4"
+=== docker.io/qdrant/qdrant@sha256:82ffd84c4e2fff9634e7d2ef1e48c17f397585e0f96e6d90362b95c89d8e6439 ===
+{
+    "schemaVersion": 2,
+    "mediaType": "application/vnd.oci.image.index.v1+json",
+    "manifests": [
+        {
+            "mediaType": "application/vnd.oci.image.manifest.v1+json",
+            "size": 2748,
+            "digest": "sha256:4868e8a12c0bd99dff4bf3f532ae52b5137f9a905901f50b5de15b3b9c8cfa82",
+            "platform": {
+                "architecture": "amd64",
+                "os": "linux"
+            }
+        },
+        {
+            "mediaType": "application/vnd.oci.image.manifest.v1+json",
+            "size": 2748,
+            "digest": "sha256:2ad8b5180b997d239d0a98825bb4b7fccfa17b9240d571ee99df00e9e0f2e47c",
+            "platform": {
+                "architecture": "arm64",
+                "os": "linux"
+=== docker.io/ollama/ollama@sha256:d77166071334b4e4f1047054cbf9492e444b2d34dcd4b4dea571ef3aeeed896d ===
+{
+    "schemaVersion": 2,
+    "mediaType": "application/vnd.oci.image.index.v1+json",
+    "manifests": [
+        {
+            "mediaType": "application/vnd.oci.image.manifest.v1+json",
+            "size": 1065,
+            "digest": "sha256:151985a4d3005beb98698707ed1b55f71b891cf339c8af3e8917e63e52694931",
+            "platform": {
+                "architecture": "amd64",
+                "os": "linux"
+            }
+        },
+        {
+            "mediaType": "application/vnd.oci.image.manifest.v1+json",
+            "size": 1064,
+            "digest": "sha256:dfaced9d4320186b91e9ab4fe89efe8e175a4cd1a03d344640a2f118e73329a4",
+            "platform": {
+                "architecture": "arm64",
+                "os": "linux"
+=== Docker Hub tag API verification ===
+library/node:22.24.0-alpine3.24 => sha256:c61d3350ca158f233d0089b94230c2225bbad04cf25d7c7b9f7dd1a113ff8a75 images: 10
+library/rust:1.100.1-alpine3.24 => sha256:8dff9d92dbf2ec89a5f1dca2cc9f1e8fff245268023e8697a1c219c5c175f31d images: 8
+library/alpine:3.24.4 => sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf images: 16
+qdrant/qdrant:v1.20.4 => sha256:82ffd84c4e2fff9634e7d2ef1e48c17f397585e0f96e6d90362b95c89d8e6439 images: 2
+ollama/ollama:0.40.25 => sha256:d77166071334b4e4f1047054cbf9492e444b2d34dcd4b4dea571ef3aeeed896d images: 2
+EXIT=0

@@ -1,0 +1,558 @@
+=== 150b7078 ===
+Commit ID: 150b707857d0a683cba6103f3fa95a0b87a7585b
+Change ID: urxqkzowmorookootvtqlzwrlknmpvxo
+Author   : Prof Ash <ash@keyexchange.org> (2026-12-23 11:35:42)
+Committer: Prof Ash <ash@keyexchange.org> (2026-12-23 13:07:07)
+
+    v1.1.1: security and bug fixes, container build fix, Studio UI and docs corrections
+
+    Security: registration off by default with a workspace cap; task capability
+    names validated on every entry point; rate limiter no longer locks out new
+    clients; password change revokes API keys; stream caps; per-workspace limits;
+    append-only audit log; stricter review verdict parsing.
+
+    Fixed: chain verification stays valid when validators are added; ledger health
+    cache expiry; bounded memory prefilter; nearest-rank latency percentiles; TOON
+    encoder depth limit; ML-DSA key pair check.
+
+    Build: Rust image new enough for the locked dependencies (minimum 1.89), all
+    container images pinned by digest.
+
+    Studio UI: exact prices, double-submit and stale-response guards, keyboard and
+    screen-reader fixes. Docs site calculator matches the encoder.
+
+    Checked in the pinned Rust image: cargo fmt, clippy -D warnings, 145 tests,
+    release build. Web: 101 tests, 98.42% line coverage. See CHANGELOG.md for
+    upgrade notes and for what was not checked.
+
+.env.example                                       |   16 +-
+CHANGELOG.md                                       |   93 +-
+CONTRIBUTING.md                                    |    8 +-
+Cargo.lock                                         |   16 +-
+Cargo.toml                                         |   18 +-
+Containerfile                                      |   20 +-
+Makefile                                           |   16 +-
+README.md                                          |   35 +-
+SECURITY.md                                        |   17 +-
+VERSION                                            |    2 +-
+assets/brand/svg/logo-wordmark-dark.svg            |    2 +-
+assets/brand/svg/logo-wordmark-light.svg           |    2 +-
+compose.yaml                                       |   27 +-
+config/local_mesh.toml                             |    8 +-
+config/production.toml                             |   16 +-
+crates/octopai-bft/src/lib.rs                      |  375 ++-
+crates/octopai-codec/src/lib.rs                    |  673 +++++-
+crates/octopai-crypto/src/lib.rs                   |   39 +
+crates/octopai-fabric/src/lib.rs                   |   81 +-
+crates/octopai-ledger/src/lib.rs                   |    2 +-
+crates/octopai-memory/src/lib.rs                   |  464 +++-
+crates/octopai-node/src/config.rs                  |  155 +-
+crates/octopai-node/src/db.rs                      |  167 +-
+crates/octopai-node/src/error.rs                   |    7 +
+crates/octopai-node/src/main.rs                    |   29 +-
+crates/octopai-node/src/pipeline.rs                |  473 ++--
+crates/octopai-node/src/routes_auth.rs             |   79 +-
+crates/octopai-node/src/routes_exchange.rs         |  180 +-
+crates/octopai-node/src/routes_fabric.rs           |  134 +-
+crates/octopai-node/src/routes_protocols.rs        |  365 ++-
+crates/octopai-node/src/routes_quality.rs          |   10 +-
+crates/octopai-node/src/state.rs                   |  729 ++++--
+crates/octopai-node/tests/api_integration.rs       |    1 +
+crates/octopai-node/tests/limits_and_lifecycle.rs  | 2343 ++++++++++++++++++++++
+crates/octopai-node/tests/regression_security.rs   |   65 +-
+crates/octopai-node/tests/task_pipeline.rs         |  102 +-
+crates/octopai-sandbox/src/lib.rs                  |   34 +
+deploy/kubernetes.yaml                             |    6 +-
+docs/API_REFERENCE.md                              |   48 +-
+docs/ARCHITECTURE.md                               |   34 +-
+docs/DEVELOPER_GUIDE.md                            |   17 +-
+docs/ECONOMICS.md                                  |   12 +-
+docs/INSTALLATION.md                               |   76 +-
+docs/PROTOCOLS.md                                  |    6 +-
+docs/RESEARCH_2026.md                              |   22 +-
+docs/USER_GUIDE.md                                 |   14 +-
+docs/site/app.js                                   |  349 ++-
+docs/site/assets/brand/svg/logo-wordmark-dark.svg  |    2 +-
+docs/site/assets/brand/svg/logo-wordmark-light.svg |    2 +-
+docs/site/data.js                                  |   69 +-
+docs/site/index.html                               |   88 +-
+docs/site/styles.css                               |   10 +-
+web/package.json                                   |    4 +-
+web/public/brand/svg/logo-wordmark-dark.svg        |    2 +-
+web/public/brand/svg/logo-wordmark-light.svg       |    2 +-
+web/src/App.tsx                                    |  124 +-
+web/src/__tests__/functional-error-states.test.tsx |  811 +++++++
+...src/__tests__/functional-shell-and-api.test.tsx |  253 ++
+web/src/__tests__/helpers.ts                       |    6 +-
+web/src/__tests__/regressions-v1-1-1.test.tsx      |  765 +++++++
+...__tests__/views-protocols-settings-app.test.tsx |    5 +-
+web/src/__tests__/vite-security.test.ts            |   11 +-
+web/src/components/ArmInspectorDrawer.tsx          |    2 +-
+web/src/components/AuthScreen.tsx                  |   69 +-
+web/src/components/CommandPalette.tsx              |  115 +-
+web/src/components/ErrorBoundary.tsx               |    2 +-
+web/src/components/FabricMap.tsx                   |   16 +-
+web/src/components/Modal.tsx                       |   31 +-
+web/src/components/Primitives.tsx                  |   98 +-
+web/src/components/ToastHost.tsx                   |    2 +-
+web/src/lib/api.ts                                 |    2 +-
+web/src/lib/format.ts                              |   12 +-
+web/src/lib/presets.ts                             |    6 +-
+web/src/lib/sse.ts                                 |    2 +-
+web/src/lib/theme.ts                               |    2 +-
+web/src/lib/types.ts                               |    2 +-
+web/src/main.tsx                                   |    2 +-
+web/src/views/CodecsView.tsx                       |   89 +-
+web/src/views/ConsensusView.tsx                    |    2 +-
+web/src/views/ExchangeView.tsx                     |   72 +-
+web/src/views/FabricView.tsx                       |    2 +-
+web/src/views/MemoryView.tsx                       |   29 +-
+web/src/views/ProtocolsView.tsx                    |   74 +-
+web/src/views/RouterView.tsx                       |  100 +-
+web/src/views/SandboxView.tsx                      |    2 +-
+web/src/views/SettingsView.tsx                     |  137 +-
+86 files changed, 9202 insertions(+), 1209 deletions(-)
+=== c0615c83 ===
+Commit ID: c0615c837bcd646bc7d08b6b8975abbd6e55baf9
+Change ID: smryrymqwsomuvqrrwszwwsvnzswsuwt
+Author   : Prof Ash <ash@keyexchange.org> (2026-12-22 12:15:58)
+Committer: Prof Ash <ash@keyexchange.org> (2026-12-22 12:48:22)
+
+    v1.1.0: IV&V security hardening, Podman-first docs, and lockstep release
+
+    - Core Rust crates: TOON decoder allocation/depth guards (MAX_TOON_DEPTH=128),
+      CapabilityGrant trusted root DIDs and parent delegation chain, RFC 6962
+      odd-node Merkle promotion, BFT v1/v2 quorum downgrade & validator-set
+      continuity checks, SlashEvent phase/verification, ledger mandate workspace
+      binding and fail-closed empty categories, canonical anchor signing/verify,
+      wasmi EnforcedLimits::strict() and single-pass compile, SSRF query/fragment
+      & RFC 6890/IPv6 transition guards, bounded upstream response reads, aes-gcm
+      zeroize, and lz4_flex >= 0.11.7.
+    - Backend (octopai-node): transactional BFT slashing with post-commit SSE
+      broadcast, multi-tenant isolation (BFT/peers/events/providers), pre-setup
+      register lockout, isolated zero-balance Agent wallets, bounded RateLimiter
+      with OCTOPAI_TRUSTED_PROXIES XFF gating, TLS handshake timeout and graceful
+      drain, cached O(1) ledger health, Argon2id spawn_blocking and timing-oracle
+      mitigation, reviewer local-only privacy gate, and hardened verdict parsing.
+    - Frontend (web/) & Docs SPA: upgrade vite 7.3.8 (CVE-2026-140097), vitest
+      3.2.7, react/react-dom 19.1.10; fix Anthropic/Gemini base_url presets and
+      SSE MeshEvent.payload parsing; add ErrorBoundary; fix WCAG 2.2 AA contrast,
+      keyboard/ARIA, [hidden] CSS rule, and in-memory Explorer search.
+    - Infra & docs: add .containerignore/.dockerignore and AGENTS.md; switch docs
+      and compose to Podman-first (Docker backup) with official download URLs for
+      third-party tools; pin Containerfile base images; harden Kubernetes/systemd
+      manifests; add Jujutsu (jj) maintainer workflow; bump all files to 1.1.0.
+
+.containerignore                                    |  42 +
+.dockerignore                                       |  42 +
+.env.example                                        |  17 +-
+AGENTS.md                                           |  34 +
+CHANGELOG.md                                        |  24 +-
+CONTRIBUTING.md                                     |  32 +-
+Cargo.lock                                          |  18 +-
+Cargo.toml                                          |  20 +-
+Containerfile                                       |  23 +-
+Makefile                                            |  53 +-
+README.md                                           | 102 +--
+SECURITY.md                                         |  34 +-
+VERSION                                             |   2 +-
+assets/brand/svg/logo-wordmark-dark.svg             |   2 +-
+assets/brand/svg/logo-wordmark-light.svg            |   2 +-
+compose.yaml                                        |  23 +-
+config/local_mesh.toml                              |   6 +-
+config/production.toml                              |   2 +-
+crates/octopai-bft/src/lib.rs                       | 411 ++++++++++++++-
+crates/octopai-codec/Cargo.toml                     |   1 +
+crates/octopai-codec/src/lib.rs                     | 262 ++++++++-
+crates/octopai-crypto/src/lib.rs                    | 594 ++++++++++++++++++----
+crates/octopai-fabric/src/lib.rs                    | 576 ++++++++++++++++++---
+crates/octopai-ledger/src/lib.rs                    | 512 +++++++++++++++++-
+crates/octopai-memory/src/lib.rs                    | 160 ++++-
+crates/octopai-node/src/bin/octopai-cli.rs          |  79 +-
+crates/octopai-node/src/config.rs                   |  74 +-
+crates/octopai-node/src/db.rs                       |  70 +-
+crates/octopai-node/src/main.rs                     |  47 +-
+crates/octopai-node/src/pipeline.rs                 | 276 ++++++----
+crates/octopai-node/src/routes_auth.rs              | 272 +++++++---
+crates/octopai-node/src/routes_exchange.rs          |  90 ++-
+crates/octopai-node/src/routes_fabric.rs            | 167 ++++--
+crates/octopai-node/src/routes_protocols.rs         | 184 ++++--
+crates/octopai-node/src/state.rs                    | 467 +++++++++++++----
+crates/octopai-node/tests/regression_security.rs    | 569 +++++++++++++++++++++
+crates/octopai-sandbox/src/lib.rs                   | 179 ++++--
+deploy/kubernetes.yaml                              |  85 ++-
+deploy/octopai.service                              |  10 +
+docs/API_REFERENCE.md                               |  53 +-
+docs/ARCHITECTURE.md                                |  34 +-
+docs/DEVELOPER_GUIDE.md                             |  28 +-
+docs/ECONOMICS.md                                   |  10 +-
+docs/INSTALLATION.md                                | 254 ++++++---
+docs/PROTOCOLS.md                                   |   8 +-
+docs/RESEARCH_2026.md                               |  24 +-
+docs/USER_GUIDE.md                                  |  30 +-
+docs/site/app.js                                    |  96 +--
+docs/site/assets/brand/svg/logo-wordmark-dark.svg   |   2 +-
+docs/site/assets/brand/svg/logo-wordmark-light.svg  |   2 +-
+docs/site/data.js                                   | 202 ++++---
+docs/site/index.html                                | 277 +++++-----
+docs/site/styles.css                                |  75 +-
+web/index.html                                      |   2 +-
+web/package.json                                    |  14 +-
+web/public/brand/svg/logo-wordmark-dark.svg         |   2 +-
+web/public/brand/svg/logo-wordmark-light.svg        |   2 +-
+web/src/App.tsx                                     | 104 +--
+web/src/__tests__/api.test.ts                       |  20 +-
+web/src/__tests__/components.test.tsx               |  43 +-
+web/src/__tests__/helpers.ts                        |   2 +-
+web/src/__tests__/ivv-regressions.test.tsx          | 248 ++++++++-
+web/src/__tests__/lib.test.ts                       |  74 +-
+web/src/__tests__/setup.ts                          |  52 +-
+.../__tests__/views-protocols-settings-app.test.tsx |   4 +-
+web/src/__tests__/vite-security.test.ts             |  80 ++
+web/src/components/ArmInspectorDrawer.tsx           |   2 +-
+web/src/components/AuthScreen.tsx                   |  22 +-
+web/src/components/CommandPalette.tsx               |  16 +-
+web/src/components/ErrorBoundary.tsx                |  65 ++
+web/src/components/FabricMap.tsx                    |   2 +-
+web/src/components/Modal.tsx                        |   5 +-
+web/src/components/Primitives.tsx                   |  57 +-
+web/src/components/ToastHost.tsx                    |   3 +-
+web/src/index.css                                   |  25 +-
+web/src/lib/api.ts                                  |  53 +-
+web/src/lib/format.ts                               |  21 +-
+web/src/lib/presets.ts                              |  53 +-
+web/src/lib/sse.ts                                  |  75 +-
+web/src/lib/theme.ts                                |   2 +-
+web/src/lib/types.ts                                |   3 +-
+web/src/main.tsx                                    |   7 +-
+web/src/views/CodecsView.tsx                        |  16 +-
+web/src/views/ConsensusView.tsx                     | 115 ++--
+web/src/views/ExchangeView.tsx                      | 158 +++--
+web/src/views/FabricView.tsx                        |  19 +-
+web/src/views/MemoryView.tsx                        |  32 +-
+web/src/views/ProtocolsView.tsx                     |  93 ++-
+web/src/views/RouterView.tsx                        | 134 ++--
+web/src/views/SandboxView.tsx                       |  41 +-
+web/src/views/SettingsView.tsx                      |  35 +-
+web/vite.config.ts                                  |  83 +--
+92 files changed, 6731 insertions(+), 1711 deletions(-)
+=== 58f41577 ===
+Commit ID: 58f41577014050b1ecaa3f518a7561e9f76d7495
+Change ID: swztwkouvotokpypxzlmqqolvyxqpnyx
+Tags     : v1.0.1 v1.0.1@git v1.0.1@origin
+Author   : Prof Ash <ash@keyexchange.org> (2026-12-16 12:09:08)
+Committer: Prof Ash <ash@keyexchange.org> (2026-12-17 11:01:14)
+
+    v1.0.1: IV&V security, correctness, UI, docs, and deployment fixes
+
+    - Bind validator count and sorted validator-set hash into v2 BFT block headers; keep legacy v1 readable, verify vote metadata, and use u128 intermediate math in compute_quorum
+    - Pin validated DNS addresses on outbound HTTP requests, expand SSRF IPv4/IPv6 checks (including embedded IPv4 unwrapping for mapped/compatible, NAT64, 6to4, and Teredo), validate Gemini model IDs, and enforce Origin on cookie-authenticated voice WebSocket upgrades
+    - Switch Ed25519 to verify_strict; harden octopai-crypto library APIs (verify_hybrid_strict, CapabilityGrant path/expiry checks)
+    - Replay ledger journal in verify_ledger, reject non-positive mandate amounts, verify x402 purchase receipts, and wrap marketplace purchases in one SQLite transaction
+    - Tighten Graphlink v2 decode bounds, codec/voice-probe RBAC (operator+), and partial-TLS fail-closed config validation; wire OCTOPAI_FORCE_SECURE_COOKIES and OCTOPAI_AUTH_RATE_LIMIT_PER_MINUTE
+    - Harden Containerfile, compose.yaml (pinned Qdrant/Ollama tags), deploy/kubernetes.yaml, and deploy/octopai.service
+    - Fix Studio UI role gating, CSRF rotation on password change, 401 handling, BigInt KEX formatting, dialog focus traps, SSE reconnect, polarity, pluralization, and mobile Codecs wrapping
+    - Align all 67 API routes, error codes, MCP 2026-07-28 MRTR wording, TOON examples, env vars, and docs SPA with code; track docs/Blueprint for a Cognitive Fabric (v1).pdf
+    - Set author and security-contact email to ash@keyexchange.org across workspace metadata, runtime status, CLI metadata, Studio UI, configs, and docs
+
+.env.example                                        |  15 +-
+CHANGELOG.md                                        |  43 +-
+CONTRIBUTING.md                                     |   2 +-
+Cargo.lock                                          |  16 +-
+Cargo.toml                                          |  18 +-
+Containerfile                                       |   9 +-
+Makefile                                            |   4 +-
+README.md                                           |  24 +-
+SECURITY.md                                         |  28 +-
+VERSION                                             |   2 +-
+assets/brand/svg/logo-wordmark-dark.svg             |   2 +-
+assets/brand/svg/logo-wordmark-light.svg            |   2 +-
+compose.yaml                                        |  16 +-
+config/local_mesh.toml                              |   4 +-
+config/production.toml                              |   4 +-
+crates/octopai-bft/src/lib.rs                       | 367 +++++++++++++-
+crates/octopai-codec/src/lib.rs                     |  88 ++-
+crates/octopai-crypto/src/lib.rs                    | 144 ++++-
+crates/octopai-fabric/src/lib.rs                    | 246 +++++++--
+crates/octopai-ledger/src/lib.rs                    | 149 +++++
+crates/octopai-node/src/bin/octopai-cli.rs          |   4 +-
+crates/octopai-node/src/config.rs                   | 105 ++++
+crates/octopai-node/src/db.rs                       |  31 +-
+crates/octopai-node/src/main.rs                     |   5 +-
+crates/octopai-node/src/routes_exchange.rs          |  54 +-
+crates/octopai-node/src/routes_fabric.rs            |   8 +-
+crates/octopai-node/src/routes_protocols.rs         |  51 +-
+crates/octopai-node/tests/regression_security.rs    | 406 ++++++++++++++++
+deploy/kubernetes.yaml                              |  12 +-
+deploy/octopai.service                              |   7 +
+docs/API_REFERENCE.md                               |  50 +-
+docs/ARCHITECTURE.md                                |  22 +-
+docs/Blueprint for a Cognitive Fabric (v1).pdf      | (binary) +2522592 bytes
+docs/DEVELOPER_GUIDE.md                             |   9 +-
+docs/ECONOMICS.md                                   |  12 +-
+docs/INSTALLATION.md                                |  66 +-
+docs/PROTOCOLS.md                                   |  24 +-
+docs/RESEARCH_2026.md                               |  14 +-
+docs/USER_GUIDE.md                                  |  14 +-
+docs/site/app.js                                    |   8 +-
+docs/site/assets/brand/svg/logo-wordmark-dark.svg   |   2 +-
+docs/site/assets/brand/svg/logo-wordmark-light.svg  |   2 +-
+docs/site/data.js                                   | 162 +++---
+docs/site/index.html                                |  34 +-
+docs/site/styles.css                                |   4 +-
+web/index.html                                      |   2 +-
+web/package.json                                    |   6 +-
+web/public/brand/svg/logo-wordmark-dark.svg         |   2 +-
+web/public/brand/svg/logo-wordmark-light.svg        |   2 +-
+web/src/App.tsx                                     | 123 +++-
+web/src/__tests__/helpers.ts                        |   4 +-
+web/src/__tests__/ivv-regressions.test.tsx          | 555 ++++++++++++++++++++++
+web/src/__tests__/views-core.test.tsx               |   2 +-
+.../__tests__/views-protocols-settings-app.test.tsx |   4 +-
+web/src/components/ArmInspectorDrawer.tsx           |   4 +-
+web/src/components/AuthScreen.tsx                   |   8 +-
+web/src/components/CommandPalette.tsx               |  14 +-
+web/src/components/FabricMap.tsx                    |   6 +-
+web/src/components/Modal.tsx                        |  96 ++-
+web/src/components/Primitives.tsx                   |   4 +-
+web/src/components/ToastHost.tsx                    |   4 +-
+web/src/lib/api.ts                                  |  23 +-
+web/src/lib/format.ts                               |  31 +-
+web/src/lib/presets.ts                              |   8 +-
+web/src/lib/sse.ts                                  |   4 +-
+web/src/lib/theme.ts                                |   4 +-
+web/src/lib/types.ts                                |  36 +-
+web/src/main.tsx                                    |   4 +-
+web/src/views/CodecsView.tsx                        |  37 +-
+web/src/views/ConsensusView.tsx                     |  20 +-
+web/src/views/ExchangeView.tsx                      |  33 +-
+web/src/views/FabricView.tsx                        |  19 +-
+web/src/views/MemoryView.tsx                        |  18 +-
+web/src/views/ProtocolsView.tsx                     |  47 +-
+web/src/views/RouterView.tsx                        |  11 +-
+web/src/views/SandboxView.tsx                       |  10 +-
+web/src/views/SettingsView.tsx                      |  18 +-
+77 files changed, 2936 insertions(+), 512 deletions(-)
+=== dfc83ba7 ===
+Commit ID: dfc83ba764b424c7c1995495fadab1a7e4d11fea
+Change ID: oksozxtvwsmrpnswrprxyztvkskqmmsk
+Tags     : v1.0.0 v1.0.0@git v1.0.0@origin
+Author   : Prof Ash <ash@keyexchange.org> (2026-12-16 10:16:38)
+Committer: Prof Ash <ash@keyexchange.org> (2026-12-16 10:16:45)
+
+    feat: initial project setup
+
+.env.example                                       |   24 +
+.gitignore                                         |   38 +
+CHANGELOG.md                                       |   58 +
+CONTRIBUTING.md                                    |  132 +
+Cargo.lock                                         | 2980 ++++++++++++++++++++++
+Cargo.toml                                         |   81 +
+Containerfile                                      |   51 +
+LICENSE                                            |  201 +
+Makefile                                           |   63 +
+README.md                                          |  289 ++
+SECURITY.md                                        |  119 +
+VERSION                                            |    1 +
+archive/README_v0.0.0_20261216T024943Z.md          |  105 +
+archive/gitignore_v0.0.0_20261216T024943Z          |   21 +
+assets/brand/apple-touch-icon.png                  | (binary) +40035 bytes
+assets/brand/favicon-16x16.png                     | (binary) +842 bytes
+assets/brand/favicon-32x32.png                     | (binary) +2559 bytes
+assets/brand/favicon-64x64.png                     | (binary) +8438 bytes
+assets/brand/favicon.ico                           | (binary) +9241 bytes
+assets/brand/hero-dark.jpg                         | (binary) +146998 bytes
+assets/brand/hero-light.jpg                        | (binary) +103131 bytes
+assets/brand/icon-192.png                          | (binary) +49640 bytes
+assets/brand/icon-512.png                          | (binary) +315218 bytes
+assets/brand/og-card.jpg                           | (binary) +118657 bytes
+assets/brand/otti-mascot.jpg                       | (binary) +40075 bytes
+assets/brand/site.webmanifest                      |   27 +
+assets/brand/svg/arm-coral.svg                     |   65 +
+assets/brand/svg/arm-ember.svg                     |   67 +
+assets/brand/svg/arm-kuro.svg                      |   64 +
+assets/brand/svg/arm-nori.svg                      |   68 +
+assets/brand/svg/arm-pearl.svg                     |   66 +
+assets/brand/svg/arm-saffron.svg                   |   67 +
+assets/brand/svg/arm-tide.svg                      |   67 +
+assets/brand/svg/arm-vega.svg                      |   66 +
+assets/brand/svg/favicon.svg                       |   64 +
+assets/brand/svg/logo-mark.svg                     |  167 +
+assets/brand/svg/logo-wordmark-dark.svg            |  156 +
+assets/brand/svg/logo-wordmark-light.svg           |  156 +
+assets/brand/svg/otti-alert.svg                    |  175 +
+assets/brand/svg/otti-calm.svg                     |  173 +
+assets/brand/svg/otti-cozy.svg                     |  168 +
+assets/brand/svg/otti-joy.svg                      |  169 +
+assets/brand/svg/otti-thinking.svg                 |  186 +
+assets/brand/svg/sticker-compressed.svg            |   19 +
+assets/brand/svg/sticker-consensus.svg             |   26 +
+assets/brand/svg/sticker-memory.svg                |   15 +
+assets/brand/svg/sticker-routed.svg                |   18 +
+assets/brand/svg/sticker-sandbox.svg               |   17 +
+assets/brand/svg/sticker-settled.svg               |   17 +
+assets/brand/svg/sticker-slashed.svg               |   14 +
+assets/brand/svg/sticker-voice.svg                 |   19 +
+compose.yaml                                       |   83 +
+config/local_mesh.toml                             |   37 +
+config/production.toml                             |   40 +
+crates/octopai-bft/Cargo.toml                      |   20 +
+crates/octopai-bft/src/lib.rs                      |  808 +++++
+crates/octopai-codec/Cargo.toml                    |   20 +
+crates/octopai-codec/src/lib.rs                    | 1337 +++++++++
+crates/octopai-crypto/Cargo.toml                   |   28 +
+crates/octopai-crypto/src/lib.rs                   |  876 ++++++
+crates/octopai-fabric/Cargo.toml                   |   24 +
+crates/octopai-fabric/src/lib.rs                   | 1226 +++++++++
+crates/octopai-ledger/Cargo.toml                   |   20 +
+crates/octopai-ledger/src/lib.rs                   |  620 ++++
+crates/octopai-memory/Cargo.toml                   |   17 +
+crates/octopai-memory/src/lib.rs                   |  361 ++
+crates/octopai-node/Cargo.toml                     |   55 +
+crates/octopai-node/src/bin/octopai-cli.rs         |  187 +
+crates/octopai-node/src/config.rs                  |  272 ++
+crates/octopai-node/src/db.rs                      |  888 ++++++
+crates/octopai-node/src/error.rs                   |  104 +
+crates/octopai-node/src/lib.rs                     |  193 +
+crates/octopai-node/src/main.rs                    |  210 +
+crates/octopai-node/src/routes_auth.rs             |  852 ++++++
+crates/octopai-node/src/routes_exchange.rs         |  755 +++++
+crates/octopai-node/src/routes_fabric.rs           | 1549 +++++++++++
+crates/octopai-node/src/routes_protocols.rs        | 1149 ++++++++
+crates/octopai-node/src/state.rs                   |  805 +++++
+crates/octopai-node/tests/api_integration.rs       |  668 ++++
+crates/octopai-node/tests/functional_all_routes.rs |  694 +++++
+crates/octopai-node/tests/regression_security.rs   |  379 ++
+crates/octopai-sandbox/Cargo.toml                  |   21 +
+crates/octopai-sandbox/src/lib.rs                  |  524 +++
+deploy/kubernetes.yaml                             |   99 +
+deploy/octopai.service                             |   31 +
+docs/API_REFERENCE.md                              |  356 ++
+docs/ARCHITECTURE.md                               |  240 +
+docs/DEVELOPER_GUIDE.md                            |  279 ++
+docs/ECONOMICS.md                                  |  176 +
+docs/INSTALLATION.md                               |  325 ++
+docs/PROTOCOLS.md                                  |  215 +
+docs/RESEARCH_2026.md                              |  107 +
+docs/USER_GUIDE.md                                 |  223 +
+docs/site/app.js                                   | 1791 +++++++++++++
+docs/site/assets/brand/apple-touch-icon.png        | (binary) +40035 bytes
+docs/site/assets/brand/favicon-16x16.png           | (binary) +842 bytes
+docs/site/assets/brand/favicon-32x32.png           | (binary) +2559 bytes
+docs/site/assets/brand/favicon-64x64.png           | (binary) +8438 bytes
+docs/site/assets/brand/favicon.ico                 | (binary) +9241 bytes
+docs/site/assets/brand/hero-dark.jpg               | (binary) +146998 bytes
+docs/site/assets/brand/hero-light.jpg              | (binary) +103131 bytes
+docs/site/assets/brand/icon-192.png                | (binary) +49640 bytes
+docs/site/assets/brand/icon-512.png                | (binary) +315218 bytes
+docs/site/assets/brand/og-card.jpg                 | (binary) +118657 bytes
+docs/site/assets/brand/otti-mascot.jpg             | (binary) +40075 bytes
+docs/site/assets/brand/site.webmanifest            |   27 +
+docs/site/assets/brand/svg/arm-coral.svg           |   65 +
+docs/site/assets/brand/svg/arm-ember.svg           |   67 +
+docs/site/assets/brand/svg/arm-kuro.svg            |   64 +
+docs/site/assets/brand/svg/arm-nori.svg            |   68 +
+docs/site/assets/brand/svg/arm-pearl.svg           |   66 +
+docs/site/assets/brand/svg/arm-saffron.svg         |   67 +
+docs/site/assets/brand/svg/arm-tide.svg            |   67 +
+docs/site/assets/brand/svg/arm-vega.svg            |   66 +
+docs/site/assets/brand/svg/favicon.svg             |   64 +
+docs/site/assets/brand/svg/logo-mark.svg           |  167 +
+docs/site/assets/brand/svg/logo-wordmark-dark.svg  |  156 +
+docs/site/assets/brand/svg/logo-wordmark-light.svg |  156 +
+docs/site/assets/brand/svg/otti-alert.svg          |  175 +
+docs/site/assets/brand/svg/otti-calm.svg           |  173 +
+docs/site/assets/brand/svg/otti-cozy.svg           |  168 +
+docs/site/assets/brand/svg/otti-joy.svg            |  169 +
+docs/site/assets/brand/svg/otti-thinking.svg       |  186 +
+docs/site/assets/brand/svg/sticker-compressed.svg  |   19 +
+docs/site/assets/brand/svg/sticker-consensus.svg   |   26 +
+docs/site/assets/brand/svg/sticker-memory.svg      |   15 +
+docs/site/assets/brand/svg/sticker-routed.svg      |   18 +
+docs/site/assets/brand/svg/sticker-sandbox.svg     |   17 +
+docs/site/assets/brand/svg/sticker-settled.svg     |   17 +
+docs/site/assets/brand/svg/sticker-slashed.svg     |   14 +
+docs/site/assets/brand/svg/sticker-voice.svg       |   19 +
+docs/site/data.js                                  |  715 +++++
+docs/site/index.html                               |  857 ++++++
+docs/site/styles.css                               | 1642 ++++++++++++
+img/design_v0.1.svg                                |    9 +
+web/index.html                                     |   42 +
+web/package.json                                   |   39 +
+web/public/brand/apple-touch-icon.png              | (binary) +40035 bytes
+web/public/brand/favicon-16x16.png                 | (binary) +842 bytes
+web/public/brand/favicon-32x32.png                 | (binary) +2559 bytes
+web/public/brand/favicon-64x64.png                 | (binary) +8438 bytes
+web/public/brand/favicon.ico                       | (binary) +9241 bytes
+web/public/brand/hero-dark.jpg                     | (binary) +146998 bytes
+web/public/brand/hero-light.jpg                    | (binary) +103131 bytes
+web/public/brand/icon-192.png                      | (binary) +49640 bytes
+web/public/brand/icon-512.png                      | (binary) +315218 bytes
+web/public/brand/og-card.jpg                       | (binary) +118657 bytes
+web/public/brand/otti-mascot.jpg                   | (binary) +40075 bytes
+web/public/brand/site.webmanifest                  |   27 +
+web/public/brand/svg/arm-coral.svg                 |   65 +
+web/public/brand/svg/arm-ember.svg                 |   67 +
+web/public/brand/svg/arm-kuro.svg                  |   64 +
+web/public/brand/svg/arm-nori.svg                  |   68 +
+web/public/brand/svg/arm-pearl.svg                 |   66 +
+web/public/brand/svg/arm-saffron.svg               |   67 +
+web/public/brand/svg/arm-tide.svg                  |   67 +
+web/public/brand/svg/arm-vega.svg                  |   66 +
+web/public/brand/svg/favicon.svg                   |   64 +
+web/public/brand/svg/logo-mark.svg                 |  167 +
+web/public/brand/svg/logo-wordmark-dark.svg        |  156 +
+web/public/brand/svg/logo-wordmark-light.svg       |  156 +
+web/public/brand/svg/otti-alert.svg                |  175 +
+web/public/brand/svg/otti-calm.svg                 |  173 +
+web/public/brand/svg/otti-cozy.svg                 |  168 +
+web/public/brand/svg/otti-joy.svg                  |  169 +
+web/public/brand/svg/otti-thinking.svg             |  186 +
+web/public/brand/svg/sticker-compressed.svg        |   19 +
+web/public/brand/svg/sticker-consensus.svg         |   26 +
+web/public/brand/svg/sticker-memory.svg            |   15 +
+web/public/brand/svg/sticker-routed.svg            |   18 +
+web/public/brand/svg/sticker-sandbox.svg           |   17 +
+web/public/brand/svg/sticker-settled.svg           |   17 +
+web/public/brand/svg/sticker-slashed.svg           |   14 +
+web/public/brand/svg/sticker-voice.svg             |   19 +
+web/public/favicon.ico                             | (binary) +9241 bytes
+web/public/site.webmanifest                        |   27 +
+web/src/App.tsx                                    |  689 +++++
+web/src/__tests__/api.test.ts                      |  217 +
+web/src/__tests__/components.test.tsx              |  315 ++
+web/src/__tests__/edge-cases.test.tsx              |  282 ++
+web/src/__tests__/helpers.ts                       |  200 +
+web/src/__tests__/lib.test.ts                      |  312 ++
+web/src/__tests__/setup.ts                         |   67 +
+web/src/__tests__/views-core.test.tsx              |  365 ++
+web/src/__tests__/views-platform.test.tsx          |  261 +
+...__tests__/views-protocols-settings-app.test.tsx |  277 ++
+web/src/components/ArmInspectorDrawer.tsx          |  290 ++
+web/src/components/AuthScreen.tsx                  |  328 ++
+web/src/components/CommandPalette.tsx              |  202 +
+web/src/components/FabricMap.tsx                   |  322 ++
+web/src/components/Modal.tsx                       |  172 +
+web/src/components/Primitives.tsx                  |  238 +
+web/src/components/ToastHost.tsx                   |   71 +
+web/src/index.css                                  |  652 ++++
+web/src/lib/api.ts                                 |  539 +++
+web/src/lib/format.ts                              |  506 +++
+web/src/lib/presets.ts                             |  296 ++
+web/src/lib/sse.ts                                 |   59 +
+web/src/lib/theme.ts                               |   32 +
+web/src/lib/types.ts                               |  871 ++++++
+web/src/main.tsx                                   |   16 +
+web/src/views/CodecsView.tsx                       |  690 +++++
+web/src/views/ConsensusView.tsx                    |  608 ++++
+web/src/views/ExchangeView.tsx                     |  926 ++++++
+web/src/views/FabricView.tsx                       |  536 +++
+web/src/views/MemoryView.tsx                       |  534 +++
+web/src/views/ProtocolsView.tsx                    |  715 +++++
+web/src/views/RouterView.tsx                       |  747 +++++
+web/src/views/SandboxView.tsx                      |  548 ++++
+web/src/views/SettingsView.tsx                     |  730 +++++
+web/src/vite-env.d.ts                              |    1 +
+web/tsconfig.json                                  |   22 +
+web/vite.config.ts                                 |   88 +
+213 files changed, 46230 insertions(+), 0 deletions(-)

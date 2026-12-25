@@ -1,0 +1,32 @@
+<repo-root>/web/dist:
+total 40
+drwxr-xr-x@  7 <user>  <group>   224 Dec 25 12:04 .
+drwxr-xr-x@ 13 <user>  <group>   416 Dec 25 12:04 ..
+drwxr-xr-x@ 19 <user>  <group>   608 Dec 25 12:04 assets
+drwxr-xr-x@ 15 <user>  <group>   480 Dec 25 12:04 brand
+-rw-r--r--@  1 <user>  <group>  9241 Dec 25 12:04 favicon.ico
+-rw-r--r--@  1 <user>  <group>  2356 Dec 25 12:04 index.html
+-rw-r--r--@  1 <user>  <group>   677 Dec 25 12:04 site.webmanifest
+
+<repo-root>/web/dist/assets:
+total 1408
+drwxr-xr-x@ 19 <user>  <group>     608 Dec 25 12:04 .
+drwxr-xr-x@  7 <user>  <group>     224 Dec 25 12:04 ..
+-rw-r--r--@  1 <user>  <group>   18668 Dec 25 12:04 bricolage-grotesque-latin-ext-wght-normal-CcLUaPy7.woff2
+-rw-r--r--@  1 <user>  <group>   41344 Dec 25 12:04 bricolage-grotesque-latin-wght-normal-DLoelf7F.woff2
+-rw-r--r--@  1 <user>  <group>    8608 Dec 25 12:04 bricolage-grotesque-vietnamese-wght-normal-BUzh504Q.woff2
+-rw-r--r--@  1 <user>  <group>   13004 Dec 25 12:04 icons-Dhxb5XQa.js
+-rw-r--r--@  1 <user>  <group>  400215 Dec 25 12:04 index-B2V6lzHh.js
+-rw-r--r--@  1 <user>  <group>   49033 Dec 25 12:04 index-BwcgNTP3.css
+-rw-r--r--@  1 <user>  <group>    2028 Dec 25 12:04 jetbrains-mono-cyrillic-ext-wght-normal-EocZY2iu.woff2
+-rw-r--r--@  1 <user>  <group>   12108 Dec 25 12:04 jetbrains-mono-cyrillic-wght-normal-D73BlboJ.woff2
+-rw-r--r--@  1 <user>  <group>    9004 Dec 25 12:04 jetbrains-mono-greek-wght-normal-Bw9x6K1M.woff2
+-rw-r--r--@  1 <user>  <group>   15196 Dec 25 12:04 jetbrains-mono-latin-ext-wght-normal-DBQx-q_a.woff2
+-rw-r--r--@  1 <user>  <group>   40404 Dec 25 12:04 jetbrains-mono-latin-wght-normal-B9CIFXIH.woff2
+-rw-r--r--@  1 <user>  <group>    7504 Dec 25 12:04 jetbrains-mono-vietnamese-wght-normal-Bt-aOZkq.woff2
+-rw-r--r--@  1 <user>  <group>    1716 Dec 25 12:04 plus-jakarta-sans-cyrillic-ext-wght-normal-lLTsRRxN.woff2
+-rw-r--r--@  1 <user>  <group>   21752 Dec 25 12:04 plus-jakarta-sans-latin-ext-wght-normal-Dv9GW5uV.woff2
+-rw-r--r--@  1 <user>  <group>   27348 Dec 25 12:04 plus-jakarta-sans-latin-wght-normal-eXO_dkmS.woff2
+-rw-r--r--@  1 <user>  <group>    8352 Dec 25 12:04 plus-jakarta-sans-vietnamese-wght-normal-qRpaaN48.woff2
+-rw-r--r--@  1 <user>  <group>   11248 Dec 25 12:04 vendor-BcY1DFgv.js
+EXIT=0

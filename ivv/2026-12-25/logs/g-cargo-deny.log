@@ -1,0 +1,106 @@
+2026-12-25 20:38:59 [ERROR] failed to fetch crates: error: no matching package named `aes-gcm` found
+location searched: crates.io index
+required by package `octopai-crypto v1.1.1 (/workspace/crates/octopai-crypto)`
+note: offline mode (via `--offline`) can sometimes cause surprising resolution failures
+help: if this error is too confusing you may wish to retry without `--offline`
+
+2026-12-25 20:38:59 [ERROR] `cargo metadata` exited with an error: error: no matching package named `aes-gcm` found
+location searched: crates.io index
+required by package `octopai-crypto v1.1.1 (/workspace/crates/octopai-crypto)`
+note: offline mode (via `--offline`) can sometimes cause surprising resolution failures
+help: if this error is too confusing you may wish to retry without `--offline`
+
+error[unmaintained]: chrono is unmaintained
+   ┌─ /workspace/Cargo.lock:35:1
+   │
+35 │ chrono 0.4.46 registry+https://github.com/rust-lang/crates.io-index
+   │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ unmaintained advisory detected
+   │
+   ├ ID: RUSTSEC-2026-0543
+   ├ Advisory: https://rustsec.org/advisories/RUSTSEC-2026-0543
+   ├ The chrono crate is unmaintained; all versions are affected.
+     
+     Recommended alternatives:
+     
+     - [jiff](https://crates.io/crates/jiff)
+     - [time](https://crates.io/crates/time)
+   ├ Announcement: https://github.com/chronotope/chrono/issues/1768
+   ├ Solution: No safe upgrade is available!
+   ├ chrono v0.4.46
+     ├── octopai-bft v1.1.1
+     │   ├── octopai-fabric v1.1.1
+     │   │   └── octopai-node v1.1.1
+     │   └── octopai-node v1.1.1 (*)
+     ├── octopai-ledger v1.1.1
+     │   └── octopai-node v1.1.1 (*)
+     ├── octopai-node v1.1.1 (*)
+     └── octopai-sandbox v1.1.1
+         └── octopai-node v1.1.1 (*)
+
+error[vulnerability]: Scalar Multiplication Arithmetic Bug in AVX-512 Backend
+   ┌─ /workspace/Cargo.lock:52:1
+   │
+52 │ curve25519-dalek 4.1.3 registry+https://github.com/rust-lang/crates.io-index
+   │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ security vulnerability detected
+   │
+   ├ ID: RUSTSEC-2026-0620
+   ├ Advisory: https://rustsec.org/advisories/RUSTSEC-2026-0620
+   ├ ## Summary
+     
+     Any user using the AVX-512 backend of `curve25519-dalek` could have produced incorrect outputs on computations involving a scalar multiplication on an attacker-chosen Edwards or Ristretto point. This affects all versions of `curve25519-dalek` in the range `1.1.0–5.0.0`, inclusive. No other backends are affected: `serial`, `fiat`, and `simd` (AVX2) are all fine.
+     
+     ## Who Is Affected
+     
+     Anyone who used `curve25519-dalek` with the AVX-512 backend. Here is how that would happen, based on crate version:
+     
+     |Version|How AVX-512 backend is enabled|
+     |-------|----------------------|
+     |`5.0.0` | The crate must be compiled with `--cfg curve25519_dalek_backend="avx512"` or built with `target_feature=+avx512ifma,+avx512vl` (or `-C target-cpu=native` on an AVX-512 target) on `rustc` ≥ 1.89 or nightly. In addition, the CPU it's being run on must have those features (runtime selection) |
+     |`4.2.0–5.0.0-rc.1` | The crate must be compiled with `--cfg curve25519_dalek_backend="unstable_avx512"` on nightly. |
+     |`4.0.0–4.1.3` | The crate must be compiled with nightly and the CPU it's being run on must have `avx512ifma` and `avx512vl` (i.e., runtime backend selection). |
+     |`1.1.0–3.2.1` | The nightly-only `simd_backend` feature must be set and the build must have `target_feature=+avx512ifma` |
+     
+     ## Impact
+     
+     On the AVX-512 backend, Edwards or Ristretto computations including scalar multiplication with an attacker-chosen point could be made to be incorrect. No other backends are affected. x-only multiplication used in `x25519-dalek` is unaffected. `ed25519-dalek` _may_ be affected, though, in the worst case, a valid signature under an attacker-chosen public key would appear as invalid.
+     
+     ## Workaround
+     
+     The workaround depends on the version you're using:
+     
+     |Version|Workaround|
+     |-------|----------|
+     |`5.0.0` | Do not compile with `--cfg curve25519_dalek_backend="avx512"` and do not build with `target_feature=+avx512ifma,+avx512vl` or `-C target-cpu=native` on an AVX-512 target. You can set `--cfg curve25519_dalek_backend="simd"` instead. |
+     |`4.2.0–5.0.0-rc.1` | Do not set `--cfg curve25519_dalek_backend="unstable_avx512"`. Or compile on stable. |
+     |`4.0.0–4.1.3` | Override the backend to `--cfg curve25519_dalek_backend="serial"`, or compile on stable. |
+     |`1.1.0–3.2.1` | Do not set the `simd_backend` feature. Or do not set `target_feature=+avx512ifma` or `-C target-cpu=native` on an AVX-512 target in the build. |
+     
+     ## More Details
+     
+     A more complete writeup can be found at https://github.com/dalek-cryptography/curve25519-dalek/issues/934
+   ├ Announcement: https://github.com/dalek-cryptography/curve25519-dalek/issues/934
+   ├ Solution: Upgrade to >=5.1.0 (try `cargo update -p curve25519-dalek`)
+   ├ curve25519-dalek v4.1.3
+     └── ed25519-dalek v2.2.0
+         └── octopai-crypto v1.1.1
+             ├── octopai-bft v1.1.1
+             │   ├── octopai-fabric v1.1.1
+             │   │   └── octopai-node v1.1.1
+             │   └── octopai-node v1.1.1 (*)
+             ├── octopai-codec v1.1.1
+             │   ├── octopai-fabric v1.1.1 (*)
+             │   ├── octopai-memory v1.1.1
+             │   │   ├── octopai-fabric v1.1.1 (*)
+             │   │   └── octopai-node v1.1.1 (*)
+             │   └── octopai-node v1.1.1 (*)
+             ├── octopai-fabric v1.1.1 (*)
+             ├── octopai-ledger v1.1.1
+             │   └── octopai-node v1.1.1 (*)
+             ├── octopai-link v1.1.1
+             │   └── octopai-node v1.1.1 (*)
+             ├── octopai-node v1.1.1 (*)
+             └── octopai-sandbox v1.1.1
+                 └── octopai-node v1.1.1 (*)
+
+advisories FAILED, licenses ok, sources ok
+EXIT=1

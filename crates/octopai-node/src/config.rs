@@ -1039,7 +1039,7 @@ fabric_name = "test-mesh"
 environment = "staging"
 bind = "127.0.0.1:9090"
 public_url = "https://mesh.example.org/"
-data_dir = "/tmp/octo-test"
+data_dir = "octo-test"
 
 [security]
 allowed_origins = ["https://mesh.example.org"]
@@ -1062,7 +1062,7 @@ working_budget_tokens = 2048
 
         // Partial TLS config must fail closed
         let mut bad_tls = cfg.clone();
-        bad_tls.tls.cert_path = Some(PathBuf::from("/etc/tls.crt"));
+        bad_tls.tls.cert_path = Some(PathBuf::from("tls.crt"));
         assert!(bad_tls.validate().is_err());
 
         // Invalid session TTL / working budget fail validation
@@ -1123,13 +1123,14 @@ working_budget_tokens = 2048
         assert!(https_cfg.tls_enabled());
         assert!(https_cfg.effective_public_url().starts_with("https://"));
 
-        // Production config file in repo parses cleanly
-        let prod = AppConfig::load(Some(Path::new("../../config/production.toml")));
+        // Production and local mesh config files in repo parse cleanly regardless of cwd
+        let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let prod = AppConfig::load(Some(&manifest_dir.join("../../config/production.toml")));
         assert!(prod.is_ok(), "production.toml must parse: {prod:?}");
         let prod = prod.unwrap();
         assert!(prod.validate().is_ok());
         assert_eq!(prod.trust, TrustConfig::default());
-        let local = AppConfig::load(Some(Path::new("../../config/local_mesh.toml")));
+        let local = AppConfig::load(Some(&manifest_dir.join("../../config/local_mesh.toml")));
         assert!(local.is_ok(), "local_mesh.toml must parse: {local:?}");
         let local = local.unwrap();
         assert!(local.validate().is_ok());

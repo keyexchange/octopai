@@ -1,0 +1,21 @@
+case "/opt/homebrew/bin/podman" in \
+		*podman) "/opt/homebrew/bin/podman" build --format docker -t octopai:1.1.1 -f Containerfile . ;; \
+		*) "/opt/homebrew/bin/podman" build -t octopai:1.1.1 -f Containerfile . ;; \
+	esac
+[1/3] STEP 1/6: FROM docker.io/library/node:22.24.0-alpine3.24@sha256:c61d3350ca158f233d0089b94230c2225bbad04cf25d7c7b9f7dd1a113ff8a75 AS web-builder
+Trying to pull docker.io/library/node@sha256:c61d3350ca158f233d0089b94230c2225bbad04cf25d7c7b9f7dd1a113ff8a75...
+Getting image source signatures
+Copying blob sha256:62d24227c86c27d43434214a6015fa406c1d0413d5628bfb7d21d3252ee49824
+Copying blob sha256:acbdfc15d4be08f1678f8f3d4a86694dd96c4cc18647ccc0fa531cb94298c89a
+Copying blob sha256:98637400e9061ecee530a4a30bfc94d165cf12fab0f3f298f073c0d1b4545e50
+Copying blob sha256:b90627b8f4292fd3cb63f0f27f0b11c37f04ba88ef3b78d4948ea0ace18c85e9
+Copying config sha256:283206ee932902bd5b74cd8bb60d00bf271432c3b7774a133924638430a15537
+Writing manifest to image destination
+[1/3] STEP 2/6: WORKDIR /src/web
+--> 1d33edf9e2e8
+[1/3] STEP 3/6: COPY web/package.json ./
+--> 498a6345a06c
+[1/3] STEP 4/6: RUN npm install --no-audit --no-fund
+
+[TERMINATED after >6m hang in STEP 4/6 npm install EAI_AGAIN; see g-make-image-npm-debug.log]
+EXIT=124

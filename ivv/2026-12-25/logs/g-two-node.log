@@ -1,0 +1,25 @@
+ivv-g-mesh
+ivv_g_alpha_data
+ivv_g_beta_data
+3401e665a108859c07a712f8f6696ba6bcf6911fc67704bfc46d86a03ba5436a
+55ff3b283f512541efed9a3ac0f33ee536b35bc4675c58fb53b04217e8b72c22
+=== HEALTHZ & READYZ ===
+{"node_id":"node-alpha","status":"ok","uptime_ms":333,"version":"1.1.1"}
+{"node_id":"node-beta","status":"ok","uptime_ms":124,"version":"1.1.1"}
+{"bft_quorum_ready":true,"db":"ok","ledger_balanced":true,"node_id":"node-alpha","ready":true}
+{"bft_quorum_ready":true,"db":"ok","ledger_balanced":true,"node_id":"node-beta","ready":true}
+=== PODMAN HEALTHCHECK RUN ===
+healthcheck_a_rc=0
+healthcheck_b_rc=0
+ivv-g-octopai-alpha healthy
+ivv-g-octopai-beta healthy
+=== INTER-NODE PEER LINK & PROBE ===
+setup={"csrf_token":"01e36b6e58fa45d23e9dcc7d2cb4fce7f0883c46af34b321ad66095b22c8de20","user":{"created_at":"2026-12-25T20:53:15.097741621+00:00","display_name":"IVV Admin","id":"usr_d76dac310b2f42669749c82bdafd4ec6","role":"admin","username":"ivvadmin","wallet_id":"acct:operator","workspace_id":"ws_default"}}
+peer_create={"peer":{"created_at":"2026-12-25T20:53:15.185468836+00:00","id":"peer_047c709a7d","name":"beta-node","status":"unknown","url":"http://octopai-beta:8080"}}
+peer_probe={"id":"peer_047c709a7d","latency_ms":0.87,"remote":{"allow_public_registration":false,"arms_healthy":8,"arms_quarantined":0,"arms_total":8,"author":"Ash Mozano, Lars Mæhlum","bft_fault_tolerance_f":2,"bft_height":0,"bft_quorum_size":6,"fabric_name":"keyexchange-local","latency_ms":{"budget_ms":300,"last":null,"p50":null,"p95":null,"p99":null,"samples":0},"ledger_balanced":true,"ledger_entries":9,"ledger_head_hash":"7209765de17a009c4a5ee1b6eeb6c6159f0db79c4f8c15a4b5730339a9e1a60f","memory_total":0,"name":"OctopAI","node_did":"did:key:z6MkrihuzjEgsCRjxMtSj9oxHxauenstYC5Sh2GoCyTL4vpf","node_id":"node-beta","pq_algorithm":"ML-DSA-65 (FIPS 204) + Ed25519","pq_public_key_fingerprint":"blake3:626ce51ab30d9532","products_total":0,"protocols":{"a2a":"1.0","ap2":"1.0","graphlink":"2.0","mcp":"2026-07-28","toon":"1.0","x402":"1.0"},"setup_required":true,"started_at":"2026-12-25T20:53:14.519461798+00:00","tasks_total":0,"tls_enabled":false,"uptime_ms":741,"version":"1.1.1","wasm_runs_total":0},"status":"online"}
+=== CONTAINER LOGS TAIL ===
+[2m2026-12-25T20:53:14.270472Z[0m [33m WARN[0m [2moctopai_node::config[0m[2m:[0m OCTOPAI_MASTER_KEY is not set; generating a random instance-isolated development key persisted at /var/lib/octopai/.dev_master_key. Set OCTOPAI_MASTER_KEY via a secret manager for production and horizontal scaling.
+[2m2026-12-25T20:53:14.293211Z[0m [32m INFO[0m [2moctopai_node[0m[2m:[0m OctopAI node listening over HTTP [3mversion[0m[2m=[0m"1.1.1" [3mnode_id[0m[2m=[0mnode-alpha [3mdid[0m[2m=[0mdid:key:z6MkuxPa41tswhiJtPyq6tJ5u3XV5ZtbD3h52Y134h6tPPkU [3mpq_fingerprint[0m[2m=[0mblake3:8795c8384605e629 [3maddr[0m[2m=[0m0.0.0.0:8080
+[2m2026-12-25T20:53:14.487322Z[0m [33m WARN[0m [2moctopai_node::config[0m[2m:[0m OCTOPAI_MASTER_KEY is not set; generating a random instance-isolated development key persisted at /var/lib/octopai/.dev_master_key. Set OCTOPAI_MASTER_KEY via a secret manager for production and horizontal scaling.
+[2m2026-12-25T20:53:14.519908Z[0m [32m INFO[0m [2moctopai_node[0m[2m:[0m OctopAI node listening over HTTP [3mversion[0m[2m=[0m"1.1.1" [3mnode_id[0m[2m=[0mnode-beta [3mdid[0m[2m=[0mdid:key:z6MkrihuzjEgsCRjxMtSj9oxHxauenstYC5Sh2GoCyTL4vpf [3mpq_fingerprint[0m[2m=[0mblake3:626ce51ab30d9532 [3maddr[0m[2m=[0m0.0.0.0:8080
+EXIT=0

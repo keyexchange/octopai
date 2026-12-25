@@ -1,0 +1,22 @@
+<repo-root>/crates/octopai-node/src/links.rs:74:        let peers: Vec<Value> = self
+<repo-root>/crates/octopai-node/src/links.rs:108:            "peers": peers,
+<repo-root>/crates/octopai-node/src/routes_auth.rs:38:pub async fn healthz(State(state): State<SharedState>) -> Json<Value> {
+<repo-root>/crates/octopai-node/src/routes_auth.rs:47:pub async fn readyz(State(state): State<SharedState>) -> Response {
+<repo-root>/crates/octopai-node/src/config.rs:922:///   the IPv4 address or range it stands for, so it matches IPv4 peers however the socket reports
+<repo-root>/crates/octopai-node/src/config.rs:924:/// * Other IPv6 ranges (including `::/0` and `::/64`) match IPv6 peers only and do not cover
+<repo-root>/crates/octopai-node/src/config.rs:925:///   IPv4 peers; list `0.0.0.0/0` or `::ffff:0:0/96` explicitly if you mean all IPv4 addresses.
+<repo-root>/crates/octopai-node/src/lib.rs:188:            "/api/v1/peers",
+<repo-root>/crates/octopai-node/src/lib.rs:189:            get(routes_protocols::list_peers).post(routes_protocols::create_peer),
+<repo-root>/crates/octopai-node/src/lib.rs:192:            "/api/v1/peers/{id}/probe",
+<repo-root>/crates/octopai-node/src/db.rs:420:        CREATE TABLE IF NOT EXISTS peers (
+<repo-root>/crates/octopai-node/src/state.rs:1425:    // entries with prefix >= 96); non-mapped IPv6 ranges match IPv6 peers only.
+<repo-root>/crates/octopai-node/src/routes_protocols.rs:936:pub async fn list_peers(
+<repo-root>/crates/octopai-node/src/routes_protocols.rs:948:        .prepare("SELECT id, name, url, status, last_node_id, last_did, last_bft_height, last_latency_ms, last_probed_at, created_at FROM peers ORDER BY created_at DESC")
+<repo-root>/crates/octopai-node/src/routes_protocols.rs:950:    let peers: Vec<Value> = stmt
+<repo-root>/crates/octopai-node/src/routes_protocols.rs:968:    Ok(Json(json!({ "peers": peers })))
+<repo-root>/crates/octopai-node/src/routes_protocols.rs:996:        "INSERT INTO peers (id, name, url, status, created_at) VALUES (?1, ?2, ?3, 'unknown', ?4)",
+<repo-root>/crates/octopai-node/src/routes_protocols.rs:1031:        conn.query_row("SELECT url FROM peers WHERE id = ?1", params![id], |r| {
+<repo-root>/crates/octopai-node/src/routes_protocols.rs:1061:                        "UPDATE peers SET status = 'unreachable', last_latency_ms = ?1, last_probed_at = ?2 WHERE id = ?3",
+<repo-root>/crates/octopai-node/src/routes_protocols.rs:1074:                "UPDATE peers SET status = 'online', last_node_id = ?1, last_did = ?2, last_bft_height = ?3,
+<repo-root>/crates/octopai-node/src/routes_protocols.rs:1085:                "UPDATE peers SET status = 'unreachable', last_latency_ms = ?1, last_probed_at = ?2 WHERE id = ?3",
+EXIT=0

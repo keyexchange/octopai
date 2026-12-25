@@ -1,0 +1,48 @@
+<repo-root>/crates/octopai-node/src:
+total 1088
+drwxr-xr-x@ 16 <user>  <group>    512 Dec 25 11:58 .
+drwxr-xr-x@  5 <user>  <group>    160 Dec 25 11:58 ..
+drwxr-xr-x@  3 <user>  <group>     96 Dec 25 11:58 bin
+-rw-r--r--@  1 <user>  <group>  46696 Dec 25 12:01 config.rs
+-rw-r--r--@  1 <user>  <group>  78197 Dec 25 12:01 db.rs
+-rw-r--r--@  1 <user>  <group>   4302 Dec 25 12:01 error.rs
+-rw-r--r--@  1 <user>  <group>   8151 Dec 25 12:01 lib.rs
+-rw-r--r--@  1 <user>  <group>  18168 Dec 25 12:01 links.rs
+-rw-r--r--@  1 <user>  <group>   9623 Dec 25 12:01 main.rs
+-rw-r--r--@  1 <user>  <group>  92674 Dec 25 12:01 pipeline.rs
+-rw-r--r--@  1 <user>  <group>  40240 Dec 25 12:01 routes_auth.rs
+-rw-r--r--@  1 <user>  <group>  32822 Dec 25 12:01 routes_exchange.rs
+-rw-r--r--@  1 <user>  <group>  47671 Dec 25 12:01 routes_fabric.rs
+-rw-r--r--@  1 <user>  <group>  67271 Dec 25 12:01 routes_protocols.rs
+-rw-r--r--@  1 <user>  <group>  12912 Dec 25 12:01 routes_quality.rs
+-rw-r--r--@  1 <user>  <group>  66571 Dec 25 12:01 state.rs
+
+<repo-root>/web:
+total 376
+drwxr-xr-x@  13 <user>  <group>     416 Dec 25 11:23 .
+drwxr-xr-x@  32 <user>  <group>    1024 Dec 25 12:00 ..
+-rw-r--r--@   1 <user>  <group>    6148 Dec 25 00:35 .DS_Store
+drwxr-xr-x@   5 <user>  <group>     160 Dec 25 11:24 coverage
+drwxr-xr-x@   7 <user>  <group>     224 Dec 25 11:23 dist
+-rw-r--r--@   1 <user>  <group>    2105 Dec 25 01:20 index.html
+drwxr-xr-x@ 170 <user>  <group>    5440 Dec 22 12:20 node_modules
+-rw-r--r--@   1 <user>  <group>  165889 Dec 22 12:20 package-lock.json
+-rw-r--r--@   1 <user>  <group>    1238 Dec 25 01:20 package.json
+drwxr-xr-x@   5 <user>  <group>     160 Dec 15 18:57 public
+drwxr-xr-x@  10 <user>  <group>     320 Dec 22 13:42 src
+-rw-r--r--@   1 <user>  <group>     584 Dec 15 19:02 tsconfig.json
+-rw-r--r--@   1 <user>  <group>    1885 Dec 22 12:18 vite.config.ts
+
+<repo-root>/web/src:
+total 112
+drwxr-xr-x@ 10 <user>  <group>    320 Dec 22 13:42 .
+drwxr-xr-x@ 13 <user>  <group>    416 Dec 25 11:23 ..
+-rw-r--r--@  1 <user>  <group>  30903 Dec 25 01:20 App.tsx
+drwxr-xr-x@ 16 <user>  <group>    512 Dec 25 10:56 __tests__
+drwxr-xr-x@ 10 <user>  <group>    320 Dec 25 01:20 components
+-rw-r--r--@  1 <user>  <group>  13784 Dec 22 12:18 index.css
+drwxr-xr-x@  8 <user>  <group>    256 Dec 25 01:19 lib
+-rw-r--r--@  1 <user>  <group>    542 Dec 25 01:20 main.tsx
+drwxr-xr-x@ 11 <user>  <group>    352 Dec 25 01:19 views
+-rw-r--r--@  1 <user>  <group>     38 Dec 15 19:10 vite-env.d.ts
+EXIT=0

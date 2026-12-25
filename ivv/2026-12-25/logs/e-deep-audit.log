@@ -1,0 +1,222 @@
+=== Rust routes (exact parse of lib.rs): 78 ===
+  GET  /healthz                                      -> get(routes_auth::healthz)
+  GET  /readyz                                       -> get(routes_auth::readyz)
+  GET  /metrics                                      -> get(routes_auth::metrics)
+  GET  /.well-known/agent-card.json                  -> get(routes_auth::agent_card)
+  GET  /api/v1/status                                -> get(routes_auth::status)
+  GET  /api/v1/auth/csrf                             -> get(routes_auth::csrf_token)
+  GET  /api/v1/auth/me                               -> get(routes_auth::me)
+  POST /api/v1/auth/setup                            -> post(routes_auth::setup)
+  POST /api/v1/auth/login                            -> post(routes_auth::login)
+  POST /api/v1/auth/register                         -> post(routes_auth::register)
+  POST /api/v1/auth/logout                           -> post(routes_auth::logout)
+  POST /api/v1/auth/password                         -> post(routes_auth::change_password)
+  GET  /api/v1/auth/api-keys                         -> get(routes_auth::list_api_keys).post(routes_auth::create_api_key),
+  POST /api/v1/auth/api-keys                         -> get(routes_auth::list_api_keys).post(routes_auth::create_api_key),
+  POST /api/v1/auth/api-keys/{id}/revoke             -> post(routes_auth::revoke_api_key),
+  GET  /api/v1/admin/users                           -> get(routes_auth::admin_list_users).post(routes_auth::admin_create_user),
+  POST /api/v1/admin/users                           -> get(routes_auth::admin_list_users).post(routes_auth::admin_create_user),
+  POST /api/v1/admin/users/{id}/deactivate           -> post(routes_auth::admin_deactivate_user),
+  GET  /api/v1/audit                                 -> get(routes_auth::audit_log)
+  GET  /api/v1/arms                                  -> get(routes_fabric::list_arms).post(routes_fabric::create_arm),
+  POST /api/v1/arms                                  -> get(routes_fabric::list_arms).post(routes_fabric::create_arm),
+  POST /api/v1/arms/{id}/fault                       -> post(routes_fabric::set_arm_fault),
+  GET  /api/v1/arms/{id}/brief                       -> get(routes_quality::get_arm_brief).post(routes_quality::set_arm_brief),
+  POST /api/v1/arms/{id}/brief                       -> get(routes_quality::get_arm_brief).post(routes_quality::set_arm_brief),
+  POST /api/v1/arms/{id}/model                       -> post(routes_quality::set_arm_model),
+  GET  /api/v1/model-prices                          -> get(routes_quality::list_model_prices).post(routes_quality::add_model_price),
+  POST /api/v1/model-prices                          -> get(routes_quality::list_model_prices).post(routes_quality::add_model_price),
+  GET  /api/v1/model-calls                           -> get(routes_quality::list_model_calls)
+  GET  /api/v1/reviews/stats                         -> get(routes_quality::review_stats)
+  GET  /api/v1/tasks                                 -> get(routes_fabric::list_tasks).post(routes_fabric::submit_task),
+  POST /api/v1/tasks                                 -> get(routes_fabric::list_tasks).post(routes_fabric::submit_task),
+  POST /api/v1/tasks/{id}/cancel                     -> post(routes_fabric::cancel_task),
+  GET  /api/v1/tasks/{id}                            -> get(routes_fabric::get_task)
+  POST /api/v1/tasks/route                           -> post(routes_fabric::route_task)
+  POST /api/v1/tasks/preview-route                   -> post(routes_fabric::preview_route),
+  GET  /api/v1/bft/status                            -> get(routes_fabric::bft_status)
+  POST /api/v1/bft/propose                           -> post(routes_fabric::bft_propose)
+  GET  /api/v1/bft/verify                            -> get(routes_fabric::bft_verify)
+  POST /api/v1/codec/toon/encode                     -> post(routes_fabric::toon_encode),
+  POST /api/v1/codec/toon/decode                     -> post(routes_fabric::toon_decode),
+  POST /api/v1/codec/graphlink/compress              -> post(routes_fabric::graphlink_compress_route),
+  POST /api/v1/codec/graphlink/context-delta         -> post(routes_fabric::graphlink_context_delta),
+  GET  /api/v1/codec/history                         -> get(routes_fabric::codec_history)
+  GET  /api/v1/memory                                -> get(routes_fabric::list_memory).post(routes_fabric::create_memory),
+  POST /api/v1/memory                                -> get(routes_fabric::list_memory).post(routes_fabric::create_memory),
+  POST /api/v1/memory/search                         -> post(routes_fabric::search_memory)
+  POST /api/v1/memory/{id}/page                      -> post(routes_fabric::page_memory)
+  POST /api/v1/memory/{id}/delete                    -> post(routes_fabric::delete_memory),
+  GET  /api/v1/sandbox/modules                       -> get(routes_fabric::sandbox_modules),
+  POST /api/v1/sandbox/execute                       -> post(routes_fabric::sandbox_execute),
+  POST /api/v1/sandbox/upload                        -> post(routes_fabric::sandbox_upload),
+  GET  /api/v1/ledger/overview                       -> get(routes_exchange::ledger_overview),
+  POST /api/v1/ledger/transfer                       -> post(routes_exchange::ledger_transfer),
+  GET  /api/v1/ledger/verify                         -> get(routes_exchange::ledger_verify)
+  GET  /api/v1/ledger/anchor                         -> get(routes_exchange::ledger_anchor)
+  POST /api/v1/ledger/mandates                       -> post(routes_exchange::create_mandate),
+  POST /api/v1/ledger/mandates/{id}/revoke           -> post(routes_exchange::revoke_mandate),
+  GET  /api/v1/marketplace/products                  -> get(routes_exchange::list_products).post(routes_exchange::create_product),
+  POST /api/v1/marketplace/products                  -> get(routes_exchange::list_products).post(routes_exchange::create_product),
+  GET  /api/v1/marketplace/products/{id}/access      -> get(routes_exchange::access_product),
+  POST /api/v1/marketplace/products/{id}/purchase    -> post(routes_exchange::purchase_product),
+  GET  /api/v1/mesh/events                           -> get(routes_protocols::mesh_events)
+  POST /api/v1/mesh/publish                          -> post(routes_protocols::mesh_publish)
+  GET  /api/v1/links                                 -> get(routes_protocols::links_status)
+  GET  /api/v1/events                                -> get(routes_protocols::sse_events)
+  POST /mcp                                          -> post(routes_protocols::mcp_endpoint)
+  GET  /api/v1/mcp/catalog                           -> get(routes_protocols::mcp_catalog)
+  POST /api/v1/mcp/servers                           -> post(routes_protocols::create_mcp_server),
+  POST /a2a                                          -> post(routes_protocols::a2a_endpoint)
+  GET  /api/v1/peers                                 -> get(routes_protocols::list_peers).post(routes_protocols::create_peer),
+  POST /api/v1/peers                                 -> get(routes_protocols::list_peers).post(routes_protocols::create_peer),
+  POST /api/v1/peers/{id}/probe                      -> post(routes_protocols::probe_peer),
+  GET  /api/v1/providers                             -> get(routes_protocols::list_providers).post(routes_protocols::create_provider),
+  POST /api/v1/providers                             -> get(routes_protocols::list_providers).post(routes_protocols::create_provider),
+  POST /api/v1/providers/{id}/delete                 -> post(routes_protocols::delete_provider),
+  POST /api/v1/voice/probe                           -> post(routes_protocols::voice_probe)
+  GET  /api/v1/voice/ws                              -> get(routes_protocols::voice_ws)
+  GET  /docs                                         -> get(routes_protocols::docs_redirect)
+Total excluding /docs: 77
+data.js ENDPOINTS count: 77
+In Rust (excl /docs) but NOT in data.js: []
+In data.js but NOT in Rust: []
+Duplicate endpoints in data.js: []
+
+=== Crate Cargo.toml deps vs data.js CRATES ===
+Crate octopai-crypto (crates/octopai-crypto): exists=True
+  data.js deps: ['ed25519-dalek 2.1', 'fips204 0.5.2', 'blake3 1.5', 'argon2 0.5', 'aes-gcm 0.10', 'subtle 2.6', 'zeroize 1.8', 'bs58 0.5']
+    dep ed25519-dalek 2.1         | in_crate=True | ws={ version = "2.1", features = ["rand_core", "serde"] }
+    dep fips204 0.5.2             | in_crate=True | ws="0.5.2"
+    dep blake3 1.5                | in_crate=True | ws="1.5"
+    dep argon2 0.5                | in_crate=True | ws="0.5"
+    dep aes-gcm 0.10              | in_crate=True | ws={ version = "0.10", features = ["zeroize"] }
+    dep subtle 2.6                | in_crate=True | ws="2.6"
+    dep zeroize 1.8               | in_crate=True | ws={ version = "1.8", features = ["derive"] }
+    dep bs58 0.5                  | in_crate=True | ws="0.5"
+Crate octopai-codec (crates/octopai-codec): exists=True
+  data.js deps: ['octopai-crypto', 'lz4_flex 0.11', 'serde_json 1', 'base64 0.22']
+    dep octopai-crypto            | in_crate=True | ws={ path = "crates/octopai-crypto", version = "1.1.1" }
+    dep lz4_flex 0.11             | in_crate=True | ws="0.11.7"
+    dep serde_json 1              | in_crate=True | ws="1"
+    dep base64 0.22               | in_crate=True | ws="0.22"
+Crate octopai-bft (crates/octopai-bft): exists=True
+  data.js deps: ['octopai-crypto', 'serde 1', 'chrono 0.4']
+    dep octopai-crypto            | in_crate=True | ws={ path = "crates/octopai-crypto", version = "1.1.1" }
+    dep serde 1                   | in_crate=True | ws={ version = "1", features = ["derive"] }
+    dep chrono 0.4                | in_crate=True | ws={ version = "0.4", default-features = false, features = ["clock", "serde", "std"] }
+Crate octopai-ledger (crates/octopai-ledger): exists=True
+  data.js deps: ['octopai-crypto', 'serde 1', 'chrono 0.4']
+    dep octopai-crypto            | in_crate=True | ws={ path = "crates/octopai-crypto", version = "1.1.1" }
+    dep serde 1                   | in_crate=True | ws={ version = "1", features = ["derive"] }
+    dep chrono 0.4                | in_crate=True | ws={ version = "0.4", default-features = false, features = ["clock", "serde", "std"] }
+Crate octopai-memory (crates/octopai-memory): exists=True
+  data.js deps: ['octopai-codec', 'serde 1']
+    dep octopai-codec             | in_crate=True | ws={ path = "crates/octopai-codec", version = "1.1.1" }
+    dep serde 1                   | in_crate=True | ws={ version = "1", features = ["derive"] }
+Crate octopai-sandbox (crates/octopai-sandbox): exists=True
+  data.js deps: ['wasmi 0.40', 'wat 1.220', 'octopai-crypto']
+    dep wasmi 0.40                | in_crate=True | ws="0.40"
+    dep wat 1.220                 | in_crate=True | ws="1.220"
+    dep octopai-crypto            | in_crate=True | ws={ path = "crates/octopai-crypto", version = "1.1.1" }
+Crate octopai-fabric (crates/octopai-fabric): exists=True
+  data.js deps: ['octopai-bft', 'octopai-codec', 'octopai-crypto', 'octopai-memory', 'reqwest 0.12 (rustls)', 'tokio 1', 'url 2.5']
+    dep octopai-bft               | in_crate=True | ws={ path = "crates/octopai-bft", version = "1.1.1" }
+    dep octopai-codec             | in_crate=True | ws={ path = "crates/octopai-codec", version = "1.1.1" }
+    dep octopai-crypto            | in_crate=True | ws={ path = "crates/octopai-crypto", version = "1.1.1" }
+    dep octopai-memory            | in_crate=True | ws={ path = "crates/octopai-memory", version = "1.1.1" }
+    dep reqwest 0.12 (rustls)     | in_crate=True | ws={ version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+    dep tokio 1                   | in_crate=True | ws={ version = "1", features = ["full"] }
+    dep url 2.5                   | in_crate=True | ws="2.5"
+Crate octopai-link (crates/octopai-link): exists=True
+  data.js deps: ['octopai-crypto', 'snow 0.10', 'socket2 0.6', 'tokio 1', 'serial2-tokio 0.1 (serial ports)', 'btleplug 0.13 + bluer 0.17 (optional ble feature)']
+    dep octopai-crypto            | in_crate=True | ws={ path = "crates/octopai-crypto", version = "1.1.1" }
+    dep snow 0.10                 | in_crate=True | ws={ version = "0.10.3", default-features = false, features = ["std", "use-chacha20poly1305", "use-blake2", "use-curve25519", "use-getrandom"] }
+    dep socket2 0.6               | in_crate=True | ws="0.6.7"
+    dep tokio 1                   | in_crate=True | ws={ version = "1", features = ["full"] }
+    dep serial2-tokio 0.1 (serial ports) | in_crate=True | ws="0.1.28"
+    dep btleplug 0.13 + bluer 0.17 (optional ble feature) | in_crate=True | ws="0.13.7"
+Crate octopai-node (crates/octopai-node): exists=True
+  data.js deps: ['axum 0.8', 'tokio 1', 'rustls 0.23', 'rusqlite 0.44 (bundled)', 'tower-http 0.6', 'clap 4', 'toml 0.8']
+    dep axum 0.8                  | in_crate=True | ws={ version = "0.8", features = ["ws", "macros"] }
+    dep tokio 1                   | in_crate=True | ws={ version = "1", features = ["full"] }
+    dep rustls 0.23               | in_crate=True | ws={ version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+    dep rusqlite 0.44 (bundled)   | in_crate=True | ws={ version = "0.44", features = ["bundled"] }
+    dep tower-http 0.6            | in_crate=True | ws={ version = "0.6", features = ["limit", "timeout", "trace"] }
+    dep clap 4                    | in_crate=True | ws={ version = "4", features = ["derive", "env"] }
+    dep toml 0.8                  | in_crate=True | ws="0.8"
+
+=== Workspace version checks ===
+  crates/octopai-ledger/Cargo.toml: ['version.workspace = true\n', 'rust-version.workspace = true\n']
+  crates/octopai-crypto/Cargo.toml: ['version.workspace = true\n', 'rust-version.workspace = true\n']
+  crates/octopai-memory/Cargo.toml: ['version.workspace = true\n', 'rust-version.workspace = true\n']
+  crates/octopai-link/Cargo.toml: ['version.workspace = true\n', 'rust-version.workspace = true\n']
+  crates/octopai-node/Cargo.toml: ['version.workspace = true\n', 'rust-version.workspace = true\n']
+  crates/octopai-sandbox/Cargo.toml: ['version.workspace = true\n', 'rust-version.workspace = true\n']
+  crates/octopai-bft/Cargo.toml: ['version.workspace = true\n', 'rust-version.workspace = true\n']
+  crates/octopai-fabric/Cargo.toml: ['version.workspace = true\n', 'rust-version.workspace = true\n']
+  crates/octopai-codec/Cargo.toml: ['version.workspace = true\n', 'rust-version.workspace = true\n']
+
+=== Config vars check ===
+  OCTOPAI_CONFIG                           | dev=config/local_mesh.toml       | prod=/etc/octopai/production.toml
+  OCTOPAI_ENV                              | dev=development                  | prod=production                  
+  OCTOPAI_NODE_ID                          | dev=node-alpha                   | prod=octopai-prod-01             
+  OCTOPAI_FABRIC_NAME                      | dev=keyexchange-local            | prod=keyexchange-mainnet         
+  OCTOPAI_BIND                             | dev=127.0.0.1:8080               | prod=127.0.0.1:8443              
+  OCTOPAI_PUBLIC_URL                       | dev=Derived from bind            | prod=https://octopai.example.com 
+  OCTOPAI_DATA_DIR                         | dev=./data                       | prod=/var/lib/octopai            
+  OCTOPAI_WEB_DIR                          | dev=./web/dist                   | prod=/opt/octopai/web            
+  OCTOPAI_DOCS_DIR                         | dev=./docs/site                  | prod=/opt/octopai/docs           
+  OCTOPAI_BRAND_DIR                        | dev=./assets/brand               | prod=/opt/octopai/brand          
+  OCTOPAI_MASTER_KEY                       | dev=Persisted .dev_master_key (warns) | prod=Required (64 hex)           
+  OCTOPAI_TLS_CERT                         | dev=Unset                        | prod=/etc/octopai/tls/tls.crt    
+  OCTOPAI_TLS_KEY                          | dev=Unset                        | prod=/etc/octopai/tls/tls.key    
+  OCTOPAI_ALLOWED_ORIGINS                  | dev=loopback 8080/5173           | prod=https://octopai.example.com 
+  OCTOPAI_ALLOW_PRIVATE_UPSTREAMS          | dev=false                        | prod=false                       
+  OCTOPAI_ALLOW_PUBLIC_REGISTRATION        | dev=false                        | prod=false                       
+  OCTOPAI_MAX_REGISTERED_WORKSPACES        | dev=100                          | prod=100                         
+  OCTOPAI_FORCE_SECURE_COOKIES             | dev=false                        | prod=true                        
+  OCTOPAI_TRUSTED_PROXIES                  | dev=Unset                        | prod=127.0.0.1,::1               
+  OCTOPAI_RATE_LIMIT_PER_MINUTE            | dev=240                          | prod=180                         
+  OCTOPAI_AUTH_RATE_LIMIT_PER_MINUTE       | dev=30                           | prod=15                          
+  OCTOPAI_MAX_STREAMS_TOTAL                | dev=256                          | prod=256                         
+  OCTOPAI_MAX_STREAMS_PER_USER             | dev=8                            | prod=8                           
+  OCTOPAI_MEMORY_SHARING                   | dev=local_only                   | prod=local_only                  
+  OCTOPAI_MAX_REFERENCE_CHARS              | dev=8000                         | prod=8000                        
+  OCTOPAI_MAX_OUTPUT_TOKENS                | dev=1024                         | prod=1024                        
+  OCTOPAI_DAILY_SPEND_LIMIT_USD_MICROS     | dev=0                            | prod=0                           
+  OCTOPAI_BACKGROUND_SLOTS                 | dev=16                           | prod=16                          
+  OCTOPAI_BACKGROUND_EXECUTE_TIMEOUT_SECS  | dev=600                          | prod=600                         
+  OCTOPAI_EXECUTE_TIMEOUT_SECS             | dev=30                           | prod=30                          
+  OCTOPAI_REVIEW_REFUND_ON_REJECT          | dev=true                         | prod=true                        
+  OCTOPAI_REVIEW_DEFAULT_REVIEWERS         | dev=2                            | prod=2                           
+  OCTOPAI_REVIEW_TIMEOUT_SECS              | dev=20                           | prod=20                          
+  OCTOPAI_TRUST_COMPLETED_DELTA            | dev=0.002                        | prod=0.002                       
+  OCTOPAI_TRUST_APPROVED_DELTA             | dev=0.005                        | prod=0.005                       
+  OCTOPAI_TRUST_REJECTED_DELTA             | dev=-0.02                        | prod=-0.02                       
+  OCTOPAI_TRUST_FREE_REJECTIONS_PER_DAY    | dev=3                            | prod=3                           
+  OCTOPAI_TRUST_SLASH_DELTA                | dev=-0.35                        | prod=-0.35                       
+  OCTOPAI_TRUST_MIN                        | dev=0.10                         | prod=0.10                        
+  OCTOPAI_TRUST_MAX                        | dev=0.999                        | prod=0.999                       
+  OCTOPAI_TRUST_REHABILITATE_FLOOR         | dev=0.80                         | prod=0.80                        
+  OCTOPAI_URL                              | dev=http://127.0.0.1:8080        | prod=https://octopai.example.com 
+  OCTOPAI_API_KEY                          | dev=Unset                        | prod=Unset                       
+  RUST_LOG                                 | dev=info,octopai=info            | prod=info,octopai=info           
+  security.session_ttl_seconds             | dev=28800 (8 h)                  | prod=14400 (4 h)                 
+  security.session_idle_seconds            | dev=3600 (1 h)                   | prod=1800 (30 m)                 
+  security.rate_limit_per_minute           | dev=240                          | prod=180                         
+  security.auth_rate_limit_per_minute      | dev=30                           | prod=15                          
+  security.allow_public_registration       | dev=false                        | prod=false                       
+  security.max_registered_workspaces       | dev=100                          | prod=100                         
+  security.max_streams_total               | dev=256                          | prod=256                         
+  security.max_streams_per_user            | dev=8                            | prod=8                           
+  security.stream_recheck_seconds          | dev=30                           | prod=30                          
+  memory.working_budget_tokens             | dev=4096                         | prod=8192                        
+  trust.completed_delta                    | dev=0.002                        | prod=0.002                       
+  trust.approved_delta                     | dev=0.005                        | prod=0.005                       
+  trust.rejected_delta                     | dev=-0.05                        | prod=-0.05                       
+  trust.slash_delta                        | dev=-0.35                        | prod=-0.35                       
+  trust.min                                | dev=0.10                         | prod=0.10                        
+  trust.max                                | dev=0.999                        | prod=0.999                       
+  trust.rehabilitate_floor                 | dev=0.80                         | prod=0.80                        
+EXIT=0

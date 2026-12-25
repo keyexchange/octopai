@@ -1,0 +1,3 @@
+Error: OCTOPAI_MASTER_KEY (64 hex chars / 32 random bytes) is required in production mode
+RUN_EXIT=1
+EXIT=0

@@ -1,0 +1,26 @@
+<repo-root>/web/public:
+total 32
+drwxr-xr-x@  5 <user>  <group>   160 Dec 15 18:57 .
+drwxr-xr-x@ 13 <user>  <group>   416 Dec 25 12:04 ..
+drwxr-xr-x@ 15 <user>  <group>   480 Dec 15 19:56 brand
+-rw-r--r--@  1 <user>  <group>  9241 Dec 22 12:41 favicon.ico
+-rw-r--r--@  1 <user>  <group>   677 Dec 22 12:41 site.webmanifest
+
+<repo-root>/web/public/brand:
+total 1680
+drwxr-xr-x@ 15 <user>  <group>     480 Dec 15 19:56 .
+drwxr-xr-x@  5 <user>  <group>     160 Dec 15 18:57 ..
+-rw-r--r--@  1 <user>  <group>   40035 Dec 22 12:41 apple-touch-icon.png
+-rw-r--r--@  1 <user>  <group>     842 Dec 22 12:41 favicon-16x16.png
+-rw-r--r--@  1 <user>  <group>    2559 Dec 22 12:41 favicon-32x32.png
+-rw-r--r--@  1 <user>  <group>    8438 Dec 22 12:41 favicon-64x64.png
+-rw-r--r--@  1 <user>  <group>    9241 Dec 22 12:41 favicon.ico
+-rw-r--r--@  1 <user>  <group>  146998 Dec 22 12:41 hero-dark.jpg
+-rw-r--r--@  1 <user>  <group>  103131 Dec 22 12:41 hero-light.jpg
+-rw-r--r--@  1 <user>  <group>   49640 Dec 22 12:41 icon-192.png
+-rw-r--r--@  1 <user>  <group>  315218 Dec 22 12:41 icon-512.png
+-rw-r--r--@  1 <user>  <group>  118657 Dec 22 12:41 og-card.jpg
+-rw-r--r--@  1 <user>  <group>   40075 Dec 22 12:41 otti-mascot.jpg
+-rw-r--r--@  1 <user>  <group>     677 Dec 22 12:41 site.webmanifest
+drwxr-xr-x@ 27 <user>  <group>     864 Dec 22 11:52 svg
+EXIT=0

@@ -1,0 +1,123 @@
+Working copy changes:
+M CHANGELOG.md
+M CONTRIBUTING.md
+M README.md
+M SECURITY.md
+M docs/API_REFERENCE.md
+M docs/ARCHITECTURE.md
+M docs/DEVELOPER_GUIDE.md
+M docs/PROTOCOLS.md
+A docs/RADIO_LINKS.md
+M docs/site/app.js
+M docs/site/data.js
+A ivv/2026-12-25/areas/a-traceability.md
+A ivv/2026-12-25/areas/b-rust-workspace.md
+A ivv/2026-12-25/areas/d-web-frontend.md
+A ivv/2026-12-25/areas/e-docs-site.md
+A ivv/2026-12-25/areas/h-deploy-ops.md
+A ivv/2026-12-25/areas/i-versioning-hygiene.md
+A ivv/2026-12-25/logs/b-clippy-ble.log
+A ivv/2026-12-25/logs/b-clippy.log
+A ivv/2026-12-25/logs/b-doc.log
+A ivv/2026-12-25/logs/b-fmt.log
+A ivv/2026-12-25/logs/b-llvm-cov-summary.txt
+A ivv/2026-12-25/logs/b-llvm-cov.json
+A ivv/2026-12-25/logs/b-llvm-cov.lcov
+A ivv/2026-12-25/logs/b-llvm-cov.log
+A ivv/2026-12-25/logs/b-rust189.log
+A ivv/2026-12-25/logs/b-test-ble.log
+A ivv/2026-12-25/logs/b-test.log
+A ivv/2026-12-25/logs/d-build.log
+A ivv/2026-12-25/logs/d-contrast.log
+A ivv/2026-12-25/logs/d-dist-files.log
+A ivv/2026-12-25/logs/d-escrows-db.log
+A ivv/2026-12-25/logs/d-files.log
+A ivv/2026-12-25/logs/d-jj-after-ci.log
+A ivv/2026-12-25/logs/d-jj-after.log
+A ivv/2026-12-25/logs/d-jj-before.log
+A ivv/2026-12-25/logs/d-jj-final.log
+A ivv/2026-12-25/logs/d-lockfile-urls.log
+A ivv/2026-12-25/logs/d-mock-scan.log
+A ivv/2026-12-25/logs/d-node-modules-lock.log
+A ivv/2026-12-25/logs/d-npm-ci.log
+A ivv/2026-12-25/logs/d-npm-config.log
+A ivv/2026-12-25/logs/d-pipeline-timings.log
+A ivv/2026-12-25/logs/d-post-ci-verify.log
+A ivv/2026-12-25/logs/d-public-files.log
+A ivv/2026-12-25/logs/d-public-scan.log
+A ivv/2026-12-25/logs/d-quality-usage.log
+A ivv/2026-12-25/logs/d-rust-search.log
+A ivv/2026-12-25/logs/d-rust-types.log
+A ivv/2026-12-25/logs/d-secrets-scan.log
+A ivv/2026-12-25/logs/d-src-files.log
+A ivv/2026-12-25/logs/d-typecheck.log
+A ivv/2026-12-25/logs/d-uncovered.log
+A ivv/2026-12-25/logs/d-vitest.log
+A ivv/2026-12-25/logs/d-xss-scan.log
+A ivv/2026-12-25/logs/e-app-logic.log
+A ivv/2026-12-25/logs/e-brand-parity.log
+A ivv/2026-12-25/logs/e-code-scan.log
+A ivv/2026-12-25/logs/e-code-verify.log
+A ivv/2026-12-25/logs/e-cross-check.log
+A ivv/2026-12-25/logs/e-deep-audit.log
+A ivv/2026-12-25/logs/e-js-runtime.log
+A ivv/2026-12-25/logs/e-line-refs.log
+A ivv/2026-12-25/logs/e-misc-checks.log
+A ivv/2026-12-25/logs/e-node-check-app.log
+A ivv/2026-12-25/logs/e-node-check-data.log
+A ivv/2026-12-25/logs/g-preflight.log
+A ivv/2026-12-25/logs/h-config-parity.log
+A ivv/2026-12-25/logs/h-k8s-validate.log
+A ivv/2026-12-25/logs/h-ops-checks.log
+A ivv/2026-12-25/logs/i-code-versions.log
+A ivv/2026-12-25/logs/i-copy-and-links.log
+A ivv/2026-12-25/logs/i-crate-and-mcp-refs.log
+A ivv/2026-12-25/logs/i-dom-hygiene.log
+A ivv/2026-12-25/logs/i-eight-crate-refs.log
+A ivv/2026-12-25/logs/i-envvars.log
+A ivv/2026-12-25/logs/i-hygiene-scan.log
+A ivv/2026-12-25/logs/i-jj-all-commits.log
+A ivv/2026-12-25/logs/i-jj-all-revs.log
+A ivv/2026-12-25/logs/i-jj-diff-scan.log
+A ivv/2026-12-25/logs/i-jj-earlier-releases.log
+A ivv/2026-12-25/logs/i-jj-log.log
+A ivv/2026-12-25/logs/i-jj-post111-commits.log
+A ivv/2026-12-25/logs/i-jj-release-commits.log
+A ivv/2026-12-25/logs/i-plain-copy.log
+A ivv/2026-12-25/logs/i-stale-10x.log
+A ivv/2026-12-25/logs/i-tracked-files.log
+A ivv/2026-12-25/logs/i-version-grep.log
+A ivv/2026-12-25/plan.md
+A ivv/2026-12-25/traceability.csv
+A ivv/prompt_2026-12-25.md
+Working copy  (@) : oxtqokts/0 5e7b5811 (divergent) docs: describe radio links, their limits and what has been tested
+Parent commit (@-): yqsltrxv 6aa7596a feat(node): carry chosen events over direct links and report their state
+---
+CONTAINER ID  IMAGE                                 COMMAND               CREATED         STATUS         PORTS                     NAMES
+d9f044a9dbbe  docker.io/library/debian:stable-slim  /s/arducopter --m...  8 minutes ago   Up 8 minutes                             hive-sim-0
+2e2c36c3edce  docker.io/library/debian:stable-slim  /s/arducopter --m...  8 minutes ago   Up 8 minutes                             hive-sim-1
+888cd300c4f8  docker.io/library/debian:stable-slim  /s/arducopter --m...  8 minutes ago   Up 8 minutes                             hive-sim-2
+9b43d0a106b5  localhost/hive-dev:1                  /workspace/target...  8 minutes ago   Up 8 minutes   127.0.0.1:8080->8080/tcp  hive-ground
+b5923e89f889  localhost/hive-dev:1                  /workspace/target...  8 minutes ago   Up 8 minutes                             hive-agent-0
+5c38aae0f7ed  localhost/hive-dev:1                  /workspace/target...  8 minutes ago   Up 8 minutes                             hive-agent-1
+d8ac2d2bf572  localhost/hive-dev:1                  /workspace/target...  8 minutes ago   Up 8 minutes                             hive-agent-2
+21a4964a4b90  docker.io/library/debian:stable-slim  /s/arducopter --m...  43 seconds ago  Up 43 seconds                            hive-e2e-sim-0
+1036e27b0384  docker.io/library/debian:stable-slim  /s/arducopter --m...  41 seconds ago  Up 42 seconds                            hive-e2e-sim-1
+66c1775aeaf4  docker.io/library/debian:stable-slim  /s/arducopter --m...  40 seconds ago  Up 40 seconds                            hive-e2e-sim-2
+ad15f821f36c  localhost/hive-dev:1                  /workspace/target...  39 seconds ago  Up 39 seconds  127.0.0.1:8090->8080/tcp  hive-e2e-ground
+902131fbc717  localhost/hive-dev:1                  /workspace/target...  38 seconds ago  Up 39 seconds                            hive-e2e-agent-0
+1c4da951bfaa  localhost/hive-dev:1                  /workspace/target...  38 seconds ago  Up 39 seconds                            hive-e2e-agent-1
+d2754be452df  localhost/hive-dev:1                  /workspace/target...  38 seconds ago  Up 39 seconds                            hive-e2e-agent-2
+---
+REPOSITORY                  TAG                  IMAGE ID      CREATED            SIZE
+localhost/borgi-dev         1                    872430319ff3  About an hour ago  1.31 GB
+localhost/octopai-link-dev  1                    00212514425e  2 hours ago        1.48 GB
+localhost/hive-dev          1                    bbd17adeb980  10 hours ago       1.22 GB
+docker.io/library/rust      1.100-slim           86079c906325  6 days ago         844 MB
+docker.io/library/rust      1.100.1-slim-trixie  86079c906325  6 days ago         844 MB
+docker.io/library/debian    stable-slim          a39a0ac84bab  7 days ago         81.6 MB
+<none>                      <none>               cc7e03ae5009  7 days ago         103 MB
+docker.io/library/rust      1.100.1-alpine3.24   b712eefb91c4  7 days ago         999 MB
+<none>                      <none>               6b4d93c4367e  2 months ago       1.68 GB
+docker.io/library/rust      1.89-alpine3.22      7dc37e5c91f9  16 months ago      986 MB
+EXIT=0

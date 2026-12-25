@@ -1,0 +1,265 @@
+=== c0615c83 ===
+Commit ID: c0615c837bcd646bc7d08b6b8975abbd6e55baf9
+Change ID: smryrymqwsomuvqrrwszwwsvnzswsuwt
+Author   : Prof Ash <ash@keyexchange.org> (2026-12-22 12:15:58)
+Committer: Prof Ash <ash@keyexchange.org> (2026-12-22 12:48:22)
+
+    v1.1.0: IV&V security hardening, Podman-first docs, and lockstep release
+
+    - Core Rust crates: TOON decoder allocation/depth guards (MAX_TOON_DEPTH=128),
+      CapabilityGrant trusted root DIDs and parent delegation chain, RFC 6962
+      odd-node Merkle promotion, BFT v1/v2 quorum downgrade & validator-set
+      continuity checks, SlashEvent phase/verification, ledger mandate workspace
+      binding and fail-closed empty categories, canonical anchor signing/verify,
+      wasmi EnforcedLimits::strict() and single-pass compile, SSRF query/fragment
+      & RFC 6890/IPv6 transition guards, bounded upstream response reads, aes-gcm
+      zeroize, and lz4_flex >= 0.11.7.
+    - Backend (octopai-node): transactional BFT slashing with post-commit SSE
+      broadcast, multi-tenant isolation (BFT/peers/events/providers), pre-setup
+      register lockout, isolated zero-balance Agent wallets, bounded RateLimiter
+      with OCTOPAI_TRUSTED_PROXIES XFF gating, TLS handshake timeout and graceful
+      drain, cached O(1) ledger health, Argon2id spawn_blocking and timing-oracle
+      mitigation, reviewer local-only privacy gate, and hardened verdict parsing.
+    - Frontend (web/) & Docs SPA: upgrade vite 7.3.8 (CVE-2026-140097), vitest
+      3.2.7, react/react-dom 19.1.10; fix Anthropic/Gemini base_url presets and
+      SSE MeshEvent.payload parsing; add ErrorBoundary; fix WCAG 2.2 AA contrast,
+      keyboard/ARIA, [hidden] CSS rule, and in-memory Explorer search.
+    - Infra & docs: add .containerignore/.dockerignore and AGENTS.md; switch docs
+      and compose to Podman-first (Docker backup) with official download URLs for
+      third-party tools; pin Containerfile base images; harden Kubernetes/systemd
+      manifests; add Jujutsu (jj) maintainer workflow; bump all files to 1.1.0.
+
+.containerignore                                    |  42 +
+.dockerignore                                       |  42 +
+.env.example                                        |  17 +-
+AGENTS.md                                           |  34 +
+CHANGELOG.md                                        |  24 +-
+CONTRIBUTING.md                                     |  32 +-
+Cargo.lock                                          |  18 +-
+Cargo.toml                                          |  20 +-
+Containerfile                                       |  23 +-
+Makefile                                            |  53 +-
+README.md                                           | 102 +--
+SECURITY.md                                         |  34 +-
+VERSION                                             |   2 +-
+assets/brand/svg/logo-wordmark-dark.svg             |   2 +-
+assets/brand/svg/logo-wordmark-light.svg            |   2 +-
+compose.yaml                                        |  23 +-
+config/local_mesh.toml                              |   6 +-
+config/production.toml                              |   2 +-
+crates/octopai-bft/src/lib.rs                       | 411 ++++++++++++++-
+crates/octopai-codec/Cargo.toml                     |   1 +
+crates/octopai-codec/src/lib.rs                     | 262 ++++++++-
+crates/octopai-crypto/src/lib.rs                    | 594 ++++++++++++++++++----
+crates/octopai-fabric/src/lib.rs                    | 576 ++++++++++++++++++---
+crates/octopai-ledger/src/lib.rs                    | 512 +++++++++++++++++-
+crates/octopai-memory/src/lib.rs                    | 160 ++++-
+crates/octopai-node/src/bin/octopai-cli.rs          |  79 +-
+crates/octopai-node/src/config.rs                   |  74 +-
+crates/octopai-node/src/db.rs                       |  70 +-
+crates/octopai-node/src/main.rs                     |  47 +-
+crates/octopai-node/src/pipeline.rs                 | 276 ++++++----
+crates/octopai-node/src/routes_auth.rs              | 272 +++++++---
+crates/octopai-node/src/routes_exchange.rs          |  90 ++-
+crates/octopai-node/src/routes_fabric.rs            | 167 ++++--
+crates/octopai-node/src/routes_protocols.rs         | 184 ++++--
+crates/octopai-node/src/state.rs                    | 467 +++++++++++++----
+crates/octopai-node/tests/regression_security.rs    | 569 +++++++++++++++++++++
+crates/octopai-sandbox/src/lib.rs                   | 179 ++++--
+deploy/kubernetes.yaml                              |  85 ++-
+deploy/octopai.service                              |  10 +
+docs/API_REFERENCE.md                               |  53 +-
+docs/ARCHITECTURE.md                                |  34 +-
+docs/DEVELOPER_GUIDE.md                             |  28 +-
+docs/ECONOMICS.md                                   |  10 +-
+docs/INSTALLATION.md                                | 254 ++++++---
+docs/PROTOCOLS.md                                   |   8 +-
+docs/RESEARCH_2026.md                               |  24 +-
+docs/USER_GUIDE.md                                  |  30 +-
+docs/site/app.js                                    |  96 +--
+docs/site/assets/brand/svg/logo-wordmark-dark.svg   |   2 +-
+docs/site/assets/brand/svg/logo-wordmark-light.svg  |   2 +-
+docs/site/data.js                                   | 202 ++++---
+docs/site/index.html                                | 277 +++++-----
+docs/site/styles.css                                |  75 +-
+web/index.html                                      |   2 +-
+web/package.json                                    |  14 +-
+web/public/brand/svg/logo-wordmark-dark.svg         |   2 +-
+web/public/brand/svg/logo-wordmark-light.svg        |   2 +-
+web/src/App.tsx                                     | 104 +--
+web/src/__tests__/api.test.ts                       |  20 +-
+web/src/__tests__/components.test.tsx               |  43 +-
+web/src/__tests__/helpers.ts                        |   2 +-
+web/src/__tests__/ivv-regressions.test.tsx          | 248 ++++++++-
+web/src/__tests__/lib.test.ts                       |  74 +-
+web/src/__tests__/setup.ts                          |  52 +-
+.../__tests__/views-protocols-settings-app.test.tsx |   4 +-
+web/src/__tests__/vite-security.test.ts             |  80 ++
+web/src/components/ArmInspectorDrawer.tsx           |   2 +-
+web/src/components/AuthScreen.tsx                   |  22 +-
+web/src/components/CommandPalette.tsx               |  16 +-
+web/src/components/ErrorBoundary.tsx                |  65 ++
+web/src/components/FabricMap.tsx                    |   2 +-
+web/src/components/Modal.tsx                        |   5 +-
+web/src/components/Primitives.tsx                   |  57 +-
+web/src/components/ToastHost.tsx                    |   3 +-
+web/src/index.css                                   |  25 +-
+web/src/lib/api.ts                                  |  53 +-
+web/src/lib/format.ts                               |  21 +-
+web/src/lib/presets.ts                              |  53 +-
+web/src/lib/sse.ts                                  |  75 +-
+web/src/lib/theme.ts                                |   2 +-
+web/src/lib/types.ts                                |   3 +-
+web/src/main.tsx                                    |   7 +-
+web/src/views/CodecsView.tsx                        |  16 +-
+web/src/views/ConsensusView.tsx                     | 115 ++--
+web/src/views/ExchangeView.tsx                      | 158 +++--
+web/src/views/FabricView.tsx                        |  19 +-
+web/src/views/MemoryView.tsx                        |  32 +-
+web/src/views/ProtocolsView.tsx                     |  93 ++-
+web/src/views/RouterView.tsx                        | 134 ++--
+web/src/views/SandboxView.tsx                       |  41 +-
+web/src/views/SettingsView.tsx                      |  35 +-
+web/vite.config.ts                                  |  83 +--
+92 files changed, 6731 insertions(+), 1711 deletions(-)
+=== 610b2a28 ===
+Commit ID: 610b2a2808f58a3cbf989f2ed5d4c50c736d62b7
+Change ID: lmvtotnlwzpwxoposvkqyqkmwnuypkyz
+Author   : Ash <<redacted-email>> (2026-12-22 00:24:40)
+Committer: Ash <<redacted-email>> (2026-12-22 00:24:40)
+
+    feat: harden task pipeline, real cost tracking, arm briefs, and answer review
+
+    - Reserve spending mandates atomically at escrow hold and refund on any failure, rejection, quorum failure, or startup crash recovery
+    - Run task execution on a detached Tokio task so caller disconnects or HTTP timeouts never strand escrows; enforce single-resolution escrows and atomic settlement
+    - Ground external LLM calls with fenced, size-capped memories and context_json gated by providers.memory_sharing (none, local_only, all)
+    - Record every external model call (started -> completed/failed/interrupted) with provider-reported token usage and dated micro-USD price list (/api/v1/model-prices, /api/v1/model-calls)
+    - Add versioned, append-only arm briefs and per-arm default provider/model bindings (/api/v1/arms/{id}/brief, /api/v1/arms/{id}/model)
+    - Add optional parallel multi-arm answer review (review: true) with signed verdicts, BFT payload digest inclusion, and reviewer stats (/api/v1/reviews/stats)
+    - Enforce SQLite append-only triggers on ledger_entries, bft_blocks, model_prices, arm_briefs, task_reviews, and finalized model_calls
+    - Add IV&V hardening (case-insensitive XML fence neutralization, provider validation/unbind on delete, status latency filtering, fail-closed OCTOPAI_* env overrides), Studio UI updates, and 74-route doc/SPA alignment
+
+.env.example                                |    9 +
+CHANGELOG.md                                |   43 +
+README.md                                   |    6 +-
+config/local_mesh.toml                      |   16 +
+config/production.toml                      |   16 +
+crates/octopai-fabric/src/lib.rs            |  364 ++++--
+crates/octopai-node/src/config.rs           |  175 ++-
+crates/octopai-node/src/db.rs               |  794 ++++++++++++++-
+crates/octopai-node/src/lib.rs              |   16 +
+crates/octopai-node/src/pipeline.rs         | 1513 ++++++++++++++++++++++++++++
+crates/octopai-node/src/routes_exchange.rs  |   32 +-
+crates/octopai-node/src/routes_fabric.rs    |  423 +-------
+crates/octopai-node/src/routes_protocols.rs |   15 +-
+crates/octopai-node/src/routes_quality.rs   |  352 ++++++
+crates/octopai-node/src/state.rs            |    9 +-
+crates/octopai-node/tests/task_pipeline.rs  | 1272 ++++++++++++++++++++++++
+docs/API_REFERENCE.md                       |   32 +-
+docs/ARCHITECTURE.md                        |   55 +-
+docs/ECONOMICS.md                           |   16 +-
+docs/USER_GUIDE.md                          |    2 +-
+docs/site/data.js                           |   20 +-
+docs/site/index.html                        |    4 +-
+web/src/__tests__/ivv-regressions.test.tsx  |  129 ++
+web/src/lib/api.ts                          |   36 +
+web/src/lib/types.ts                        |  137 +-
+web/src/views/RouterView.tsx                |  110 +-
+26 files changed, 5026 insertions(+), 570 deletions(-)
+=== 58f41577 ===
+Commit ID: 58f41577014050b1ecaa3f518a7561e9f76d7495
+Change ID: swztwkouvotokpypxzlmqqolvyxqpnyx
+Tags     : v1.0.1 v1.0.1@git v1.0.1@origin
+Author   : Prof Ash <ash@keyexchange.org> (2026-12-16 12:09:08)
+Committer: Prof Ash <ash@keyexchange.org> (2026-12-17 11:01:14)
+
+    v1.0.1: IV&V security, correctness, UI, docs, and deployment fixes
+
+    - Bind validator count and sorted validator-set hash into v2 BFT block headers; keep legacy v1 readable, verify vote metadata, and use u128 intermediate math in compute_quorum
+    - Pin validated DNS addresses on outbound HTTP requests, expand SSRF IPv4/IPv6 checks (including embedded IPv4 unwrapping for mapped/compatible, NAT64, 6to4, and Teredo), validate Gemini model IDs, and enforce Origin on cookie-authenticated voice WebSocket upgrades
+    - Switch Ed25519 to verify_strict; harden octopai-crypto library APIs (verify_hybrid_strict, CapabilityGrant path/expiry checks)
+    - Replay ledger journal in verify_ledger, reject non-positive mandate amounts, verify x402 purchase receipts, and wrap marketplace purchases in one SQLite transaction
+    - Tighten Graphlink v2 decode bounds, codec/voice-probe RBAC (operator+), and partial-TLS fail-closed config validation; wire OCTOPAI_FORCE_SECURE_COOKIES and OCTOPAI_AUTH_RATE_LIMIT_PER_MINUTE
+    - Harden Containerfile, compose.yaml (pinned Qdrant/Ollama tags), deploy/kubernetes.yaml, and deploy/octopai.service
+    - Fix Studio UI role gating, CSRF rotation on password change, 401 handling, BigInt KEX formatting, dialog focus traps, SSE reconnect, polarity, pluralization, and mobile Codecs wrapping
+    - Align all 67 API routes, error codes, MCP 2026-07-28 MRTR wording, TOON examples, env vars, and docs SPA with code; track docs/Blueprint for a Cognitive Fabric (v1).pdf
+    - Set author and security-contact email to ash@keyexchange.org across workspace metadata, runtime status, CLI metadata, Studio UI, configs, and docs
+
+.env.example                                        |  15 +-
+CHANGELOG.md                                        |  43 +-
+CONTRIBUTING.md                                     |   2 +-
+Cargo.lock                                          |  16 +-
+Cargo.toml                                          |  18 +-
+Containerfile                                       |   9 +-
+Makefile                                            |   4 +-
+README.md                                           |  24 +-
+SECURITY.md                                         |  28 +-
+VERSION                                             |   2 +-
+assets/brand/svg/logo-wordmark-dark.svg             |   2 +-
+assets/brand/svg/logo-wordmark-light.svg            |   2 +-
+compose.yaml                                        |  16 +-
+config/local_mesh.toml                              |   4 +-
+config/production.toml                              |   4 +-
+crates/octopai-bft/src/lib.rs                       | 367 +++++++++++++-
+crates/octopai-codec/src/lib.rs                     |  88 ++-
+crates/octopai-crypto/src/lib.rs                    | 144 ++++-
+crates/octopai-fabric/src/lib.rs                    | 246 +++++++--
+crates/octopai-ledger/src/lib.rs                    | 149 +++++
+crates/octopai-node/src/bin/octopai-cli.rs          |   4 +-
+crates/octopai-node/src/config.rs                   | 105 ++++
+crates/octopai-node/src/db.rs                       |  31 +-
+crates/octopai-node/src/main.rs                     |   5 +-
+crates/octopai-node/src/routes_exchange.rs          |  54 +-
+crates/octopai-node/src/routes_fabric.rs            |   8 +-
+crates/octopai-node/src/routes_protocols.rs         |  51 +-
+crates/octopai-node/tests/regression_security.rs    | 406 ++++++++++++++++
+deploy/kubernetes.yaml                              |  12 +-
+deploy/octopai.service                              |   7 +
+docs/API_REFERENCE.md                               |  50 +-
+docs/ARCHITECTURE.md                                |  22 +-
+docs/Blueprint for a Cognitive Fabric (v1).pdf      | (binary) +2522592 bytes
+docs/DEVELOPER_GUIDE.md                             |   9 +-
+docs/ECONOMICS.md                                   |  12 +-
+docs/INSTALLATION.md                                |  66 +-
+docs/PROTOCOLS.md                                   |  24 +-
+docs/RESEARCH_2026.md                               |  14 +-
+docs/USER_GUIDE.md                                  |  14 +-
+docs/site/app.js                                    |   8 +-
+docs/site/assets/brand/svg/logo-wordmark-dark.svg   |   2 +-
+docs/site/assets/brand/svg/logo-wordmark-light.svg  |   2 +-
+docs/site/data.js                                   | 162 +++---
+docs/site/index.html                                |  34 +-
+docs/site/styles.css                                |   4 +-
+web/index.html                                      |   2 +-
+web/package.json                                    |   6 +-
+web/public/brand/svg/logo-wordmark-dark.svg         |   2 +-
+web/public/brand/svg/logo-wordmark-light.svg        |   2 +-
+web/src/App.tsx                                     | 123 +++-
+web/src/__tests__/helpers.ts                        |   4 +-
+web/src/__tests__/ivv-regressions.test.tsx          | 555 ++++++++++++++++++++++
+web/src/__tests__/views-core.test.tsx               |   2 +-
+.../__tests__/views-protocols-settings-app.test.tsx |   4 +-
+web/src/components/ArmInspectorDrawer.tsx           |   4 +-
+web/src/components/AuthScreen.tsx                   |   8 +-
+web/src/components/CommandPalette.tsx               |  14 +-
+web/src/components/FabricMap.tsx                    |   6 +-
+web/src/components/Modal.tsx                        |  96 ++-
+web/src/components/Primitives.tsx                   |   4 +-
+web/src/components/ToastHost.tsx                    |   4 +-
+web/src/lib/api.ts                                  |  23 +-
+web/src/lib/format.ts                               |  31 +-
+web/src/lib/presets.ts                              |   8 +-
+web/src/lib/sse.ts                                  |   4 +-
+web/src/lib/theme.ts                                |   4 +-
+web/src/lib/types.ts                                |  36 +-
+web/src/main.tsx                                    |   4 +-
+web/src/views/CodecsView.tsx                        |  37 +-
+web/src/views/ConsensusView.tsx                     |  20 +-
+web/src/views/ExchangeView.tsx                      |  33 +-
+web/src/views/FabricView.tsx                        |  19 +-
+web/src/views/MemoryView.tsx                        |  18 +-
+web/src/views/ProtocolsView.tsx                     |  47 +-
+web/src/views/RouterView.tsx                        |  11 +-
+web/src/views/SandboxView.tsx                       |  10 +-
+web/src/views/SettingsView.tsx                      |  18 +-
+77 files changed, 2936 insertions(+), 512 deletions(-)

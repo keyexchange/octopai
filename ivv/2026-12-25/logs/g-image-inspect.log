@@ -1,0 +1,169 @@
+REPOSITORY         TAG         IMAGE ID      CREATED         SIZE
+localhost/octopai  1.1.1       85ca6a5e26ef  19 seconds ago  36.5 MB
+--- INSPECT ---
+[
+     {
+          "Id": "85ca6a5e26ef97422892452b884931dd572b219bc02ae0ce120f4b5df9e4b6b3",
+          "Digest": "sha256:b7e7c03888a5e89b75c5a2153d9a482f81d7964638c5ec33fb43f61f73fb87de",
+          "RepoTags": [
+               "localhost/octopai:1.1.1"
+          ],
+          "RepoDigests": [
+               "localhost/octopai@sha256:b7e7c03888a5e89b75c5a2153d9a482f81d7964638c5ec33fb43f61f73fb87de"
+          ],
+          "Parent": "29bd778de746f6a4090c7d19aa157c2b4c99b484a839a087099a3fec9db7326d",
+          "Comment": "",
+          "Created": "2026-12-25T20:52:54.492916968Z",
+          "Config": {
+               "User": "octopai:octopai",
+               "ExposedPorts": {
+                    "8080/tcp": {}
+               },
+               "Env": [
+                    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+                    "OCTOPAI_ENV=production",
+                    "OCTOPAI_ALLOW_PUBLIC_REGISTRATION=false",
+                    "OCTOPAI_WEB_DIR=/opt/octopai/web",
+                    "OCTOPAI_DOCS_DIR=/opt/octopai/docs",
+                    "OCTOPAI_BRAND_DIR=/opt/octopai/brand",
+                    "OCTOPAI_DATA_DIR=/var/lib/octopai",
+                    "OCTOPAI_BIND=0.0.0.0:8080",
+                    "RUST_LOG=info,octopai=info"
+               ],
+               "Entrypoint": [
+                    "/usr/local/bin/octopai-node"
+               ],
+               "Volumes": {
+                    "/var/lib/octopai": {}
+               },
+               "WorkingDir": "/var/lib/octopai",
+               "Labels": {
+                    "io.buildah.version": "1.45.1"
+               }
+          },
+          "Version": "",
+          "Author": "",
+          "Architecture": "arm64",
+          "Os": "linux",
+          "Size": 36530461,
+          "VirtualSize": 36530461,
+          "GraphDriver": {
+               "Name": "overlay",
+               "Data": {
+                    "LowerDir": "<container-host-home>/.local/share/containers/storage/overlay/c1d9641cfc22f78cdcce080add2a1974e0a24e422779bb317da5f21d58d72070/diff:<container-host-home>/.local/share/containers/storage/overlay/438b5edd62f62b9480d3a462ed5aeeb487b1f0d1882a9877698292c9afbb13a2/diff:<container-host-home>/.local/share/containers/storage/overlay/bec3f76dfd8b34dde0808c92b9570cf2fb6f7c04c7387dcdb0153331df8f8445/diff:<container-host-home>/.local/share/containers/storage/overlay/988a3fa8ad151c3c3fea58be1810de58da8f75dd7354364327bd3814874d0933/diff:<container-host-home>/.local/share/containers/storage/overlay/3caf63e84018433c31757d35b6146a8177a79b276707b223661f889d430c8c8e/diff:<container-host-home>/.local/share/containers/storage/overlay/b7c9caa078422f2526fbfcc72509799f76c4ff5a84b257477e7d2edadce53e2b/diff:<container-host-home>/.local/share/containers/storage/overlay/3d971ddbca237031066ab6609a11ae2e9e5b109da24d5c5d94d2e584dd94bd54/diff",
+                    "UpperDir": "<container-host-home>/.local/share/containers/storage/overlay/2f784b20e9665048c4b460fefc18cecef6eaa6a030cd95f79f7e8af65f844760/diff",
+                    "WorkDir": "<container-host-home>/.local/share/containers/storage/overlay/2f784b20e9665048c4b460fefc18cecef6eaa6a030cd95f79f7e8af65f844760/work"
+               }
+          },
+          "RootFS": {
+               "Type": "layers",
+               "Layers": [
+                    "sha256:3d971ddbca237031066ab6609a11ae2e9e5b109da24d5c5d94d2e584dd94bd54",
+                    "sha256:b7110b7f27a90d2e376f90182645384c093bb56c28a2b2d962954306b992eecd",
+                    "sha256:c027e1f9c123ca5ad1c3daa17147460359847e89330a0c22d3ea6b68e3bb6e6d",
+                    "sha256:b466e49fd829168c481f5fe00568ef471401045e55873255e06175f63cd62fc8",
+                    "sha256:58fc338bf081ecb38c58230833ad2e89b87a3db2efcf84f65b6d19748691cd3e",
+                    "sha256:09d124eb8d69117b8c161bec660a686de4a3e199f3acf6e89967abda3c876bc2",
+                    "sha256:b181241ed63b5549b3e766719bc927e429dd03731e1f16d0807e918f858cc7b9",
+                    "sha256:b46f76d0423a3dbf8c25e0b84620af4f8e5c7893436d53207593b3c7f571d492"
+               ]
+          },
+          "Labels": {
+               "io.buildah.version": "1.45.1"
+          },
+          "Annotations": {},
+          "ManifestType": "application/vnd.docker.distribution.manifest.v2+json",
+          "User": "octopai:octopai",
+          "History": [
+               {
+                    "created": "2026-11-05T18:00:31.536531372Z",
+                    "created_by": "ADD alpine-minirootfs-3.24.4-aarch64.tar.gz / # buildkit",
+                    "comment": "buildkit.dockerfile.v0"
+               },
+               {
+                    "created": "2026-11-05T18:00:31.536531372Z",
+                    "created_by": "CMD [\"/bin/sh\"]",
+                    "comment": "buildkit.dockerfile.v0",
+                    "empty_layer": true
+               },
+               {
+                    "created": "2026-12-25T20:52:50.212805093Z",
+                    "created_by": "/bin/sh -c apk add --no-cache ca-certificates curl tzdata &&     addgroup -S -g 10001 octopai &&     adduser -S -u 10001 -G octopai -h /var/lib/octopai octopai &&     mkdir -p /opt/octopai/web /opt/octopai/docs /opt/octopai/brand /etc/octopai /var/lib/octopai &&     chown -R octopai:octopai /var/lib/octopai",
+                    "comment": "FROM docker.io/library/alpine@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf"
+               },
+               {
+                    "created": "2026-12-25T20:52:50.842881697Z",
+                    "created_by": "/bin/sh -c #(nop) COPY file:42b31b6053a9f713cb712efecfd2c287877f2cf6590ea026aaabb978b514dd53 in /usr/local/bin/octopai-node      "
+               },
+               {
+                    "created": "2026-12-25T20:52:51.253552931Z",
+                    "created_by": "/bin/sh -c #(nop) COPY file:4e99f3f9d75f0af521be6160726aea2b3ffd1fd5b0f0c9fba324a1511fe685f1 in /usr/local/bin/octopai-cli      "
+               },
+               {
+                    "created": "2026-12-25T20:52:51.708272314Z",
+                    "created_by": "/bin/sh -c #(nop) COPY dir:60527518dcf8d0e96c4b17e141ba0a0729d98b50277aa07b52ff8a73b3c82a48 in /opt/octopai/web/      "
+               },
+               {
+                    "created": "2026-12-25T20:52:52.174812522Z",
+                    "created_by": "/bin/sh -c #(nop) COPY dir:22be03143e9317c26ba91e5d7d467188e9b683195199aed7ca455f9a13fb4529 in /opt/octopai/docs/      "
+               },
+               {
+                    "created": "2026-12-25T20:52:52.559774428Z",
+                    "created_by": "/bin/sh -c #(nop) COPY dir:7857ddb86349e50eb8e2d52ee3efacead74b74023cedee6aa30340e6d69808c9 in /opt/octopai/brand/      "
+               },
+               {
+                    "created": "2026-12-25T20:52:53.00999795Z",
+                    "created_by": "/bin/sh -c #(nop) COPY file:b2e35eef7707164130942b330475dfa45fc48d89fc67144761d21d12389c73cc in /etc/octopai/production.toml      "
+               },
+               {
+                    "created": "2026-12-25T20:52:53.133883474Z",
+                    "created_by": "/bin/sh -c #(nop) ENV OCTOPAI_ENV=production     OCTOPAI_ALLOW_PUBLIC_REGISTRATION=false     OCTOPAI_WEB_DIR=/opt/octopai/web     OCTOPAI_DOCS_DIR=/opt/octopai/docs     OCTOPAI_BRAND_DIR=/opt/octopai/brand     OCTOPAI_DATA_DIR=/var/lib/octopai     OCTOPAI_BIND=0.0.0.0:8080     RUST_LOG=info,octopai=info",
+                    "empty_layer": true
+               },
+               {
+                    "created": "2026-12-25T20:52:53.355002773Z",
+                    "created_by": "/bin/sh -c #(nop) USER octopai:octopai",
+                    "empty_layer": true
+               },
+               {
+                    "created": "2026-12-25T20:52:53.588476649Z",
+                    "created_by": "/bin/sh -c #(nop) WORKDIR /var/lib/octopai",
+                    "empty_layer": true
+               },
+               {
+                    "created": "2026-12-25T20:52:53.795210232Z",
+                    "created_by": "/bin/sh -c #(nop) EXPOSE 8080",
+                    "empty_layer": true
+               },
+               {
+                    "created": "2026-12-25T20:52:54.020559432Z",
+                    "created_by": "/bin/sh -c #(nop) VOLUME [\"/var/lib/octopai\"]",
+                    "empty_layer": true
+               },
+               {
+                    "created": "2026-12-25T20:52:54.256875826Z",
+                    "created_by": "/bin/sh -c #(nop) HEALTHCHECK --interval=15s --timeout=3s --start-period=5s --retries=3     CMD sh -c 'PORT=\"${OCTOPAI_BIND##*:}\"; PORT=\"${PORT:-8080}\"; if [ -n \"${OCTOPAI_TLS_CERT:-}\" ]; then curl --fail --silent --show-error --cacert \"${OCTOPAI_TLS_CERT}\" \"https://127.0.0.1:${PORT}/healthz\" >/dev/null || curl --fail --silent --show-error -k \"https://127.0.0.1:${PORT}/healthz\" >/dev/null; else curl --fail --silent --show-error \"http://127.0.0.1:${PORT}/healthz\" >/dev/null; fi' || exit 1",
+                    "empty_layer": true
+               },
+               {
+                    "created": "2026-12-25T20:52:54.493072969Z",
+                    "created_by": "/bin/sh -c #(nop) ENTRYPOINT [\"/usr/local/bin/octopai-node\"]",
+                    "empty_layer": true
+               }
+          ],
+          "NamesHistory": [
+               "localhost/octopai:1.1.1"
+          ],
+          "Healthcheck": {
+               "Test": [
+                    "CMD-SHELL",
+                    "sh -c 'PORT=\"${OCTOPAI_BIND##*:}\"; PORT=\"${PORT:-8080}\"; if [ -n \"${OCTOPAI_TLS_CERT:-}\" ]; then curl --fail --silent --show-error --cacert \"${OCTOPAI_TLS_CERT}\" \"https://127.0.0.1:${PORT}/healthz\" >/dev/null || curl --fail --silent --show-error -k \"https://127.0.0.1:${PORT}/healthz\" >/dev/null; else curl --fail --silent --show-error \"http://127.0.0.1:${PORT}/healthz\" >/dev/null; fi' || exit 1"
+               ],
+               "StartPeriod": 5000000000,
+               "Interval": 15000000000,
+               "Timeout": 3000000000,
+               "Retries": 3
+          }
+     }
+]
+EXIT=0

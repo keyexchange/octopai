@@ -1,0 +1,18 @@
+web/src/__tests__/views-protocols-settings-app.test.tsx:279:    expect(window.localStorage.getItem('auth_token')).toBeNull();
+web/src/__tests__/setup.ts:4:// Node 22+/26 defines a global localStorage getter that is undefined without --localstorage-file,
+web/src/__tests__/setup.ts:31:  if (!window.localStorage || typeof window.localStorage.clear !== 'function') {
+web/src/__tests__/setup.ts:32:    Object.defineProperty(window, 'localStorage', {
+web/src/__tests__/setup.ts:60:  if (typeof window !== 'undefined' && typeof window.localStorage?.clear === 'function') {
+web/src/__tests__/setup.ts:61:    window.localStorage.clear();
+web/src/__tests__/lib.test.ts:360:  it('reads and persists only octopai-theme in localStorage', () => {
+web/src/__tests__/lib.test.ts:364:    expect(window.localStorage.getItem(THEME_STORAGE_KEY)).toBe('light');
+web/src/__tests__/lib.test.ts:367:    window.localStorage.clear();
+web/src/__tests__/lib.test.ts:371:    vi.spyOn(window.localStorage, 'getItem').mockImplementation(() => {
+web/src/__tests__/lib.test.ts:374:    vi.spyOn(window.localStorage, 'setItem').mockImplementation(() => {
+web/src/__tests__/api.test.ts:31:    expect(window.localStorage.length).toBe(0);
+web/src/lib/api.ts:79:// Stored strictly in JS module memory — never in localStorage or sessionStorage.
+web/src/lib/theme.ts:1:// OctopAI v1.1.1 — Theme preference helper (only UI preference in localStorage)
+web/src/lib/theme.ts:10:    const raw = window.localStorage.getItem(THEME_STORAGE_KEY);
+web/src/lib/theme.ts:28:    window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+docs/site/app.js:115:      window.localStorage.setItem(THEME_KEY, next);
+docs/site/app.js:124:      saved = window.localStorage.getItem(THEME_KEY);

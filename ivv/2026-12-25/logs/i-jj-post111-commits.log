@@ -1,0 +1,255 @@
+=== 21656f78 ===
+Commit ID: 21656f7837ed5201f5056078646bd1be702fec80
+Change ID: ouqzuvwoqlwplsvpkqlvosswqxvwynmw
+Bookmarks: chore/deps-security-updates chore/deps-security-updates@git chore/deps-security-updates@origin
+Author   : Prof Ash <ash@keyexchange.org> (2026-12-23 17:16:57)
+Committer: Prof Ash <ash@keyexchange.org> (2026-12-23 17:51:04)
+
+    chore(deps): upgrade fips204 and rusqlite, replace rustls-pemfile
+
+    - Upgrade fips204 0.4.6 -> 0.5.2 (addresses RUSTSEC-2026-0682 and
+      RUSTSEC-2026-0707; MSRV 1.85).
+    - Upgrade rusqlite 0.32.1 -> 0.44.0 (libsqlite3-sys 0.30.1 -> 0.41.0,
+      bundling SQLite >= 3.54.0; addresses RUSTSEC-2026-0459 /
+      CVE-2026-119375; MSRV 1.89).
+    - Remove unmaintained rustls-pemfile 2.2.0 (RUSTSEC-2025-0134) and load
+      PEM certificates and private keys via rustls::pki_types::pem::PemObject
+      in crates/octopai-node/src/main.rs.
+
+Cargo.lock                      | 85 +++++++++++++++++++++----------------------
+Cargo.toml                      |  5 ++
+crates/octopai-node/Cargo.toml  |  1 -
+crates/octopai-node/src/main.rs |  8 +---
+docs/RESEARCH_2026.md           |  2 +-
+docs/site/data.js               |  4 --
+6 files changed, 50 insertions(+), 55 deletions(-)
+=== a959e58f ===
+Commit ID: a959e58f374b1cee5ca14af55264aa0b7b277404
+Change ID: uwqnwrqnluvynkkkxslxzswzspxmvqzr
+Author   : Prof Ash <ash@keyexchange.org> (2026-12-23 17:16:41)
+Committer: Prof Ash <ash@keyexchange.org> (2026-12-23 17:51:21)
+
+    ci(deploy): add GitHub Actions CI, harden deploy manifests, add crypto tests
+
+    - Add .github/workflows/ci.yml with SHA-pinned actions and read-only
+      permissions covering Rust (Linux + Windows), web/docs-site checks, and
+      repository hygiene (.containerignore parity, no tracked web lockfile,
+      locked Cargo.lock metadata).
+    - Set deploy/kubernetes.yaml octopai-tls secret defaultMode to 288 (0440
+      octal) so UID 10001 with fsGroup 10001 can read it without relying on
+      kubelet permission rewriting.
+    - Raise terminationGracePeriodSeconds and systemd TimeoutStopSec from 65 s
+      to 75 s to cover the 10 s TLS connection drain plus 60 s max task drain.
+    - Add permanent RFC 6962 Merkle (sizes 1..=70) and CapabilityGrant chain
+      tamper/depth integration tests in crates/octopai-crypto/tests/.
+    - Move serde_json from [dependencies] to [dev-dependencies] in
+      octopai-crypto/Cargo.toml, clearing the unused-dependency warning.
+
+.github/workflows/ci.yml                            |  95 ++++++++
+crates/octopai-crypto/Cargo.toml                    |   4 +-
+.../octopai-crypto/tests/merkle_and_capabilities.rs | 251 ++++++++++++++++++++++
+deploy/kubernetes.yaml                              |   4 +-
+deploy/octopai.service                              |   2 +-
+docs/INSTALLATION.md                                |   6 +-
+docs/site/data.js                                   |   4 +-
+7 files changed, 357 insertions(+), 9 deletions(-)
+=== bc4d1ce8 ===
+Commit ID: bc4d1ce820120dce8b0d19dd97b73db1fd7487a0
+Change ID: yxywknytwtwxxtovzwrqnwlpmwnkyknq
+Bookmarks: fix/session-bound-csrf fix/session-bound-csrf@git fix/session-bound-csrf@origin
+Author   : Prof Ash <ash@keyexchange.org> (2026-12-23 17:35:01)
+Committer: Prof Ash <ash@keyexchange.org> (2026-12-23 17:52:05)
+
+    fix(auth): bind CSRF tokens to server-side sessions
+
+    - Add an additive sessions.csrf_hash column (TEXT NOT NULL DEFAULT '') in
+      migrate_v1_1 so existing databases upgrade cleanly.
+    - Hash and persist the issued CSRF token (BLAKE3) on session creation in
+      issue_session_response, and match the CSRF cookie Max-Age to
+      session_ttl_seconds.
+    - Update GET /api/v1/auth/csrf to reuse an existing CSRF cookie only when
+      it matches the active session's stored csrf_hash, otherwise mint and
+      bind a fresh token for the remaining session lifetime (keeping plain
+      double-submit behavior when no valid session cookie is present).
+    - Verify in authenticate that the presented X-CSRF-Token matches both the
+      CSRF cookie and the active session's stored csrf_hash (returning 403
+      csrf_failed for mismatched tokens or legacy empty csrf_hash rows, which
+      the web client refreshes automatically).
+    - Add integration tests covering cross-session token rejection, pre-login
+      token rejection, legacy empty-hash recovery, token reuse, and pre-login
+      fallback.
+
+crates/octopai-node/src/db.rs             |   1 +
+crates/octopai-node/src/routes_auth.rs    |  81 +++++++--
+crates/octopai-node/src/state.rs          |  36 +++-
+crates/octopai-node/tests/session_csrf.rs | 271 ++++++++++++++++++++++++++++++++
+4 files changed, 375 insertions(+), 14 deletions(-)
+=== c879bb6e ===
+Commit ID: c879bb6ef90b26f1636e143d2eb38409231cf7d3
+Change ID: kqttulowmrvmnlvvopvywulqvqpqottk
+Author   : Prof Ash <ash@keyexchange.org> (2026-12-23 17:33:40)
+Committer: Prof Ash <ash@keyexchange.org> (2026-12-23 17:50:19)
+
+    fix(node): harden memory search, verdict parser, proxies, limiter, and startup
+
+    - Drop the SQLite lock before scoring in MCP octopai_memory_search,
+      return a safe error instead of swallowing load failures, offload
+      search_memories to tokio::task::spawn_blocking across all three
+      callers, and cap REST/MCP queries at 8,192 bytes.
+    - Exit early in octopai-memory query_term_bits at 64 distinct terms and
+      in matched_query_terms once all query bits match (handling len == 64
+      without shift overflow, preserving full Unicode tokenize casing on
+      non-ASCII input), and document zero-embedding prefilter bypass.
+    - Tighten parse_review_verdict for approvals: require a closed fence
+      with an empty or json info string, require any plain <think> block to
+      start at the beginning of the trimmed reply, and separate stripped
+      <think> tags with a space so tokens cannot splice.
+    - Stop cross-matching IPv4 peers against non-mapped IPv6 trusted proxy
+      ranges (such as ::/64, ::/80, ::fffe:0:0/95, and ::/0); suggest ::1
+      instead of ::/64 when ::1 is written with a shorter prefix.
+    - Remove silent .max(10)/.max(5) clamping on rate-limit env vars so 0
+      stops startup just like TOML.
+    - Evaluate RateLimiter eviction with exact O(1) active-window checks
+      (has_live_hit and is_limited_at), ranking expired buckets ahead of
+      live ones even inside the 5-second prune interval.
+    - Refresh updated built-in Wasm modules on startup (without touching
+      user-uploaded modules) and inspect existing databases read-only before
+      opening read-write, enabling WAL, or changing Unix permissions so
+      refused 1.0.x files stay untouched on disk.
+    - Align model identifier validation between create_provider and
+      set_arm_model (strict path-safe rule for Gemini; 1 to 128 bytes with
+      no whitespace or control characters for other providers so tags and
+      slashes work while matching model pricing limits).
+    - Fix documentation drift in SECURITY.md, docs/INSTALLATION.md,
+      docs/site/data.js, and CHANGELOG.md.
+
+CHANGELOG.md                                      |   2 +-
+SECURITY.md                                       |   4 +-
+crates/octopai-memory/src/lib.rs                  | 109 ++++-
+crates/octopai-node/src/config.rs                 |  15 +-
+crates/octopai-node/src/db.rs                     |  42 +-
+crates/octopai-node/src/pipeline.rs               |  50 +-
+crates/octopai-node/src/routes_fabric.rs          |  24 +-
+crates/octopai-node/src/routes_protocols.rs       |  40 +-
+crates/octopai-node/src/routes_quality.rs         |  23 +-
+crates/octopai-node/src/state.rs                  | 131 +++++-
+crates/octopai-node/tests/limits_and_lifecycle.rs |  54 +-
+crates/octopai-node/tests/node_hardening.rs       | 485 ++++++++++++++++++++++++
+docs/INSTALLATION.md                              |   6 +-
+docs/site/data.js                                 |  15 +-
+14 files changed, 891 insertions(+), 109 deletions(-)
+=== 99ad3f66 ===
+Commit ID: 99ad3f662a36d9ad9256f6a30097eb0c7b39f612
+Change ID: zkpuropopqknxytopomqlsttwmklpqxw
+Author   : Prof Ash <ash@keyexchange.org> (2026-12-23 17:21:55)
+Committer: Prof Ash <ash@keyexchange.org> (2026-12-23 17:26:28)
+
+    fix(node): isolate shared arm trust scores and enforce configured bounds
+
+    - Restrict shared arm trust updates to default-workspace tasks so isolated
+      tenants cannot mutate global routing scores.
+    - Skip rejected_delta for agent-role callers when the rejected task is
+      refunded (zero net KEX spend); paid rejections and operator/admin
+      rejections still lower trust.
+    - Prevent an arm slashed for equivocation during its own task's BFT round
+      from receiving a positive trust delta in the same transaction.
+    - Clamp existing arm trust scores to [trust.min, trust.max] on startup,
+      clamp newly created arms, and cap rehabilitated arms at trust.max.
+    - Align never_rejects in /api/v1/reviews/stats with always_rejects by
+      counting decided verdicts (approve + reject) instead of total reviews
+      including abstentions.
+    - Harden numeric/trust env var tests with panic-safe cleanup, finite
+      checks, and TOML-vs-env precedence, and align two web test stubs with
+      the live API shapes.
+
+crates/octopai-node/src/db.rs                       |  16 +
+crates/octopai-node/src/pipeline.rs                 |  35 +-
+crates/octopai-node/src/routes_fabric.rs            |  13 +-
+crates/octopai-node/src/routes_quality.rs           |   5 +-
+crates/octopai-node/src/state.rs                    |   1 +
+crates/octopai-node/tests/limits_and_lifecycle.rs   | 107 ++++++--
+crates/octopai-node/tests/task_pipeline.rs          | 270 +++++++++++++++++++++-
+docs/ARCHITECTURE.md                                |   2 +-
+web/src/__tests__/functional-shell-and-api.test.tsx |  28 +-
+web/src/__tests__/regressions-v1-1-1.test.tsx       |   4 +-
+10 files changed, 436 insertions(+), 45 deletions(-)
+=== 73694f85 ===
+Commit ID: 73694f8530e08b9826d4d9c4dc7fbcc708dd18c8
+Change ID: ywyrooyzlwwmklwoxwqoxotvyqmyzszn
+Author   : maehluml <<redacted-email>> (2026-12-24 17:46:56)
+Committer: maehluml <<redacted-email>> (2026-12-24 17:53:43)
+
+    fix(node): stop paying for cut-off answers and close accounting, privacy and protocol gaps
+
+    - Read the provider's stop reason. An answer cut off at the output limit
+      gets status `truncated`, is refunded, and is not reviewed.
+    - Treat Ollama cloud models as cloud although they use a local address.
+    - Keep usage for replies without text, and every text part of an answer.
+    - Add an optional daily limit on the real cost of model calls.
+    - Implement the required parts of MCP 2026-07-28.
+    - Return the first task when an A2A message is repeated.
+
+    Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+
+.env.example                                     |   1 +
+CHANGELOG.md                                     |  13 +
+config/local_mesh.toml                           |   6 +-
+config/production.toml                           |   6 +-
+crates/octopai-codec/src/lib.rs                  |  11 +
+crates/octopai-fabric/src/lib.rs                 | 167 +++++-
+crates/octopai-node/src/config.rs                |  15 +
+crates/octopai-node/src/db.rs                    |  73 +-
+crates/octopai-node/src/error.rs                 |   7 +
+crates/octopai-node/src/pipeline.rs              | 175 ++++--
+crates/octopai-node/src/routes_protocols.rs      | 311 +++++++----
+crates/octopai-node/tests/answer_accounting.rs   | 649 +++++++++++++++++++++++++
+crates/octopai-node/tests/regression_security.rs |   2 +-
+docs/API_REFERENCE.md                            |  10 +-
+docs/ARCHITECTURE.md                             |   2 +-
+docs/ECONOMICS.md                                |   3 +-
+docs/INSTALLATION.md                             |   3 +
+docs/PROTOCOLS.md                                |  10 +-
+docs/site/data.js                                |   2 +
+web/src/lib/types.ts                             |   2 +
+web/src/views/RouterView.tsx                     |   2 +-
+21 files changed, 1331 insertions(+), 139 deletions(-)
+=== 0fcb24d4 ===
+Commit ID: 0fcb24d47d7f103098d4d3842859a72007df0e68
+Change ID: ytszkolzzvluqpyvxynoxoyqznzrklol
+Bookmarks: feat/background-tasks@origin
+Author   : maehluml <<redacted-email>> (2026-12-24 17:52:33)
+Committer: maehluml <<redacted-email>> (2026-12-24 17:53:43)
+
+    feat(node): add background tasks, cancel, and safe retries
+
+    `POST /api/v1/tasks` starts a task and answers at once with its record, so
+    work can outlast the 60-second request limit. Background tasks have their
+    own slots and time limit. `POST /api/v1/tasks/{id}/cancel` and A2A
+    `tasks/cancel` stop the model call and refund the fee. An Idempotency-Key
+    header makes repeated submissions return the first task. Shutdown stops
+    and refunds background tasks right away.
+
+    Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+
+.env.example                                   |   2 +
+CHANGELOG.md                                   |   4 +-
+config/local_mesh.toml                         |   5 +
+config/production.toml                         |   5 +
+crates/octopai-node/src/config.rs              |  43 ++
+crates/octopai-node/src/db.rs                  |   7 +-
+crates/octopai-node/src/error.rs               |  25 +
+crates/octopai-node/src/lib.rs                 |   9 +-
+crates/octopai-node/src/pipeline.rs            | 251 ++++++++++++--
+crates/octopai-node/src/routes_fabric.rs       |  33 +
+crates/octopai-node/src/routes_protocols.rs    | 118 ++++--
+crates/octopai-node/src/state.rs               | 110 +++++-
+crates/octopai-node/tests/answer_accounting.rs |   6 -
+crates/octopai-node/tests/background_tasks.rs  | 482 +++++++++++++++++++++++++++
+docs/API_REFERENCE.md                          |  13 +-
+docs/ARCHITECTURE.md                           |   2 +
+docs/INSTALLATION.md                           |   4 +
+docs/PROTOCOLS.md                              |   4 +-
+docs/site/data.js                              |   4 +
+web/src/lib/types.ts                           |   3 +
+web/src/views/RouterView.tsx                   |   2 +-
+21 files changed, 1064 insertions(+), 68 deletions(-)

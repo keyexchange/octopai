@@ -1,0 +1,125 @@
+@  oxtqokts ash@keyexchange.org 2026-12-25 12:03:48 c74d36b8
+│  docs: describe radio links, their limits and what has been tested
+│  CHANGELOG.md                     |   2 +
+│  CONTRIBUTING.md                  |   2 +-
+│  README.md                        |  11 +-
+│  SECURITY.md                      |  20 +-
+│  docs/API_REFERENCE.md            |  26 ++-
+│  docs/ARCHITECTURE.md             |  48 ++++++-
+│  docs/DEVELOPER_GUIDE.md          |   6 +-
+│  docs/PROTOCOLS.md                |  63 +++++++++
+│  docs/RADIO_LINKS.md              | 201 ++++++++++++++++++++++++++++++
+│  docs/site/app.js                 |   2 +-
+│  docs/site/data.js                |  15 +-
+│  ivv/2026-12-25/logs/i-jj-log.log |   0
+│  ivv/2026-12-25/plan.md           |  45 ++++++
+│  ivv/prompt_2026-12-25.md         | 254 ++++++++++++++++++++++++++++++++++++++
+│  14 files changed, 680 insertions(+), 15 deletions(-)
+○  yqsltrxv ash@keyexchange.org 2026-12-25 11:58:43 6aa7596a
+│  feat(node): carry chosen events over direct links and report their state
+│  .env.example                                |   3 +
+│  Cargo.lock                                  |   1 +
+│  config/local_mesh.toml                      |  23 +
+│  config/production.toml                      |  23 +
+│  crates/octopai-node/Cargo.toml              |   1 +
+│  crates/octopai-node/src/bin/octopai-cli.rs  | 104 +++++
+│  crates/octopai-node/src/config.rs           | 280 ++++++++++++++
+│  crates/octopai-node/src/lib.rs              |   2 +
+│  crates/octopai-node/src/links.rs            | 513 +++++++++++++++++++++++++++
+│  crates/octopai-node/src/main.rs             |   3 +
+│  crates/octopai-node/src/routes_protocols.rs |  18 +
+│  crates/octopai-node/src/state.rs            |   3 +
+│  crates/octopai-node/tests/links.rs          | 495 ++++++++++++++++++++++++++
+│  13 files changed, 1469 insertions(+), 0 deletions(-)
+○  txvqzlwr ash@keyexchange.org 2026-12-25 11:58:43 97c87d35
+│  feat(link): add UDP, byte-stream, serial and Bluetooth LE drivers
+│  .github/workflows/ci.yml                  |  23 +
+│  crates/octopai-link/src/drivers/ble.rs    | 505 +++++++++++++++++++++++++++++
+│  crates/octopai-link/src/drivers/mod.rs    |   9 +
+│  crates/octopai-link/src/drivers/stream.rs | 185 ++++++++++
+│  crates/octopai-link/src/drivers/udp.rs    | 146 ++++++++
+│  crates/octopai-link/src/lib.rs            |  31 +-
+│  crates/octopai-link/tests/common/mod.rs   | 152 ++++++++
+│  crates/octopai-link/tests/drivers.rs      | 179 ++++++++++
+│  crates/octopai-link/tests/mesh.rs         | 459 ++++++++++++++++++++++++++
+│  9 files changed, 1688 insertions(+), 1 deletion(-)
+○  xzqvovpv ash@keyexchange.org 2026-12-25 11:58:43 0e6b99d8
+│  feat(link): run one device over several links
+│  crates/octopai-link/src/engine.rs       |  960 +++++++++++++++++++++
+│  crates/octopai-link/src/engine_tests.rs | 1347 ++++++++++++++++++++++++++++++
+│  crates/octopai-link/src/lib.rs          |   29 +-
+│  crates/octopai-link/src/link.rs         |   96 ++
+│  crates/octopai-link/src/mesh.rs         |  464 ++++++++++
+│  5 files changed, 2895 insertions(+), 1 deletion(-)
+○  kqxlqozr ash@keyexchange.org 2026-12-25 11:58:43 e3fd829f
+│  feat(link): split frames into packets and carry them over byte streams
+│  crates/octopai-link/src/lib.rs    |   2 +
+│  crates/octopai-link/src/packet.rs | 483 +++++++++++++++++++++++++++++++++++++
+│  2 files changed, 485 insertions(+), 0 deletions(-)
+○  mzntquvk ash@keyexchange.org 2026-12-25 11:58:43 3b649c3c
+│  feat(link): add sessions, replay protection and relay rules
+│  crates/octopai-link/src/frame.rs      | 130 ++++
+│  crates/octopai-link/src/lib.rs        |   6 +
+│  crates/octopai-link/src/limits.rs     | 220 +++++++
+│  crates/octopai-link/src/node.rs       | 999 +++++++++++++++++++++++++++++++++
+│  crates/octopai-link/src/node_tests.rs | 945 +++++++++++++++++++++++++++++++
+│  5 files changed, 2300 insertions(+), 0 deletions(-)
+○  ysmrnnwt ash@keyexchange.org 2026-12-25 11:49:35 488c9b1a
+│  feat(link): add device keys, the fleet key and certificates
+│  Cargo.lock                      | 1033 ++++++++++++++++++++++++++++++++++++--
+│  Cargo.toml                      |    7 +
+│  crates/octopai-link/Cargo.toml  |   43 +
+│  crates/octopai-link/src/cert.rs |  475 +++++++++++++++++
+│  crates/octopai-link/src/lib.rs  |   10 +
+│  5 files changed, 1540 insertions(+), 28 deletions(-)
+│ ○  qmmvzuqw ash@keyexchange.org 2026-12-25 11:49:35 69380708
+├─╯  wip
+│    .env.example                                |    3 +
+│    .github/workflows/ci.yml                    |   23 +
+│    CHANGELOG.md                                |    2 +
+│    CONTRIBUTING.md                             |    2 +-
+│    Cargo.lock                                  | 1034 +++++++++++++++++-
+│    Cargo.toml                                  |    7 +
+│    README.md                                   |   11 +-
+│    SECURITY.md                                 |   20 +-
+│    config/local_mesh.toml                      |   23 +
+│    config/production.toml                      |   23 +
+│    crates/octopai-link/Cargo.toml              |   43 +
+│    crates/octopai-link/src/cert.rs             |  475 ++++++++
+│    crates/octopai-link/src/drivers/ble.rs      |  505 ++++++++
+│    crates/octopai-link/src/drivers/mod.rs      |    9 +
+│    crates/octopai-link/src/drivers/stream.rs   |  185 +++
+│    crates/octopai-link/src/drivers/udp.rs      |  146 ++
+│    crates/octopai-link/src/engine.rs           |  960 +++++++++++++++++
+│    crates/octopai-link/src/engine_tests.rs     | 1347 ++++++++++++++++++++++++
+│    crates/octopai-link/src/frame.rs            |  130 ++
+│    crates/octopai-link/src/lib.rs              |   74 +
+│    crates/octopai-link/src/limits.rs           |  220 +++
+│    crates/octopai-link/src/link.rs             |   96 +
+│    crates/octopai-link/src/mesh.rs             |  464 ++++++++
+│    crates/octopai-link/src/node.rs             |  999 +++++++++++++++++
+│    crates/octopai-link/src/node_tests.rs       |  917 ++++++++++++++++
+│    crates/octopai-link/src/packet.rs           |  483 ++++++++
+│    crates/octopai-link/tests/common/mod.rs     |  152 ++
+│    crates/octopai-link/tests/drivers.rs        |  179 +++
+│    crates/octopai-link/tests/mesh.rs           |  459 ++++++++
+│    crates/octopai-node/Cargo.toml              |    1 +
+│    crates/octopai-node/src/bin/octopai-cli.rs  |  104 +
+│    crates/octopai-node/src/config.rs           |  280 ++++
+│    crates/octopai-node/src/lib.rs              |    2 +
+│    crates/octopai-node/src/links.rs            |  513 +++++++++
+│    crates/octopai-node/src/main.rs             |    3 +
+│    crates/octopai-node/src/routes_protocols.rs |   18 +
+│    crates/octopai-node/src/state.rs            |    3 +
+│    crates/octopai-node/tests/links.rs          |  495 ++++++++
+│    docs/API_REFERENCE.md                       |   26 +-
+│    docs/ARCHITECTURE.md                        |   48 +-
+│    docs/DEVELOPER_GUIDE.md                     |    6 +-
+│    docs/PROTOCOLS.md                           |   63 +
+│    docs/RADIO_LINKS.md                         |  201 +++
+│    docs/site/app.js                            |    2 +-
+│    docs/site/data.js                           |   15 +-
+│    45 files changed, 10728 insertions(+), 43 deletions(-)
+◆  qltqzpty <redacted-email> 2026-12-25 02:54:18 main 968db885
+│  (empty) Merge pull request #9 from keyexchange/fix/flaky-sse-test
+~  0 files changed, 0 insertions(+), 0 deletions(-)

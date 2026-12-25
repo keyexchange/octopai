@@ -1,0 +1,253 @@
+=== JJ STATUS (Area G check) ===
+Working copy changes:
+M CHANGELOG.md
+M CONTRIBUTING.md
+M README.md
+M SECURITY.md
+M docs/API_REFERENCE.md
+M docs/ARCHITECTURE.md
+M docs/DEVELOPER_GUIDE.md
+M docs/PROTOCOLS.md
+A docs/RADIO_LINKS.md
+M docs/site/app.js
+M docs/site/data.js
+A ivv/2026-12-25/areas/a-traceability.md
+A ivv/2026-12-25/areas/b-rust-workspace.md
+A ivv/2026-12-25/areas/c-node-http-cli.md
+A ivv/2026-12-25/areas/d-web-frontend.md
+A ivv/2026-12-25/areas/e-docs-site.md
+A ivv/2026-12-25/areas/f-ci-pipeline.md
+A ivv/2026-12-25/areas/h-deploy-ops.md
+A ivv/2026-12-25/areas/i-versioning-hygiene.md
+A ivv/2026-12-25/logs/b-clippy-ble.log
+A ivv/2026-12-25/logs/b-clippy.log
+A ivv/2026-12-25/logs/b-doc.log
+A ivv/2026-12-25/logs/b-fmt.log
+A ivv/2026-12-25/logs/b-llvm-cov-summary.txt
+A ivv/2026-12-25/logs/b-llvm-cov.json
+A ivv/2026-12-25/logs/b-llvm-cov.lcov
+A ivv/2026-12-25/logs/b-llvm-cov.log
+A ivv/2026-12-25/logs/b-rust189.log
+A ivv/2026-12-25/logs/b-test-ble.log
+A ivv/2026-12-25/logs/b-test.log
+A ivv/2026-12-25/logs/c-build.log
+A ivv/2026-12-25/logs/c-cargo-test.log
+A ivv/2026-12-25/logs/c-cli.log
+A ivv/2026-12-25/logs/c-live-node.log
+A ivv/2026-12-25/logs/c-quickstart.log
+A ivv/2026-12-25/logs/c-ratelimit.log
+A ivv/2026-12-25/logs/d-build.log
+A ivv/2026-12-25/logs/d-contrast.log
+A ivv/2026-12-25/logs/d-dist-files.log
+A ivv/2026-12-25/logs/d-escrows-db.log
+A ivv/2026-12-25/logs/d-files.log
+A ivv/2026-12-25/logs/d-jj-after-ci.log
+A ivv/2026-12-25/logs/d-jj-after.log
+A ivv/2026-12-25/logs/d-jj-before.log
+A ivv/2026-12-25/logs/d-jj-final.log
+A ivv/2026-12-25/logs/d-lockfile-urls.log
+A ivv/2026-12-25/logs/d-mock-scan.log
+A ivv/2026-12-25/logs/d-node-modules-lock.log
+A ivv/2026-12-25/logs/d-npm-ci.log
+A ivv/2026-12-25/logs/d-npm-config.log
+A ivv/2026-12-25/logs/d-pipeline-timings.log
+A ivv/2026-12-25/logs/d-post-ci-verify.log
+A ivv/2026-12-25/logs/d-public-files.log
+A ivv/2026-12-25/logs/d-public-scan.log
+A ivv/2026-12-25/logs/d-quality-usage.log
+A ivv/2026-12-25/logs/d-rust-search.log
+A ivv/2026-12-25/logs/d-rust-types.log
+A ivv/2026-12-25/logs/d-secrets-scan.log
+A ivv/2026-12-25/logs/d-src-files.log
+A ivv/2026-12-25/logs/d-typecheck.log
+A ivv/2026-12-25/logs/d-uncovered.log
+A ivv/2026-12-25/logs/d-vitest.log
+A ivv/2026-12-25/logs/d-xss-scan.log
+A ivv/2026-12-25/logs/e-app-logic.log
+A ivv/2026-12-25/logs/e-brand-parity.log
+A ivv/2026-12-25/logs/e-code-scan.log
+A ivv/2026-12-25/logs/e-code-verify.log
+A ivv/2026-12-25/logs/e-cross-check.log
+A ivv/2026-12-25/logs/e-deep-audit.log
+A ivv/2026-12-25/logs/e-js-runtime.log
+A ivv/2026-12-25/logs/e-line-refs.log
+A ivv/2026-12-25/logs/e-misc-checks.log
+A ivv/2026-12-25/logs/e-node-check-app.log
+A ivv/2026-12-25/logs/e-node-check-data.log
+A ivv/2026-12-25/logs/f-actions-sha.log
+A ivv/2026-12-25/logs/f-bluetooth.log
+A ivv/2026-12-25/logs/f-build-release.log
+A ivv/2026-12-25/logs/f-clippy.log
+A ivv/2026-12-25/logs/f-docs-and-versions.log
+A ivv/2026-12-25/logs/f-extra-audits.log
+A ivv/2026-12-25/logs/f-fmt.log
+A ivv/2026-12-25/logs/f-hygiene.log
+A ivv/2026-12-25/logs/f-msrv-189.log
+A ivv/2026-12-25/logs/f-msrv-and-allfeatures.log
+A ivv/2026-12-25/logs/f-test.log
+A ivv/2026-12-25/logs/f-web.log
+A ivv/2026-12-25/logs/g-adapters-grep.log
+A ivv/2026-12-25/logs/g-brand-sync.log
+A ivv/2026-12-25/logs/g-cargo-audit.log
+A ivv/2026-12-25/logs/g-cargo-deny.log
+A ivv/2026-12-25/logs/g-cargo-licenses-all.log
+A ivv/2026-12-25/logs/g-cargo-licenses.log
+A ivv/2026-12-25/logs/g-clean-build.log
+A ivv/2026-12-25/logs/g-compose-down.log
+A ivv/2026-12-25/logs/g-compose-version.log
+A ivv/2026-12-25/logs/g-compose.log
+A ivv/2026-12-25/logs/g-context-check.log
+A ivv/2026-12-25/logs/g-crates-manifest-check.log
+A ivv/2026-12-25/logs/g-env-health-grep.log
+A ivv/2026-12-25/logs/g-ignore-diff.log
+A ivv/2026-12-25/logs/g-image-bin-sha256.log
+A ivv/2026-12-25/logs/g-image-fs.log
+A ivv/2026-12-25/logs/g-image-inspect.log
+A ivv/2026-12-25/logs/g-image-pins.log
+A ivv/2026-12-25/logs/g-make-help.log
+A ivv/2026-12-25/logs/g-make-image-npm-debug.log
+A ivv/2026-12-25/logs/g-make-image.log
+A ivv/2026-12-25/logs/g-make-test-web.log
+A ivv/2026-12-25/logs/g-makefile-static.log
+A ivv/2026-12-25/logs/g-npm-audit-prod.log
+A ivv/2026-12-25/logs/g-npm-audit-public.log
+A ivv/2026-12-25/logs/g-npm-audit.log
+A ivv/2026-12-25/logs/g-podman-build-dns.log
+A ivv/2026-12-25/logs/g-postflight.log
+A ivv/2026-12-25/logs/g-preflight.log
+A ivv/2026-12-25/logs/g-prod-failclosed.log
+A ivv/2026-12-25/logs/g-routes-grep.log
+A ivv/2026-12-25/logs/g-two-node.log
+A ivv/2026-12-25/logs/g-web-licenses.log
+A ivv/2026-12-25/logs/g-web-lint.log
+A ivv/2026-12-25/logs/h-config-parity.log
+A ivv/2026-12-25/logs/h-k8s-validate.log
+A ivv/2026-12-25/logs/h-ops-checks.log
+A ivv/2026-12-25/logs/i-code-versions.log
+A ivv/2026-12-25/logs/i-copy-and-links.log
+A ivv/2026-12-25/logs/i-crate-and-mcp-refs.log
+A ivv/2026-12-25/logs/i-dom-hygiene.log
+A ivv/2026-12-25/logs/i-eight-crate-refs.log
+A ivv/2026-12-25/logs/i-envvars.log
+A ivv/2026-12-25/logs/i-hygiene-scan.log
+A ivv/2026-12-25/logs/i-jj-all-commits.log
+A ivv/2026-12-25/logs/i-jj-all-revs.log
+A ivv/2026-12-25/logs/i-jj-diff-scan.log
+A ivv/2026-12-25/logs/i-jj-earlier-releases.log
+A ivv/2026-12-25/logs/i-jj-log.log
+A ivv/2026-12-25/logs/i-jj-post111-commits.log
+A ivv/2026-12-25/logs/i-jj-release-commits.log
+A ivv/2026-12-25/logs/i-plain-copy.log
+A ivv/2026-12-25/logs/i-stale-10x.log
+A ivv/2026-12-25/logs/i-tracked-files.log
+A ivv/2026-12-25/logs/i-version-grep.log
+A ivv/2026-12-25/plan.md
+A ivv/2026-12-25/traceability.csv
+A ivv/prompt_2026-12-25.md
+Working copy  (@) : oxtqokts/0 bb239318 (divergent) docs: describe radio links, their limits and what has been tested
+Parent commit (@-): yqsltrxv 6aa7596a feat(node): carry chosen events over direct links and report their state
+=== PODMAN PS ===
+CONTAINER ID  IMAGE                                 COMMAND               CREATED             STATUS             PORTS                     NAMES
+15cfc6ac7c60  docker.io/library/debian:stable-slim  /s/arducopter --m...  2 minutes ago       Up 2 minutes                                 hive-sim-0
+ad12d79c8b5b  docker.io/library/debian:stable-slim  /s/arducopter --m...  2 minutes ago       Up 2 minutes                                 hive-sim-1
+852805d4cb13  docker.io/library/debian:stable-slim  /s/arducopter --m...  About a minute ago  Up 2 minutes                                 hive-sim-2
+07df7cb0e9fe  localhost/hive-dev:1                  /workspace/target...  About a minute ago  Up About a minute  127.0.0.1:8080->8080/tcp  hive-ground
+4cf61cd10e2e  localhost/hive-dev:1                  /workspace/target...  About a minute ago  Up About a minute                            hive-agent-0
+0cf7565f54a4  localhost/hive-dev:1                  /workspace/target...  About a minute ago  Up About a minute                            hive-agent-1
+5bcbaf4e715c  localhost/hive-dev:1                  /workspace/target...  About a minute ago  Up About a minute                            hive-agent-2
+=== VOLUMES ===
+DRIVER      VOLUME NAME
+local       pom-cargo-registry
+local       pom-cargo-git
+local       pom-rustup
+local       pom-cargo-bin
+local       pom-py-pg-vol
+local       boss-cargo-cache
+local       boss-data
+local       octopai-cargo-registry
+local       pulse-v02-registry
+local       pulse-feeds-tls
+local       pazzle-cargo
+local       rust-dev-cargo-registry
+local       rust-dev-cargo-git
+local       hive-cargo
+local       hive-cargo-git
+local       borgi-arduino
+local       borgi-target
+local       borgi-cargo
+local       borgi-upstream
+=== NETWORKS ===
+NETWORK ID    NAME        DRIVER
+7df4870a4fdf  hive        bridge
+e44c9308164b  hive-e2e    bridge
+2f259bab93aa  podman      bridge
+=== LOGS ===
+-rw-r--r--@ 1 <user>  <group>    12K Dec 25 12:41 <repo-root>/ivv/2026-12-25/logs/g-adapters-grep.log
+-rw-r--r--@ 1 <user>  <group>    63B Dec 25 12:39 <repo-root>/ivv/2026-12-25/logs/g-brand-sync.log
+-rw-r--r--@ 1 <user>  <group>   1.9K Dec 25 12:39 <repo-root>/ivv/2026-12-25/logs/g-cargo-audit.log
+-rw-r--r--@ 1 <user>  <group>   6.4K Dec 25 12:39 <repo-root>/ivv/2026-12-25/logs/g-cargo-deny.log
+-rw-r--r--@ 1 <user>  <group>    15K Dec 25 12:38 <repo-root>/ivv/2026-12-25/logs/g-cargo-licenses-all.log
+-rw-r--r--@ 1 <user>  <group>    13K Dec 25 12:38 <repo-root>/ivv/2026-12-25/logs/g-cargo-licenses.log
+-rw-r--r--@ 1 <user>  <group>    18K Dec 25 12:56 <repo-root>/ivv/2026-12-25/logs/g-clean-build.log
+-rw-r--r--@ 1 <user>  <group>   825B Dec 25 12:53 <repo-root>/ivv/2026-12-25/logs/g-compose-down.log
+-rw-r--r--@ 1 <user>  <group>   784B Dec 25 12:41 <repo-root>/ivv/2026-12-25/logs/g-compose-version.log
+-rw-r--r--@ 1 <user>  <group>   824B Dec 25 12:42 <repo-root>/ivv/2026-12-25/logs/g-compose.log
+-rw-r--r--@ 1 <user>  <group>   3.2K Dec 25 12:41 <repo-root>/ivv/2026-12-25/logs/g-context-check.log
+-rw-r--r--@ 1 <user>  <group>   5.4K Dec 25 12:42 <repo-root>/ivv/2026-12-25/logs/g-crates-manifest-check.log
+-rw-r--r--@ 1 <user>  <group>    20K Dec 25 12:37 <repo-root>/ivv/2026-12-25/logs/g-env-health-grep.log
+-rw-r--r--@ 1 <user>  <group>    19B Dec 25 12:36 <repo-root>/ivv/2026-12-25/logs/g-ignore-diff.log
+-rw-r--r--@ 1 <user>  <group>   194B Dec 25 12:53 <repo-root>/ivv/2026-12-25/logs/g-image-bin-sha256.log
+-rw-r--r--@ 1 <user>  <group>   2.9K Dec 25 12:53 <repo-root>/ivv/2026-12-25/logs/g-image-fs.log
+-rw-r--r--@ 1 <user>  <group>   9.9K Dec 25 12:53 <repo-root>/ivv/2026-12-25/logs/g-image-inspect.log
+-rw-r--r--@ 1 <user>  <group>   5.8K Dec 25 12:42 <repo-root>/ivv/2026-12-25/logs/g-image-pins.log
+-rw-r--r--@ 1 <user>  <group>   973B Dec 25 12:36 <repo-root>/ivv/2026-12-25/logs/g-make-help.log
+-rw-r--r--@ 1 <user>  <group>   2.3K Dec 25 12:40 <repo-root>/ivv/2026-12-25/logs/g-make-image-npm-debug.log
+-rw-r--r--@ 1 <user>  <group>   1.2K Dec 25 12:41 <repo-root>/ivv/2026-12-25/logs/g-make-image.log
+-rw-r--r--@ 1 <user>  <group>   8.9K Dec 25 12:36 <repo-root>/ivv/2026-12-25/logs/g-make-test-web.log
+-rw-r--r--@ 1 <user>  <group>   5.7K Dec 25 12:37 <repo-root>/ivv/2026-12-25/logs/g-makefile-static.log
+-rw-r--r--@ 1 <user>  <group>    31B Dec 25 12:37 <repo-root>/ivv/2026-12-25/logs/g-npm-audit-prod.log
+-rw-r--r--@ 1 <user>  <group>   8.5K Dec 25 12:37 <repo-root>/ivv/2026-12-25/logs/g-npm-audit-public.log
+-rw-r--r--@ 1 <user>  <group>   437B Dec 25 12:36 <repo-root>/ivv/2026-12-25/logs/g-npm-audit.log
+-rw-r--r--@ 1 <user>  <group>    24K Dec 25 12:52 <repo-root>/ivv/2026-12-25/logs/g-podman-build-dns.log
+-rw-r--r--@ 1 <user>  <group>   7.5K Dec 25 12:56 <repo-root>/ivv/2026-12-25/logs/g-postflight.log
+-rw-r--r--@ 1 <user>  <group>   6.6K Dec 25 12:36 <repo-root>/ivv/2026-12-25/logs/g-preflight.log
+-rw-r--r--@ 1 <user>  <group>   108B Dec 25 12:53 <repo-root>/ivv/2026-12-25/logs/g-prod-failclosed.log
+-rw-r--r--@ 1 <user>  <group>   2.9K Dec 25 12:38 <repo-root>/ivv/2026-12-25/logs/g-routes-grep.log
+-rw-r--r--@ 1 <user>  <group>   3.5K Dec 25 12:53 <repo-root>/ivv/2026-12-25/logs/g-two-node.log
+-rw-r--r--@ 1 <user>  <group>   1.6K Dec 25 12:37 <repo-root>/ivv/2026-12-25/logs/g-web-licenses.log
+-rw-r--r--@ 1 <user>  <group>    57B Dec 25 12:37 <repo-root>/ivv/2026-12-25/logs/g-web-lint.log
+=== LOG EXITS ===
+<repo-root>/ivv/2026-12-25/logs/g-adapters-grep.log:EXIT=0
+<repo-root>/ivv/2026-12-25/logs/g-brand-sync.log:EXIT=0
+<repo-root>/ivv/2026-12-25/logs/g-cargo-audit.log:EXIT=1
+<repo-root>/ivv/2026-12-25/logs/g-cargo-deny.log:EXIT=1
+<repo-root>/ivv/2026-12-25/logs/g-cargo-licenses-all.log:EXIT=0
+<repo-root>/ivv/2026-12-25/logs/g-cargo-licenses.log:EXIT=0
+<repo-root>/ivv/2026-12-25/logs/g-clean-build.log:EXIT=0
+<repo-root>/ivv/2026-12-25/logs/g-compose-down.log:EXIT=2
+<repo-root>/ivv/2026-12-25/logs/g-compose-version.log:EXIT=0
+<repo-root>/ivv/2026-12-25/logs/g-compose.log:EXIT=2
+<repo-root>/ivv/2026-12-25/logs/g-context-check.log:EXIT=0
+<repo-root>/ivv/2026-12-25/logs/g-crates-manifest-check.log:EXIT=0
+<repo-root>/ivv/2026-12-25/logs/g-env-health-grep.log:EXIT=0
+<repo-root>/ivv/2026-12-25/logs/g-ignore-diff.log:EXIT=0
+<repo-root>/ivv/2026-12-25/logs/g-image-bin-sha256.log:EXIT=0
+<repo-root>/ivv/2026-12-25/logs/g-image-fs.log:EXIT=0
+<repo-root>/ivv/2026-12-25/logs/g-image-inspect.log:EXIT=0
+<repo-root>/ivv/2026-12-25/logs/g-image-pins.log:EXIT=0
+<repo-root>/ivv/2026-12-25/logs/g-make-help.log:EXIT=0
+<repo-root>/ivv/2026-12-25/logs/g-make-image-npm-debug.log:EXIT=0
+<repo-root>/ivv/2026-12-25/logs/g-make-image.log:EXIT=124
+<repo-root>/ivv/2026-12-25/logs/g-make-test-web.log:EXIT=0
+<repo-root>/ivv/2026-12-25/logs/g-makefile-static.log:EXIT=0
+<repo-root>/ivv/2026-12-25/logs/g-npm-audit-prod.log:EXIT=0
+<repo-root>/ivv/2026-12-25/logs/g-npm-audit-public.log:EXIT=1
+<repo-root>/ivv/2026-12-25/logs/g-npm-audit.log:EXIT=1
+<repo-root>/ivv/2026-12-25/logs/g-podman-build-dns.log:EXIT=0
+<repo-root>/ivv/2026-12-25/logs/g-preflight.log:EXIT=0
+<repo-root>/ivv/2026-12-25/logs/g-prod-failclosed.log:EXIT=0
+<repo-root>/ivv/2026-12-25/logs/g-routes-grep.log:EXIT=0
+<repo-root>/ivv/2026-12-25/logs/g-two-node.log:EXIT=0
+<repo-root>/ivv/2026-12-25/logs/g-web-licenses.log:EXIT=0
+<repo-root>/ivv/2026-12-25/logs/g-web-lint.log:EXIT=0
+EXIT=0

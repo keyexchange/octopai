@@ -1,0 +1,21 @@
+Working copy changes:
+M CHANGELOG.md
+M CONTRIBUTING.md
+M README.md
+M SECURITY.md
+M docs/API_REFERENCE.md
+M docs/ARCHITECTURE.md
+M docs/DEVELOPER_GUIDE.md
+M docs/PROTOCOLS.md
+A docs/RADIO_LINKS.md
+M docs/site/app.js
+M docs/site/data.js
+A ivv/2026-12-25/logs/d-jj-before.log
+A ivv/2026-12-25/logs/e-node-check-data.log
+A ivv/2026-12-25/logs/i-jj-log.log
+A ivv/2026-12-25/logs/i-tracked-files.log
+A ivv/2026-12-25/plan.md
+A ivv/prompt_2026-12-25.md
+Working copy  (@) : oxtqokts 0f0c35f9 docs: describe radio links, their limits and what has been tested
+Parent commit (@-): yqsltrxv 6aa7596a feat(node): carry chosen events over direct links and report their state
+EXIT=0

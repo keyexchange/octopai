@@ -1,0 +1,15 @@
+OctopAI v1.1.1 targets:
+  make build            Build Rust binaries and React Studio UI
+  make build-rust       Build octopai-node and octopai-cli (release, locked)
+  make build-web        Install/build web/ into web/dist
+  make test             Run Rust workspace and web unit/integration tests
+  make test-rust-podman Run cargo test --workspace --locked inside Podman (rust:1.100.1-alpine3.24)
+  make lint             Run clippy, rustfmt check, TypeScript check, and Docs SPA syntax check
+  make fmt              Format Rust workspace
+  make run              Start octopai-node with config/local_mesh.toml
+  make image            Build OCI container image octopai:1.1.1 (Podman primary, Docker fallback)
+  make compose-up       Start the two-node compose stack
+  make compose-down     Stop and remove the two-node compose stack
+  make sync-brand       Sync assets/brand into web/public/brand and docs/site/assets/brand
+  make clean            Remove build outputs
+EXIT=0

@@ -1,0 +1,75 @@
+web/src/App.tsx:1:// OctopAI v1.1.1 — Main Studio Application Shell
+web/src/main.tsx:1:// OctopAI v1.1.1 — Studio Entrypoint
+web/src/components/CommandPalette.tsx:1:// OctopAI v1.1.1 — Cmd/Ctrl+K Quick Command Palette
+web/src/components/AuthScreen.tsx:1:// OctopAI v1.1.1 — Split-panel first-run setup & sign-in screen
+web/src/components/Primitives.tsx:1:// OctopAI v1.1.1 — Reusable UI primitives with strict runtime polarity & honest empty states
+web/src/components/ArmInspectorDrawer.tsx:1:// OctopAI v1.1.1 — Slide-over Arm Inspector Drawer
+web/src/components/ToastHost.tsx:1:// OctopAI v1.1.1 — Animated sticker toast notifications
+web/src/components/FabricMap.tsx:1:// OctopAI v1.1.1 — Interactive animated 8-arm SVG Cognitive Fabric
+web/src/components/Modal.tsx:1:// OctopAI v1.1.1 — Accessible in-app Modal, ConfirmModal & Drawer (zero native dialogs)
+web/src/components/ErrorBoundary.tsx:1:// OctopAI v1.1.1 — Top-level React ErrorBoundary for runtime crash recovery
+web/src/__tests__/regressions-v1-1-1.test.tsx:1:// OctopAI v1.1.1 — Regression tests for the 1.1.1 fixes (each fails without its fix)
+web/src/__tests__/regressions-v1-1-1.test.tsx:50:describe('1.1.1 regression suite', () => {
+web/src/__tests__/vite-security.test.ts:2:// OctopAI v1.1.1 — Dependency security, preset URL, and metadata regression gates
+web/src/__tests__/vite-security.test.ts:35:    expect(semverGte(pkg.version, '1.1.1')).toBe(true);
+web/src/__tests__/ivv-regressions.test.tsx:583:      prompt: 'Legacy v1.0.1 task',
+web/src/__tests__/ivv-regressions.test.tsx:687:    await userEvent.click(screen.getByText('Legacy v1.0.1 task'));
+web/src/__tests__/ivv-regressions.test.tsx:772:  it('covers v1.1.0 remediation edges across RouterView, ConsensusView, SandboxView, MemoryView, CodecsView, and ProtocolsView', async () => {
+web/src/__tests__/functional-shell-and-api.test.tsx:1:// OctopAI v1.1.1 — Functional tests: whole-app flows and the API client contract
+web/src/__tests__/functional-error-states.test.tsx:1:// OctopAI v1.1.1 — Functional tests: every failed request or invalid input is shown to the user
+web/src/lib/api.ts:1:// OctopAI v1.1.1 — Strict GET/POST API client with in-memory CSRF & HttpOnly cookies
+web/src/lib/sse.ts:1:// OctopAI v1.1.1 — SSE event parser & summary formatter
+web/src/lib/types.ts:1:// OctopAI v1.1.1 — Canonical API & Domain Types
+web/src/lib/format.ts:1:// OctopAI v1.1.1 — Pure formatting, polarity, geometry & validation utilities
+web/src/lib/presets.ts:1:// OctopAI v1.1.1 — Navigation registry & user-editable workbench starter inputs
+web/src/lib/theme.ts:1:// OctopAI v1.1.1 — Theme preference helper (only UI preference in localStorage)
+web/src/views/SandboxView.tsx:1:// OctopAI v1.1.1 — Fuel-Metered WebAssembly Actor Sandbox View
+web/src/views/ProtocolsView.tsx:1:// OctopAI v1.1.1 — Protocols View: MCP 2026-07-28, A2A 1.0, Mesh Pub/Sub & 300 ms Voice Loop
+web/src/views/SettingsView.tsx:1:// OctopAI v1.1.1 — Settings View: Providers, API Keys, Account, Users, Audit & About
+web/src/views/RouterView.tsx:1:// OctopAI v1.1.1 — Cognitive Task Router Studio View
+web/src/views/CodecsView.tsx:1:// OctopAI v1.1.1 — TOON & Graphlink v2 Codecs Workbench
+web/src/views/FabricView.tsx:1:// OctopAI v1.1.1 — Fabric Overview & Live 8-Arm Map View
+web/src/views/ConsensusView.tsx:1:// OctopAI v1.1.1 — BFT Consensus & Byzantine Fault-Tolerance Lab
+web/src/views/MemoryView.tsx:1:// OctopAI v1.1.1 — 3-Tier OS-Paged Cognitive Memory View
+web/src/views/ExchangeView.tsx:1:// OctopAI v1.1.1 — KeyExchange Ledger, AP2 Mandates, x402 & Marketplace View
+crates/octopai-node/tests/limits_and_lifecycle.rs:1567:    /// has no `workspace_id` column: 1.1.0 added it.
+crates/octopai-node/tests/limits_and_lifecycle.rs:1684:            // Take away exactly what 1.1.1 adds to a 1.1.0 database (the data format row and the
+crates/octopai-node/tests/limits_and_lifecycle.rs:1685:            // audit log triggers), which leaves the file as 1.1.0 would have written it.
+crates/octopai-node/tests/limits_and_lifecycle.rs:2335:    assert_eq!(client_key(Some(ip("11.0.0.1")), &fwd, &narrow), "11.0.0.1");
+crates/octopai-node/src/db.rs:481:/// 1.1.0 changed how BFT blocks and spending mandates are signed, so 1.0.x blocks and mandates
+crates/octopai-node/src/db.rs:484:/// 1.1.0 added on first open. A database 1.1.0 created or already opened has that column and is
+crates/octopai-node/src/db.rs:515:         1.1 with an empty one (see the 1.1.0 upgrade note in CHANGELOG.md)."
+crates/octopai-fabric/src/lib.rs:25:pub const OCTOPAI_VERSION: &str = env!("CARGO_PKG_VERSION");
+crates/octopai-fabric/src/lib.rs:1926:        assert_eq!(OCTOPAI_VERSION, "1.1.1");
+docs/site/index.html:6:  <title>OctopAI Docs v1.1.1 — Distributed Cognitive Fabric</title>
+docs/site/index.html:7:  <meta name="description" content="Interactive documentation, architecture diagrams, formula-driven calculators, and API explorer for OctopAI v1.1.1 by Ash Mozano and Lars Mæhlum (KeyExchange.org).">
+docs/site/index.html:9:  <meta property="og:title" content="OctopAI Docs v1.1.1 — Distributed Cognitive Fabric">
+docs/site/index.html:35:        <span class="ver-mark">v1.1.1</span>
+docs/site/index.html:93:        <span>OctopAI <code>v1.1.1</code> · 2026-12-23. Safe Rust (<code>forbid(unsafe_code)</code>), SQLite WAL, single binary.</span>
+docs/site/index.html:275:                  <p><strong>Is KEX a public cryptocurrency?</strong> In <code>v1.1.1</code>, KEX is a node-local exact-integer accounting unit (1 KEX = 1,000,000 ukex) with hybrid-signed Merkle anchor export for future external settlement.</p>
+docs/site/index.html:364:                    <tr><td><a href="https://qdrant.tech/documentation/guides/installation/" rel="noopener noreferrer">Qdrant</a></td><td><code>qdrant</code></td><td><code>http://127.0.0.1:6333</code></td><td>Registration only in v1.1.1 (live vector sync <code>PLANNED</code>)</td></tr>
+docs/site/index.html:365:                    <tr><td><a href="https://zenoh.io/docs/getting-started/installation/" rel="noopener noreferrer">Zenoh</a> REST plugin</td><td><code>zenoh_rest</code></td><td><code>http://127.0.0.1:8001</code></td><td>Registration only in v1.1.1 (live REST forwarding <code>PLANNED</code>)</td></tr>
+docs/site/index.html:381:              <span class="sec-sub">Interactive animated SVG diagrams tracing the March 2026 Blueprint into v1.1.1.</span>
+docs/site/index.html:395:                <p class="panel-sub">Click any layer to inspect how the March 2026 Blueprint maps to <code>v1.1.1</code> crates, protocols, and roadmap boundaries.</p>
+docs/site/index.html:703:                <p class="panel-sub">From bounded human intent to hybrid-signed Merkle checkpoint. In <code>v1.1.1</code>, KEX is a node-local accounting unit; live <a href="https://docs.polkadot.com/develop/parachains/install-polkadot-sdk/" rel="noopener noreferrer">Substrate</a> parachain relaying is <code>PLANNED</code>.</p>
+docs/site/index.html:788:                      <th>OctopAI v1.1.1 (Dec 2026)</th>
+docs/site/index.html:805:                <strong>Vulnerability disclosure &amp; limits:</strong> Report security issues privately to <code>ash@keyexchange.org</code> with subject <code>[SECURITY] OctopAI</code>. Note that OAuth2/OIDC SSO, WebAuthn MFA, live HIBP checks, and native Firecracker orchestration are <code>PLANNED</code> and not yet included in <code>v1.1.1</code>.
+docs/site/index.html:897:      <p>OctopAI v1.1.1 · Created by <a href="https://github.com/amozano">Ash Mozano</a> and <a href="https://github.com/maehluml">Lars Mæhlum</a> · KeyExchange.org · Apache-2.0 License</p>
+docs/site/styles.css:1:/* OctopAI v1.1.1 — Interactive Documentation SPA Stylesheet
+docs/site/data.js:1:/* OctopAI v1.1.1 — Interactive Documentation Reference Data
+docs/site/data.js:3: * All entries mirror the v1.1.1 API contract, Rust workspace, and Blueprint v1.
+docs/site/data.js:163:      note: "Runs standalone on CPU with deterministic local-kernel:<arm> handlers. Attach Ollama, llama.cpp, BitNet.cpp, mistral.rs, vLLM, LM Studio, OpenAI, Anthropic, or Gemini anytime; Qdrant is registration-only in v1.1.1 (live sync planned)."
+docs/site/data.js:214:podman build --format docker -f Containerfile -t octopai:1.1.1 .
+docs/site/data.js:222:  octopai:1.1.1
+docs/site/data.js:260:podman build --format docker -f Containerfile -t octopai:1.1.1 .
+docs/site/data.js:268:  octopai:1.1.1
+docs/site/data.js:278:  octopai:1.1.1
+docs/site/data.js:395:      version: "1.1.1",
+docs/site/data.js:542:    { m: "GET", p: "/healthz", cat: "health", role: "public", desc: "Liveness probe returning node status, version, node_id, and uptime_ms.", req: "None", res: '{ "status": "ok", "version": "1.1.1", "node_id": "string", "uptime_ms": "integer" }', codes: "200", curl: "curl -sf http://127.0.0.1:8080/healthz" },
+docs/site/data.js:546:    { m: "GET", p: "/api/v1/status", cat: "health", role: "public", desc: "Public non-sensitive node summary (latency percentiles are null when finished task samples is zero).", req: "None", res: '{ "name": "OctopAI", "version": "1.1.1", "node_id": "...", "arms_total": 8, "bft_quorum_size": 6, "ledger_balanced": true, "latency_ms": { "p50": null, "budget_ms": 300, "samples": 0 } }', codes: "200", curl: "curl -sf http://127.0.0.1:8080/api/v1/status" },
+docs/site/data.js:616:    { m: "POST", p: "/api/v1/mcp/servers", cat: "protocols", role: "admin", desc: "Registers an external HTTP MCP server (SSRF-validated; registration only in v1.1.1).", req: '{ "name": "string", "url": "https://...", "description?": "string" }', res: '{ "server": "McpServer" }', codes: "201, 400, 403", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_ADMIN_KEY" -H "Content-Type: application/json" -d \'{"name":"ext-tools","url":"https://mcp.example.com/mcp"}\' http://127.0.0.1:8080/api/v1/mcp/servers' },
+docs/site/assets/brand/svg/logo-wordmark-dark.svg:154:    <text x="2" y="75" font-family="'Plus Jakarta Sans Variable', 'Plus Jakarta Sans', system-ui, sans-serif" font-size="12" font-weight="500" letter-spacing="0.4" fill="#94A3B8">Cognitive Fabric · v1.1.1</text>
+docs/site/assets/brand/svg/logo-wordmark-light.svg:154:    <text x="2" y="75" font-family="'Plus Jakarta Sans Variable', 'Plus Jakarta Sans', system-ui, sans-serif" font-size="12" font-weight="500" letter-spacing="0.4" fill="#475569">Cognitive Fabric · v1.1.1</text>
+docs/site/app.js:1:/* OctopAI v1.1.1 — Interactive Documentation SPA Controller
+docs/site/app.js:282:      liveHeadline.textContent = `Connected to ${d.node_id} (${d.fabric_name || "fabric"}) · v${d.version || "1.1.1"} · ${d.tls_enabled ? "TLS 1.3 / 1.2" : "HTTP"}`;
+docs/site/app.js:447:      el("div", { class: "kv-line" }, [el("strong", { text: "OctopAI v1.1.1 (Dec 2026)" }), t.current]),

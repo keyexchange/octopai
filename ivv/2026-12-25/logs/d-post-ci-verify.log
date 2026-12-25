@@ -1,0 +1,119 @@
+
+> octopai-studio@1.1.1 typecheck
+> tsc --noEmit
+
+
+> octopai-studio@1.1.1 build
+> tsc --noEmit && vite build
+
+vite v7.3.8 building client environment for production...
+(node:31827) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+transforming...
+✓ 1668 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/assets/plus-jakarta-sans-cyrillic-ext-wght-normal-lLTsRRxN.woff2    1.72 kB
+dist/assets/jetbrains-mono-cyrillic-ext-wght-normal-EocZY2iu.woff2       2.03 kB
+dist/index.html                                                          2.36 kB │ gzip:   0.88 kB
+dist/assets/jetbrains-mono-vietnamese-wght-normal-Bt-aOZkq.woff2         7.50 kB
+dist/assets/plus-jakarta-sans-vietnamese-wght-normal-qRpaaN48.woff2      8.35 kB
+dist/assets/bricolage-grotesque-vietnamese-wght-normal-BUzh504Q.woff2    8.61 kB
+dist/assets/jetbrains-mono-greek-wght-normal-Bw9x6K1M.woff2              9.00 kB
+dist/assets/jetbrains-mono-cyrillic-wght-normal-D73BlboJ.woff2          12.11 kB
+dist/assets/jetbrains-mono-latin-ext-wght-normal-DBQx-q_a.woff2         15.20 kB
+dist/assets/bricolage-grotesque-latin-ext-wght-normal-CcLUaPy7.woff2    18.67 kB
+dist/assets/plus-jakarta-sans-latin-ext-wght-normal-Dv9GW5uV.woff2      21.75 kB
+dist/assets/plus-jakarta-sans-latin-wght-normal-eXO_dkmS.woff2          27.35 kB
+dist/assets/jetbrains-mono-latin-wght-normal-B9CIFXIH.woff2             40.40 kB
+dist/assets/bricolage-grotesque-latin-wght-normal-DLoelf7F.woff2        41.34 kB
+dist/assets/index-BwcgNTP3.css                                          49.03 kB │ gzip:   9.92 kB
+dist/assets/vendor-BcY1DFgv.js                                          11.25 kB │ gzip:   4.02 kB
+dist/assets/icons-Dhxb5XQa.js                                           13.00 kB │ gzip:   4.69 kB
+dist/assets/index-B2V6lzHh.js                                          400.22 kB │ gzip: 114.65 kB
+✓ built in 1.12s
+(node:31867) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+
+ RUN  v3.2.7 <repo-root>/web
+
+(node:31892) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:31891) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:31896) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:31894) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:31893) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:31901) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:31898) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:31899) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:31895) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:31900) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:31897) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ src/__tests__/api.test.ts (6 tests) 29ms
+ ✓ src/__tests__/lib.test.ts (11 tests) 29ms
+stderr | src/__tests__/regressions-v1-1-1.test.tsx > 1.1.1 regression suite > gives tab lists one tab stop, arrow-key movement, and a labelled panel
+An update to CodecsView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to CodecsView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+ ✓ src/__tests__/vite-security.test.ts (4 tests) 6ms
+ ✓ src/__tests__/components.test.tsx (8 tests) 1581ms
+   ✓ shared UI components > navigates and executes actions in CommandPalette  467ms
+   ✓ shared UI components > updates fault mode and rehabilitates arm in ArmInspectorDrawer  303ms
+   ✓ shared UI components > handles AuthScreen setup, login, register, validation, and status error  487ms
+ ✓ src/__tests__/views-core.test.tsx (4 tests) 1533ms
+   ✓ core Studio views > previews, validates, dispatches, and inspects tasks in RouterView  759ms
+ ✓ src/__tests__/functional-shell-and-api.test.tsx (8 tests) 1413ms
+   ✓ functional: Studio shell flows > closes only the command palette on Escape when the mobile navigation is open behind it  356ms
+ ✓ src/__tests__/ivv-regressions.test.tsx (16 tests) 1780ms
+ ✓ src/__tests__/views-platform.test.tsx (3 tests) 1820ms
+   ✓ Memory, Sandbox, and Exchange views > creates, searches, pages, and deletes memories in MemoryView  1064ms
+   ✓ Memory, Sandbox, and Exchange views > covers ExchangeView marketplace, x402, transfers, mandates, and journal proof  479ms
+ ✓ src/__tests__/regressions-v1-1-1.test.tsx (21 tests) 1852ms
+   ✓ 1.1.1 regression suite > sends one request when a Settings form or confirm button is activated twice  392ms
+ ✓ src/__tests__/edge-cases.test.tsx (5 tests) 1729ms
+   ✓ regression, contract-shape, and edge-case tests > walks App through unauthenticated login, all 9 views, mobile nav, arm drawer, and SSE error  1222ms
+ ✓ src/__tests__/views-protocols-settings-app.test.tsx (3 tests) 1935ms
+   ✓ ProtocolsView, SettingsView, and App shell > exercises MCP, A2A & peers, Mesh, and Voice Loop in ProtocolsView  1051ms
+   ✓ ProtocolsView, SettingsView, and App shell > exercises all SettingsView tabs for admin and hides admin tab for viewer  717ms
+ ✓ src/__tests__/functional-error-states.test.tsx (12 tests) 3567ms
+   ✓ functional: error states are shown, not swallowed > App: shows why node status or arms could not be read and retries on request  567ms
+   ✓ functional: error states are shown, not swallowed > FabricView: reports failed task loads and failed or unfinished quick routes  419ms
+   ✓ functional: error states are shown, not swallowed > RouterView: reports failed loads, previews, lookups, and an invalid budget  502ms
+   ✓ functional: error states are shown, not swallowed > ExchangeView: reports failed loads, purchases, transfers, mandates, and proofs  377ms
+   ✓ functional: error states are shown, not swallowed > ProtocolsView: reports failed MCP, A2A, peer, mesh, and voice requests  513ms
+   ✓ functional: error states are shown, not swallowed > SettingsView: reports failed loads and saves and lets destructive dialogs be cancelled  381ms
+
+ Test Files  12 passed (12)
+      Tests  101 passed (101)
+   Start at  12:06:20
+   Duration  5.49s (transform 984ms, setup 3.15s, collect 5.27s, tests 17.27s, environment 5.92s, prepare 1.10s)
+
+EXIT=0

@@ -1,0 +1,43 @@
+<repo-root>/crates/octopai-fabric/src/lib.rs:165:pub struct ArmSummary {
+<repo-root>/crates/octopai-fabric/src/lib.rs-166-    pub id: String,
+<repo-root>/crates/octopai-fabric/src/lib.rs-167-    pub name: String,
+<repo-root>/crates/octopai-fabric/src/lib.rs-168-    pub emoji: String,
+<repo-root>/crates/octopai-fabric/src/lib.rs-169-    pub role: String,
+<repo-root>/crates/octopai-fabric/src/lib.rs-170-    pub specialty: String,
+<repo-root>/crates/octopai-fabric/src/lib.rs-171-    pub accent: String,
+<repo-root>/crates/octopai-fabric/src/lib.rs-172-    pub tier: String,
+<repo-root>/crates/octopai-fabric/src/lib.rs-173-    pub did: String,
+<repo-root>/crates/octopai-fabric/src/lib.rs-174-    pub public_key_hex: String,
+<repo-root>/crates/octopai-fabric/src/lib.rs-175-    pub capabilities: Vec<String>,
+<repo-root>/crates/octopai-fabric/src/lib.rs-176-    pub status: String, // "healthy" | "busy" | "degraded" | "quarantined"
+<repo-root>/crates/octopai-fabric/src/lib.rs-177-    pub trust_score: f64,
+<repo-root>/crates/octopai-fabric/src/lib.rs-178-    pub base_cost_ukex: i64,
+<repo-root>/crates/octopai-fabric/src/lib.rs-179-    pub stake_ukex: i64,
+<repo-root>/crates/octopai-fabric/src/lib.rs-180-    pub wallet_id: String,
+<repo-root>/crates/octopai-fabric/src/lib.rs-181-    pub balance_ukex: i64,
+<repo-root>/crates/octopai-fabric/src/lib.rs-182-    pub tasks_completed: i64,
+<repo-root>/crates/octopai-fabric/src/lib.rs-183-    pub tasks_failed: i64,
+<repo-root>/crates/octopai-fabric/src/lib.rs-184-    pub avg_latency_ms: Option<f64>,
+<repo-root>/crates/octopai-fabric/src/lib.rs-185-    pub last_active_at: Option<String>,
+<repo-root>/crates/octopai-fabric/src/lib.rs-186-    pub circuit_state: String, // "closed" | "open" | "half_open"
+<repo-root>/crates/octopai-fabric/src/lib.rs-187-    pub fault_mode: FaultMode,
+<repo-root>/crates/octopai-fabric/src/lib.rs-188-    pub endpoint_url: Option<String>,
+<repo-root>/crates/octopai-fabric/src/lib.rs-189-}
+<repo-root>/crates/octopai-fabric/src/lib.rs-190-
+<repo-root>/crates/octopai-bft/src/lib.rs:260:pub struct BftBlock {
+<repo-root>/crates/octopai-bft/src/lib.rs-261-    pub height: u64,
+<repo-root>/crates/octopai-bft/src/lib.rs-262-    pub view: u32,
+<repo-root>/crates/octopai-bft/src/lib.rs-263-    pub prev_hash: String,
+<repo-root>/crates/octopai-bft/src/lib.rs-264-    pub block_hash: String,
+<repo-root>/crates/octopai-bft/src/lib.rs-265-    pub proposer_id: String,
+<repo-root>/crates/octopai-bft/src/lib.rs-266-    pub topic: String,
+<repo-root>/crates/octopai-bft/src/lib.rs-267-    pub payload_preview: String,
+<repo-root>/crates/octopai-bft/src/lib.rs-268-    pub payload_hash: String,
+<repo-root>/crates/octopai-bft/src/lib.rs-269-    pub validator_count: usize,
+<repo-root>/crates/octopai-bft/src/lib.rs-270-    pub quorum_required: usize,
+<repo-root>/crates/octopai-bft/src/lib.rs-271-    #[serde(default, skip_serializing_if = "Option::is_none")]
+<repo-root>/crates/octopai-bft/src/lib.rs-272-    pub validator_set_hash: Option<String>,
+<repo-root>/crates/octopai-bft/src/lib.rs-273-    #[serde(default, skip_serializing_if = "Option::is_none")]
+<repo-root>/crates/octopai-bft/src/lib.rs-274-    pub validator_ids: Option<Vec<String>>,
+<repo-root>/crates/octopai-bft/src/lib.rs-275-    pub precommits: Vec<SignedVote>,
+EXIT=0

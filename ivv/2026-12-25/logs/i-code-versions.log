@@ -1,0 +1,39 @@
+crates/octopai-node/src/db.rs:481:/// 1.1.0 changed how BFT blocks and spending mandates are signed, so 1.0.x blocks and mandates
+crates/octopai-node/src/db.rs:484:/// 1.1.0 added on first open. A database 1.1.0 created or already opened has that column and is
+crates/octopai-node/src/db.rs:515:         1.1 with an empty one (see the 1.1.0 upgrade note in CHANGELOG.md)."
+crates/octopai-fabric/src/lib.rs:25:pub const OCTOPAI_VERSION: &str = env!("CARGO_PKG_VERSION");
+crates/octopai-fabric/src/lib.rs:1926:        assert_eq!(OCTOPAI_VERSION, "1.1.1");
+web/src/App.tsx:1:// OctopAI v1.1.1 — Main Studio Application Shell
+web/src/main.tsx:1:// OctopAI v1.1.1 — Studio Entrypoint
+web/src/components/CommandPalette.tsx:1:// OctopAI v1.1.1 — Cmd/Ctrl+K Quick Command Palette
+web/src/components/AuthScreen.tsx:1:// OctopAI v1.1.1 — Split-panel first-run setup & sign-in screen
+web/src/components/Primitives.tsx:1:// OctopAI v1.1.1 — Reusable UI primitives with strict runtime polarity & honest empty states
+web/src/components/ArmInspectorDrawer.tsx:1:// OctopAI v1.1.1 — Slide-over Arm Inspector Drawer
+web/src/components/ToastHost.tsx:1:// OctopAI v1.1.1 — Animated sticker toast notifications
+web/src/components/FabricMap.tsx:1:// OctopAI v1.1.1 — Interactive animated 8-arm SVG Cognitive Fabric
+web/src/components/Modal.tsx:1:// OctopAI v1.1.1 — Accessible in-app Modal, ConfirmModal & Drawer (zero native dialogs)
+web/src/components/ErrorBoundary.tsx:1:// OctopAI v1.1.1 — Top-level React ErrorBoundary for runtime crash recovery
+web/src/__tests__/regressions-v1-1-1.test.tsx:1:// OctopAI v1.1.1 — Regression tests for the 1.1.1 fixes (each fails without its fix)
+web/src/__tests__/regressions-v1-1-1.test.tsx:50:describe('1.1.1 regression suite', () => {
+web/src/__tests__/vite-security.test.ts:2:// OctopAI v1.1.1 — Dependency security, preset URL, and metadata regression gates
+web/src/__tests__/vite-security.test.ts:35:    expect(semverGte(pkg.version, '1.1.1')).toBe(true);
+web/src/__tests__/ivv-regressions.test.tsx:583:      prompt: 'Legacy v1.0.1 task',
+web/src/__tests__/ivv-regressions.test.tsx:687:    await userEvent.click(screen.getByText('Legacy v1.0.1 task'));
+web/src/__tests__/ivv-regressions.test.tsx:772:  it('covers v1.1.0 remediation edges across RouterView, ConsensusView, SandboxView, MemoryView, CodecsView, and ProtocolsView', async () => {
+web/src/__tests__/functional-shell-and-api.test.tsx:1:// OctopAI v1.1.1 — Functional tests: whole-app flows and the API client contract
+web/src/__tests__/functional-error-states.test.tsx:1:// OctopAI v1.1.1 — Functional tests: every failed request or invalid input is shown to the user
+web/src/lib/api.ts:1:// OctopAI v1.1.1 — Strict GET/POST API client with in-memory CSRF & HttpOnly cookies
+web/src/lib/sse.ts:1:// OctopAI v1.1.1 — SSE event parser & summary formatter
+web/src/lib/types.ts:1:// OctopAI v1.1.1 — Canonical API & Domain Types
+web/src/lib/format.ts:1:// OctopAI v1.1.1 — Pure formatting, polarity, geometry & validation utilities
+web/src/lib/presets.ts:1:// OctopAI v1.1.1 — Navigation registry & user-editable workbench starter inputs
+web/src/lib/theme.ts:1:// OctopAI v1.1.1 — Theme preference helper (only UI preference in localStorage)
+web/src/views/SandboxView.tsx:1:// OctopAI v1.1.1 — Fuel-Metered WebAssembly Actor Sandbox View
+web/src/views/ProtocolsView.tsx:1:// OctopAI v1.1.1 — Protocols View: MCP 2026-07-28, A2A 1.0, Mesh Pub/Sub & 300 ms Voice Loop
+web/src/views/SettingsView.tsx:1:// OctopAI v1.1.1 — Settings View: Providers, API Keys, Account, Users, Audit & About
+web/src/views/RouterView.tsx:1:// OctopAI v1.1.1 — Cognitive Task Router Studio View
+web/src/views/CodecsView.tsx:1:// OctopAI v1.1.1 — TOON & Graphlink v2 Codecs Workbench
+web/src/views/FabricView.tsx:1:// OctopAI v1.1.1 — Fabric Overview & Live 8-Arm Map View
+web/src/views/ConsensusView.tsx:1:// OctopAI v1.1.1 — BFT Consensus & Byzantine Fault-Tolerance Lab
+web/src/views/MemoryView.tsx:1:// OctopAI v1.1.1 — 3-Tier OS-Paged Cognitive Memory View
+web/src/views/ExchangeView.tsx:1:// OctopAI v1.1.1 — KeyExchange Ledger, AP2 Mandates, x402 & Marketplace View

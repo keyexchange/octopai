@@ -1,0 +1,45 @@
+=== deploy/octopai.service directives ===
+  [Unit]
+  Description=OctopAI Distributed Cognitive Fabric Node
+  After=network-online.target
+  Wants=network-online.target
+  [Service]
+  Type=simple
+  User=octopai
+  Group=octopai
+  EnvironmentFile=-/etc/octopai/octopai.env
+  ExecStart=/usr/local/bin/octopai-node --config /etc/octopai/production.toml
+  Restart=on-failure
+  RestartSec=3
+  TimeoutStopSec=75
+  LimitNOFILE=65536
+  WorkingDirectory=/var/lib/octopai
+  NoNewPrivileges=yes
+  PrivateTmp=yes
+  PrivateDevices=yes
+  PrivateIPC=yes
+  ProtectSystem=strict
+  ProtectHome=yes
+  ProtectKernelTunables=yes
+  ProtectKernelModules=yes
+  ProtectKernelLogs=yes
+  ProtectClock=yes
+  ProtectHostname=yes
+  ProtectControlGroups=yes
+  ProtectProc=invisible
+  ProcSubset=pid
+  ReadOnlyPaths=/etc/octopai /opt/octopai
+  ReadWritePaths=/var/lib/octopai
+  CapabilityBoundingSet=
+  AmbientCapabilities=
+  LockPersonality=yes
+  MemoryDenyWriteExecute=yes
+  RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+  RestrictNamespaces=yes
+  RestrictRealtime=yes
+  RestrictSUIDSGID=yes
+  SystemCallArchitectures=native
+  SystemCallFilter=@system-service
+  UMask=0077
+  [Install]
+  WantedBy=multi-user.target

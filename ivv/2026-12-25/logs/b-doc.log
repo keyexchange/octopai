@@ -1,0 +1,80 @@
+    Checking tokio v1.54.2
+    Checking octopai-crypto v1.1.1 (/workspace/crates/octopai-crypto)
+    Checking serial2 v0.2.41
+ Documenting octopai-crypto v1.1.1 (/workspace/crates/octopai-crypto)
+    Checking octopai-codec v1.1.1 (/workspace/crates/octopai-codec)
+    Checking octopai-bft v1.1.1 (/workspace/crates/octopai-bft)
+    Checking octopai-ledger v1.1.1 (/workspace/crates/octopai-ledger)
+    Checking octopai-sandbox v1.1.1 (/workspace/crates/octopai-sandbox)
+ Documenting octopai-sandbox v1.1.1 (/workspace/crates/octopai-sandbox)
+ Documenting octopai-codec v1.1.1 (/workspace/crates/octopai-codec)
+ Documenting octopai-ledger v1.1.1 (/workspace/crates/octopai-ledger)
+    Checking octopai-memory v1.1.1 (/workspace/crates/octopai-memory)
+ Documenting octopai-memory v1.1.1 (/workspace/crates/octopai-memory)
+ Documenting octopai-bft v1.1.1 (/workspace/crates/octopai-bft)
+    Checking tokio-util v0.7.20
+    Checking tower v0.5.3
+    Checking tokio-rustls v0.26.6
+    Checking serial2-tokio v0.1.28
+    Checking tokio-tungstenite v0.29.0
+    Checking octopai-link v1.1.1 (/workspace/crates/octopai-link)
+ Documenting octopai-link v1.1.1 (/workspace/crates/octopai-link)
+    Checking h2 v0.4.21
+    Checking tokio-stream v0.1.19
+    Checking tower-http v0.6.11
+    Checking hyper v1.13.1
+    Checking hyper-util v0.1.22
+    Checking hyper-rustls v0.27.11
+    Checking axum v0.8.9
+    Checking reqwest v0.12.28
+    Checking octopai-fabric v1.1.1 (/workspace/crates/octopai-fabric)
+ Documenting octopai-fabric v1.1.1 (/workspace/crates/octopai-fabric)
+    Checking octopai-node v1.1.1 (/workspace/crates/octopai-node)
+ Documenting octopai-node v1.1.1 (/workspace/crates/octopai-node)
+warning: public documentation for `parse_review_verdict` links to private item `strip_think_blocks`
+   --> crates/octopai-node/src/pipeline.rs:463:35
+    |
+463 | ///   of the trimmed reply (see [`strip_think_blocks`]), surrounding whitespace, and one optional
+    |                                   ^^^^^^^^^^^^^^^^^^ this item is private
+    |
+    = note: this link will resolve properly if you pass `--document-private-items`
+    = note: `#[warn(rustdoc::private_intra_doc_links)]` on by default
+
+warning: public documentation for `RateLimiter` links to private item `MAX_RATE_LIMIT_BUCKETS`
+   --> crates/octopai-node/src/state.rs:164:31
+    |
+164 | /// The table holds at most [`MAX_RATE_LIMIT_BUCKETS`] keys. When it is full and a new key arrives,
+    |                               ^^^^^^^^^^^^^^^^^^^^^^ this item is private
+    |
+    = note: this link will resolve properly if you pass `--document-private-items`
+
+warning: `octopai-node` (lib doc) generated 2 warnings
+warning: this URL is not a hyperlink
+ --> crates/octopai-node/src/bin/octopai-cli.rs:2:26
+  |
+2 | //! Authors: Ash Mozano (https://github.com/amozano), Lars Mæhlum (https://github.com/maehluml)
+  |                          ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: bare URLs are not automatically turned into clickable links
+  = note: `#[warn(rustdoc::bare_urls)]` on by default
+help: use an automatic link instead
+  |
+2 | //! Authors: Ash Mozano (<https://github.com/amozano>), Lars Mæhlum (https://github.com/maehluml)
+  |                          +                          +
+
+warning: this URL is not a hyperlink
+ --> crates/octopai-node/src/bin/octopai-cli.rs:2:68
+  |
+2 | //! Authors: Ash Mozano (https://github.com/amozano), Lars Mæhlum (https://github.com/maehluml)
+  |                                                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: bare URLs are not automatically turned into clickable links
+help: use an automatic link instead
+  |
+2 | //! Authors: Ash Mozano (https://github.com/amozano), Lars Mæhlum (<https://github.com/maehluml>)
+  |                                                                    +                           +
+
+warning: `octopai-node` (bin "octopai-cli" doc) generated 2 warnings (run `cargo fix --bin "octopai-cli" -p octopai-node` to apply 2 suggestions)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 3m 25s
+   Generated /tmp/ivv-target-b/doc/octopai_bft/index.html and 9 other files
+EXIT=0

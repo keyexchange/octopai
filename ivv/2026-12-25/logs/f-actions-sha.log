@@ -1,0 +1,13 @@
+=== Verify GitHub Action commit SHAs via GitHub API ===
+--- actions/checkout @ 3d3c42e5aac5ba805825da76410c181273ba90b1 (comment: v7.0.1) ---
+commit_sha: 3d3c42e5aac5ba805825da76410c181273ba90b1 date: 2026-07-17T18:45:11Z msg: prep v7.0.1 release (#2531)
+tag_ref: refs/tags/v7.0.1 obj: {'sha': '3d3c42e5aac5ba805825da76410c181273ba90b1', 'type': 'commit', 'url': 'https://api.github.com/repos/actions/checkout/git/commits/3d3c42e5aac5ba805825da76410c181273ba90b1'}
+--- dtolnay/rust-toolchain @ d915a31d3cb64096b97269d1c7dd6373c82e7d31 (comment: master) ---
+commit_sha: d915a31d3cb64096b97269d1c7dd6373c82e7d31 date: 2026-12-10T02:04:27Z msg: Add 1.100.1 patch release
+--- Swatinem/rust-cache @ d1527c8f67ef9af357290475d4af4b0fab8f12e0 (comment: v2.9.3) ---
+commit_sha: d1527c8f67ef9af357290475d4af4b0fab8f12e0 date: 2026-10-20T13:45:46Z msg: 2.9.3
+tag_ref: refs/tags/v2.9.3 obj: {'sha': '2201cc584a476d1b508be977bbe4b7d1c7a52e9c', 'type': 'tag', 'url': 'https://api.github.com/repos/Swatinem/rust-cache/git/tags/2201cc584a476d1b508be977bbe4b7d1c7a52e9c'}
+--- actions/setup-node @ 8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce (comment: v7.2.0) ---
+commit_sha: 8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce date: 2026-12-02T02:44:01Z msg: chore(deps): bump undici from 6.29.0 to 6.29.1 and Package version update (#1658)
+tag_ref: refs/tags/v7.2.0 obj: {'sha': '8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce', 'type': 'commit', 'url': 'https://api.github.com/repos/actions/setup-node/git/commits/8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce'}
+tag_target: {'sha': 'd1527c8f67ef9af357290475d4af4b0fab8f12e0', 'type': 'commit', 'url': 'https://api.github.com/repos/Swatinem/rust-cache/git/commits/d1527c8f67ef9af357290475d4af4b0fab8f12e0'}

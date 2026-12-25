@@ -1,0 +1,271 @@
+=== 1. unsafe_code & build.rs ===
+Cargo.toml:27:unsafe_code = "forbid"
+crates/octopai-ledger/src/lib.rs:12:#![forbid(unsafe_code)]
+crates/octopai-crypto/src/lib.rs:13:#![forbid(unsafe_code)]
+crates/octopai-memory/src/lib.rs:11:#![forbid(unsafe_code)]
+crates/octopai-link/src/lib.rs:50:#![forbid(unsafe_code)]
+crates/octopai-node/tests/api_integration.rs:115:    assert!(!csp.contains("unsafe-eval"));
+crates/octopai-node/src/bin/octopai-cli.rs:4:#![forbid(unsafe_code)]
+crates/octopai-node/src/lib.rs:3:#![forbid(unsafe_code)]
+crates/octopai-node/src/state.rs:1547:/// - Strict CSP (`script-src 'self'`, no `unsafe-inline`/`unsafe-eval` scripts), `X-Frame-Options: DENY`,
+crates/octopai-node/src/state.rs:1656:    // Strict CSP: zero unsafe-inline/unsafe-eval for scripts; styles allow self + inline for SVG/React dynamic layout vars.
+crates/octopai-node/src/state.rs:1660:            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; \
+crates/octopai-node/src/main.rs:4:#![forbid(unsafe_code)]
+crates/octopai-sandbox/src/lib.rs:11:#![forbid(unsafe_code)]
+crates/octopai-bft/src/lib.rs:18:#![forbid(unsafe_code)]
+crates/octopai-fabric/src/lib.rs:9:#![forbid(unsafe_code)]
+crates/octopai-codec/src/lib.rs:11:#![forbid(unsafe_code)]
+--- build.rs count ---
+--- workspace lints inheritance ---
+Cargo.toml:26:[workspace.lints.rust]
+Cargo.toml:29:[workspace.lints.clippy]
+crates/octopai-bft/Cargo.toml:11:[lints]
+crates/octopai-codec/Cargo.toml:11:[lints]
+crates/octopai-crypto/Cargo.toml:11:[lints]
+crates/octopai-fabric/Cargo.toml:11:[lints]
+crates/octopai-ledger/Cargo.toml:11:[lints]
+crates/octopai-link/Cargo.toml:11:[lints]
+crates/octopai-memory/Cargo.toml:11:[lints]
+crates/octopai-node/Cargo.toml:11:[lints]
+crates/octopai-sandbox/Cargo.toml:11:[lints]
+=== 4. SQL format! in db.rs & Mutex across await ===
+crates/octopai-node/src/db.rs:103:        Connection::open(db_path).with_context(|| format!("open sqlite {}", db_path.display()))?;
+crates/octopai-node/src/db.rs:473:        .prepare(&format!("PRAGMA table_info({table})"))?
+crates/octopai-node/src/db.rs:505:        Ok(conn.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0))?)
+crates/octopai-node/src/db.rs:530:        conn.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} {decl};"))?;
+crates/octopai-node/src/db.rs:753:        let wallet_id = format!("acct:{}", spec.id);
+crates/octopai-node/src/db.rs:757:            params![wallet_id, format!("{} Arm Wallet", spec.name), DEFAULT_WORKSPACE, now],
+crates/octopai-node/src/db.rs:766:            &format!("Genesis allocation: {} arm (25 KEX)", spec.name),
+crates/octopai-node/src/db.rs:773:            format!("arm:{}", spec.id).as_bytes(),
+crates/octopai-node/src/db.rs:880:        .with_context(|| format!("unknown debit account '{debit_account}'"))?;
+crates/octopai-node/src/db.rs:887:        .with_context(|| format!("unknown credit account '{credit_account}'"))?;
+crates/octopai-node/src/db.rs:912:    let id = format!("tx_{}", Uuid::new_v4().simple());
+crates/octopai-node/src/db.rs:1040:        let seed = sb.open(&sealed, format!("arm:{id}").as_bytes())?;
+crates/octopai-node/src/db.rs:1231:                    key: format!("at height {height}"),
+crates/octopai-node/src/db.rs:1273:            format!("aud_{}", Uuid::new_v4().simple()),
+crates/octopai-node/src/db.rs:1419:        .with_context(|| format!("escrow {escrow_id} not found"))?;
+crates/octopai-node/src/db.rs:1493:        let memo = format!("Escrow refunded: task {task_id} was interrupted before settlement");
+crates/octopai-node/src/db.rs:1575:    let id = format!("prc_{}", Uuid::new_v4().simple());
+crates/octopai-node/src/db.rs:1578:        &format!(
+crates/octopai-node/src/db.rs:1594:        &format!("SELECT {PRICE_COLS} FROM model_prices WHERE id = ?1"),
+crates/octopai-node/src/db.rs:1601:    let mut stmt = conn.prepare(&format!(
+crates/octopai-node/src/db.rs:1618:            &format!(
+crates/octopai-node/src/db.rs:1679:        return Ok(Err(format!(
+crates/octopai-node/src/db.rs:1717:    let id = format!("mc_{}", Uuid::new_v4().simple());
+crates/octopai-node/src/db.rs:1857:            sb.open(&s, format!("provider:{provider_id}").as_bytes())
+crates/octopai-node/src/db.rs:1901:            &format!("SELECT {BRIEF_COLS} FROM arm_briefs WHERE arm_id = ?1 ORDER BY version DESC LIMIT 1"),
+crates/octopai-node/src/db.rs:1909:    let mut stmt = conn.prepare(&format!(
+crates/octopai-node/src/db.rs:1940:    let id = format!("brf_{}", Uuid::new_v4().simple());
+crates/octopai-node/src/db.rs:1942:        &format!(
+crates/octopai-node/src/db.rs:1958:        &format!("SELECT {BRIEF_COLS} FROM arm_briefs WHERE id = ?1"),
+crates/octopai-node/src/db.rs:2019:        format!("Handle tasks in this arm's specialty: {spec}."),
+--- std::sync::Mutex in crates/ ---
+crates/octopai-link/src/mesh.rs:8:use std::sync::{Arc, Mutex, MutexGuard};
+crates/octopai-link/src/mesh.rs:100:    engine: Mutex<Engine>,
+crates/octopai-link/src/mesh.rs:109:    fn engine(&self) -> MutexGuard<'_, Engine> {
+crates/octopai-link/src/mesh.rs:162:            engine: Mutex::new(engine),
+crates/octopai-link/src/mesh.rs:187:    fn engine(&self) -> MutexGuard<'_, Engine> {
+crates/octopai-link/src/drivers/stream.rs:10:use tokio::sync::{Mutex, Notify};
+crates/octopai-link/src/drivers/stream.rs:29:    incoming: Mutex<Incoming>,
+crates/octopai-link/src/drivers/stream.rs:30:    writer: Mutex<Option<Writer>>,
+crates/octopai-link/src/drivers/stream.rs:90:            incoming: Mutex::new(Incoming {
+crates/octopai-link/src/drivers/stream.rs:95:            writer: Mutex::new(None),
+crates/octopai-link/src/drivers/ble.rs:20:use std::sync::{Arc, Mutex, MutexGuard};
+crates/octopai-link/src/drivers/ble.rs:53:fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+crates/octopai-link/src/drivers/ble.rs:65:type Connections = Arc<Mutex<HashMap<PeripheralId, Connection>>>;
+crates/octopai-link/src/drivers/ble.rs:71:    incoming: tokio::sync::Mutex<mpsc::Receiver<Packet>>,
+crates/octopai-link/src/drivers/ble.rs:96:            incoming: tokio::sync::Mutex::new(incoming),
+crates/octopai-link/src/drivers/ble.rs:211:async fn next(incoming: &tokio::sync::Mutex<mpsc::Receiver<Packet>>) -> io::Result<Packet> {
+crates/octopai-link/src/drivers/ble.rs:277:        incoming: tokio::sync::Mutex<mpsc::Receiver<Packet>>,
+crates/octopai-link/src/drivers/ble.rs:305:                incoming: tokio::sync::Mutex::new(incoming),
+crates/octopai-link/src/drivers/ble.rs:357:            let smallest = Arc::new(Mutex::new(HashMap::new()));
+crates/octopai-link/src/drivers/udp.rs:8:use tokio::sync::Mutex;
+crates/octopai-link/src/drivers/udp.rs:28:    buffer: Mutex<Vec<u8>>,
+crates/octopai-link/src/drivers/udp.rs:51:            buffer: Mutex::new(vec![0; BUFFER_BYTES]),
+crates/octopai-node/src/links.rs:23:use std::sync::{Arc, Mutex};
+crates/octopai-node/src/links.rs:360:    let list = Arc::new(Mutex::new(list));
+crates/octopai-node/src/state.rs:27:use std::sync::{Arc, Mutex};
+crates/octopai-node/src/state.rs:175:    inner: Mutex<RateLimiterInner>,
+crates/octopai-node/src/state.rs:181:            inner: Mutex::new(RateLimiterInner {
+crates/octopai-node/src/state.rs:459:    pub db: Mutex<Connection>,
+crates/octopai-node/src/state.rs:473:    running: Mutex<HashMap<String, RunningTask>>,
+crates/octopai-node/src/state.rs:474:    ledger_cache: Mutex<Option<CachedLedgerCheck>>,
+crates/octopai-node/src/state.rs:475:    verify_gate: Mutex<()>,
+crates/octopai-node/src/state.rs:477:    streams: Mutex<StreamRegistry>,
+crates/octopai-node/src/state.rs:502:            running: Mutex::new(HashMap::new()),
+crates/octopai-node/src/state.rs:504:            db: Mutex::new(conn),
+crates/octopai-node/src/state.rs:513:            ledger_cache: Mutex::new(None),
+crates/octopai-node/src/state.rs:514:            verify_gate: Mutex::new(()),
+crates/octopai-node/src/state.rs:516:            streams: Mutex::new(StreamRegistry::default()),
+=== 5. POST routes in lib.rs & authenticate() calls ===
+39:        .route("/api/v1/auth/setup", post(routes_auth::setup))
+40:        .route("/api/v1/auth/login", post(routes_auth::login))
+41:        .route("/api/v1/auth/register", post(routes_auth::register))
+42:        .route("/api/v1/auth/logout", post(routes_auth::logout))
+43:        .route("/api/v1/auth/password", post(routes_auth::change_password))
+46:            get(routes_auth::list_api_keys).post(routes_auth::create_api_key),
+50:            post(routes_auth::revoke_api_key),
+54:            get(routes_auth::admin_list_users).post(routes_auth::admin_create_user),
+58:            post(routes_auth::admin_deactivate_user),
+64:            get(routes_fabric::list_arms).post(routes_fabric::create_arm),
+68:            post(routes_fabric::set_arm_fault),
+72:            get(routes_quality::get_arm_brief).post(routes_quality::set_arm_brief),
+76:            post(routes_quality::set_arm_model),
+80:            get(routes_quality::list_model_prices).post(routes_quality::add_model_price),
+86:            get(routes_fabric::list_tasks).post(routes_fabric::submit_task),
+90:            post(routes_fabric::cancel_task),
+93:        .route("/api/v1/tasks/route", post(routes_fabric::route_task))
+96:            post(routes_fabric::preview_route),
+100:        .route("/api/v1/bft/propose", post(routes_fabric::bft_propose))
+105:            post(routes_fabric::toon_encode),
+109:            post(routes_fabric::toon_decode),
+113:            post(routes_fabric::graphlink_compress_route),
+117:            post(routes_fabric::graphlink_context_delta),
+123:            get(routes_fabric::list_memory).post(routes_fabric::create_memory),
+125:        .route("/api/v1/memory/search", post(routes_fabric::search_memory))
+126:        .route("/api/v1/memory/{id}/page", post(routes_fabric::page_memory))
+129:            post(routes_fabric::delete_memory),
+138:            post(routes_fabric::sandbox_execute),
+142:            post(routes_fabric::sandbox_upload),
+151:            post(routes_exchange::ledger_transfer),
+157:            post(routes_exchange::create_mandate),
+161:            post(routes_exchange::revoke_mandate),
+165:            get(routes_exchange::list_products).post(routes_exchange::create_product),
+173:            post(routes_exchange::purchase_product),
+177:        .route("/api/v1/mesh/publish", post(routes_protocols::mesh_publish))
+180:        .route("/mcp", post(routes_protocols::mcp_endpoint))
+184:            post(routes_protocols::create_mcp_server),
+186:        .route("/a2a", post(routes_protocols::a2a_endpoint))
+189:            get(routes_protocols::list_peers).post(routes_protocols::create_peer),
+193:            post(routes_protocols::probe_peer),
+197:            get(routes_protocols::list_providers).post(routes_protocols::create_provider),
+201:            post(routes_protocols::delete_provider),
+203:        .route("/api/v1/voice/probe", post(routes_protocols::voice_probe))
+--- authenticate calls across routes_*.rs ---
+crates/octopai-node/src/routes_auth.rs:255:    match authenticate(&state, &headers, Role::Viewer, false) {
+crates/octopai-node/src/routes_auth.rs:666:    let user = authenticate(&state, &headers, Role::Viewer, true)?;
+crates/octopai-node/src/routes_auth.rs:706:    let user = authenticate(&state, &headers, Role::Viewer, true)?;
+crates/octopai-node/src/routes_auth.rs:783:    let user = authenticate(&state, &headers, Role::Viewer, false)?;
+crates/octopai-node/src/routes_auth.rs:824:    let user = authenticate(&state, &headers, Role::Viewer, true)?;
+crates/octopai-node/src/routes_auth.rs:895:    let user = authenticate(&state, &headers, Role::Viewer, true)?;
+crates/octopai-node/src/routes_auth.rs:927:    let _admin = authenticate(&state, &headers, Role::Admin, false)?;
+crates/octopai-node/src/routes_auth.rs:964:    let admin = authenticate(&state, &headers, Role::Admin, true)?;
+crates/octopai-node/src/routes_auth.rs:1057:    let admin = authenticate(&state, &headers, Role::Admin, true)?;
+crates/octopai-node/src/routes_auth.rs:1093:    let _admin = authenticate(&state, &headers, Role::Admin, false)?;
+crates/octopai-node/src/routes_exchange.rs:43:    let user = authenticate(&state, &headers, Role::Viewer, false)?;
+crates/octopai-node/src/routes_exchange.rs:104:    let user = authenticate(&state, &headers, Role::Operator, true)?;
+crates/octopai-node/src/routes_exchange.rs:209:    let _user = authenticate(&state, &headers, Role::Viewer, false)?;
+crates/octopai-node/src/routes_exchange.rs:218:    let _user = authenticate(&state, &headers, Role::Viewer, false)?;
+crates/octopai-node/src/routes_exchange.rs:251:    let user = authenticate(&state, &headers, Role::Operator, true)?;
+crates/octopai-node/src/routes_exchange.rs:342:    let user = authenticate(&state, &headers, Role::Operator, true)?;
+crates/octopai-node/src/routes_exchange.rs:405:    let user = authenticate(&state, &headers, Role::Viewer, false)?;
+crates/octopai-node/src/routes_exchange.rs:452:    let user = authenticate(&state, &headers, Role::Agent, true)?;
+crates/octopai-node/src/routes_exchange.rs:583:    let user = authenticate(&state, &headers, Role::Viewer, false)?;
+crates/octopai-node/src/routes_exchange.rs:706:    let user = authenticate(&state, &headers, Role::Agent, true)?;
+crates/octopai-node/src/routes_fabric.rs:38:    let _user = authenticate(&state, &headers, Role::Viewer, false)?;
+crates/octopai-node/src/routes_fabric.rs:61:    let user = authenticate(&state, &headers, min_role, true)?;
+crates/octopai-node/src/routes_fabric.rs:139:    let admin = authenticate(&state, &headers, Role::Admin, true)?;
+crates/octopai-node/src/routes_fabric.rs:279:    let _user = authenticate(&state, &headers, Role::Viewer, true)?;
+crates/octopai-node/src/routes_fabric.rs:299:    let user = authenticate(&state, &headers, Role::Agent, true)?;
+crates/octopai-node/src/routes_fabric.rs:311:    let user = authenticate(&state, &headers, Role::Agent, true)?;
+crates/octopai-node/src/routes_fabric.rs:332:    let user = authenticate(&state, &headers, Role::Agent, true)?;
+crates/octopai-node/src/routes_fabric.rs:347:    let user = authenticate(&state, &headers, Role::Viewer, false)?;
+crates/octopai-node/src/routes_fabric.rs:374:    let user = authenticate(&state, &headers, Role::Viewer, false)?;
+crates/octopai-node/src/routes_fabric.rs:402:    let _user = authenticate(&state, &headers, Role::Viewer, false)?;
+crates/octopai-node/src/routes_fabric.rs:438:    let user = authenticate(&state, &headers, Role::Operator, true)?;
+crates/octopai-node/src/routes_fabric.rs:490:    let _user = authenticate(&state, &headers, Role::Viewer, false)?;
+crates/octopai-node/src/routes_fabric.rs:538:    let user = authenticate(&state, &headers, Role::Operator, true)?;
+crates/octopai-node/src/routes_fabric.rs:563:    let _user = authenticate(&state, &headers, Role::Operator, true)?;
+crates/octopai-node/src/routes_fabric.rs:588:    let user = authenticate(&state, &headers, Role::Operator, true)?;
+crates/octopai-node/src/routes_fabric.rs:619:    let user = authenticate(&state, &headers, Role::Operator, true)?;
+crates/octopai-node/src/routes_fabric.rs:644:    let user = authenticate(&state, &headers, Role::Viewer, false)?;
+crates/octopai-node/src/routes_fabric.rs:758:    let user = authenticate(&state, &headers, Role::Viewer, false)?;
+crates/octopai-node/src/routes_fabric.rs:943:    let user = authenticate(&state, &headers, Role::Agent, true)?;
+crates/octopai-node/src/routes_fabric.rs:1003:    let user = authenticate(&state, &headers, Role::Viewer, true)?;
+crates/octopai-node/src/routes_fabric.rs:1044:    let user = authenticate(&state, &headers, Role::Agent, true)?;
+crates/octopai-node/src/routes_fabric.rs:1104:    let user = authenticate(&state, &headers, Role::Operator, true)?;
+crates/octopai-node/src/routes_fabric.rs:1126:    let user = authenticate(&state, &headers, Role::Viewer, false)?;
+crates/octopai-node/src/routes_fabric.rs:1236:    let user = authenticate(&state, &headers, Role::Operator, true)?;
+crates/octopai-node/src/routes_fabric.rs:1256:    let user = authenticate(&state, &headers, Role::Operator, true)?;
+crates/octopai-node/src/routes_protocols.rs:59:    let user = authenticate(&state, &headers, Role::Viewer, false)?;
+crates/octopai-node/src/routes_protocols.rs:130:    let user = authenticate(&state, &headers, Role::Operator, true)?;
+crates/octopai-node/src/routes_protocols.rs:156:    let user = authenticate(&state, &headers, Role::Viewer, false)?;
+crates/octopai-node/src/routes_protocols.rs:172:    let user = authenticate(&state, &headers, Role::Viewer, false)?;
+crates/octopai-node/src/routes_protocols.rs:222:    let user = authenticate(&state, &headers, Role::Viewer, false)?;
+crates/octopai-node/src/routes_protocols.rs:263:    let admin = authenticate(&state, &headers, Role::Admin, true)?;
+crates/octopai-node/src/routes_protocols.rs:382:    let user = authenticate(&state, &headers, Role::Agent, true)?;
+crates/octopai-node/src/routes_protocols.rs:785:    let user = authenticate(&state, &headers, Role::Agent, true)?;
+crates/octopai-node/src/routes_protocols.rs:940:    let user = authenticate(&state, &headers, Role::Viewer, false)?;
+crates/octopai-node/src/routes_protocols.rs:982:    let admin = authenticate(&state, &headers, Role::Admin, true)?;
+crates/octopai-node/src/routes_protocols.rs:1023:    let user = authenticate(&state, &headers, Role::Operator, true)?;
+crates/octopai-node/src/routes_protocols.rs:1103:    let user = authenticate(&state, &headers, Role::Viewer, false)?;
+crates/octopai-node/src/routes_protocols.rs:1148:    let admin = authenticate(&state, &headers, Role::Admin, true)?;
+crates/octopai-node/src/routes_protocols.rs:1234:    let admin = authenticate(&state, &headers, Role::Admin, true)?;
+crates/octopai-node/src/routes_protocols.rs:1327:    let _user = authenticate(&state, &headers, Role::Operator, true)?;
+crates/octopai-node/src/routes_protocols.rs:1342:    let user = authenticate(&state, &headers, Role::Viewer, false)?;
+crates/octopai-node/src/routes_quality.rs:52:    let user = authenticate(&state, &headers, Role::Viewer, false)?;
+crates/octopai-node/src/routes_quality.rs:85:    let admin = authenticate(&state, &headers, Role::Admin, true)?;
+crates/octopai-node/src/routes_quality.rs:118:    let admin = authenticate(&state, &headers, Role::Admin, true)?;
+crates/octopai-node/src/routes_quality.rs:186:    let _user = authenticate(&state, &headers, Role::Viewer, false)?;
+crates/octopai-node/src/routes_quality.rs:223:    let admin = authenticate(&state, &headers, Role::Admin, true)?;
+crates/octopai-node/src/routes_quality.rs:293:    let user = authenticate(&state, &headers, Role::Viewer, false)?;
+crates/octopai-node/src/routes_quality.rs:310:    let user = authenticate(&state, &headers, Role::Viewer, false)?;
+=== 6. Outbound HTTP / reqwest / TcpStream across crates/ ===
+crates/octopai-fabric/src/lib.rs:603:pub fn validate_upstream_url(raw: &str, allow_private: bool) -> Result<Url, FabricError> {
+crates/octopai-fabric/src/lib.rs:699:/// Stream a `reqwest::Response` body up to `max_bytes`, aborting if the body exceeds the cap.
+crates/octopai-fabric/src/lib.rs:701:    mut resp: reqwest::Response,
+crates/octopai-fabric/src/lib.rs:734:    let url = validate_upstream_url(raw, allow_private)?;
+crates/octopai-fabric/src/lib.rs:750:    let addrs: Vec<SocketAddr> = tokio::net::lookup_host((host.as_str(), port))
+crates/octopai-fabric/src/lib.rs:780:/// Resolve DNS, verify every resolved IP passes SSRF checks, and build a pinned `reqwest::Client`
+crates/octopai-fabric/src/lib.rs:782:pub async fn resolve_and_pin_client(
+crates/octopai-fabric/src/lib.rs:786:) -> Result<(Url, reqwest::Client), FabricError> {
+crates/octopai-fabric/src/lib.rs:802:    let mut builder = reqwest::Client::builder()
+crates/octopai-fabric/src/lib.rs:805:        .redirect(reqwest::redirect::Policy::none())
+crates/octopai-fabric/src/lib.rs:1120:        resolve_and_pin_client(req.base_url, req.allow_private, req.timeout).await?;
+crates/octopai-fabric/src/lib.rs:1223:    _client: &reqwest::Client,
+crates/octopai-fabric/src/lib.rs:1732:        assert!(validate_upstream_url("https://api.openai.com/v1", false).is_ok());
+crates/octopai-fabric/src/lib.rs:1733:        assert!(validate_upstream_url("http://api.openai.com/v1", false).is_err());
+crates/octopai-fabric/src/lib.rs:1734:        assert!(validate_upstream_url("http://169.254.169.254/latest/meta-data", true).is_err());
+crates/octopai-fabric/src/lib.rs:1737:        assert!(validate_upstream_url(&gcp_meta, true).is_err());
+crates/octopai-fabric/src/lib.rs:1738:        assert!(validate_upstream_url("http://127.0.0.1:11434/v1", false).is_err());
+crates/octopai-fabric/src/lib.rs:1739:        assert!(validate_upstream_url("http://127.0.0.1:11434/v1", true).is_ok());
+crates/octopai-fabric/src/lib.rs:1740:        assert!(validate_upstream_url(&with_creds, false).is_err());
+crates/octopai-fabric/src/lib.rs:1741:        assert!(validate_upstream_url("file:///etc/passwd", true).is_err());
+crates/octopai-fabric/src/lib.rs:1742:        assert!(validate_upstream_url("https://10.0.0.1/api", false).is_err());
+crates/octopai-fabric/src/lib.rs:1743:        assert!(validate_upstream_url("https://[::1]/api", false).is_err());
+crates/octopai-fabric/src/lib.rs:1744:        assert!(validate_upstream_url("https://[fe80::1]/api", true).is_err());
+crates/octopai-fabric/src/lib.rs:1747:        assert!(validate_upstream_url("https://0.1.2.3/api", true).is_err());
+crates/octopai-fabric/src/lib.rs:1748:        assert!(validate_upstream_url("https://100.64.0.1/api", false).is_err());
+crates/octopai-fabric/src/lib.rs:1749:        assert!(validate_upstream_url("https://192.0.2.1/api", true).is_err());
+crates/octopai-fabric/src/lib.rs:1750:        assert!(validate_upstream_url("https://240.0.0.1/api", true).is_err());
+crates/octopai-fabric/src/lib.rs:1751:        assert!(validate_upstream_url("https://2130706433/api", false).is_err());
+crates/octopai-fabric/src/lib.rs:1752:        assert!(validate_upstream_url("https://0x7f000001/api", false).is_err());
+crates/octopai-fabric/src/lib.rs:1753:        assert!(validate_upstream_url("https://0177.0.0.1/api", false).is_err());
+crates/octopai-fabric/src/lib.rs:1754:        assert!(validate_upstream_url("https://[::ffff:127.0.0.1]/api", false).is_err());
+crates/octopai-fabric/src/lib.rs:1755:        assert!(validate_upstream_url("https://[::ffff:169.254.169.254]/api", true).is_err());
+crates/octopai-fabric/src/lib.rs:1756:        assert!(validate_upstream_url("https://[::127.0.0.1]/api", false).is_err());
+crates/octopai-fabric/src/lib.rs:1757:        assert!(validate_upstream_url("https://[64:ff9b::169.254.169.254]/api", true).is_err());
+crates/octopai-fabric/src/lib.rs:1758:        assert!(validate_upstream_url("https://[fc00::1]/api", false).is_err());
+crates/octopai-fabric/src/lib.rs:1759:        assert!(validate_upstream_url("https://[2001:db8::1]/api", true).is_err());
+crates/octopai-fabric/src/lib.rs:1761:        assert!(validate_upstream_url(&trailing_meta, true).is_err());
+crates/octopai-fabric/src/lib.rs:1762:        assert!(validate_upstream_url("https://localhost./api", false).is_err());
+crates/octopai-fabric/src/lib.rs:1766:        assert!(validate_upstream_url("https://[2002:7f00:0001::1]/api", false).is_err());
+crates/octopai-fabric/src/lib.rs:1767:        assert!(validate_upstream_url("https://[2002:a9fe:a9fe::1]/api", true).is_err());
+crates/octopai-fabric/src/lib.rs:1769:        assert!(validate_upstream_url(
+crates/octopai-fabric/src/lib.rs:1775:        assert!(validate_upstream_url(
+crates/octopai-fabric/src/lib.rs:1929:        assert!(validate_upstream_url("https://api.openai.com/v1?key=abc", false).is_err());
+crates/octopai-fabric/src/lib.rs:1930:        assert!(validate_upstream_url("https://api.openai.com/v1#frag", false).is_err());
+crates/octopai-fabric/src/lib.rs:1931:        assert!(validate_upstream_url("http://8.8.8.8/v1", true).is_err());
+crates/octopai-fabric/src/lib.rs:1932:        assert!(validate_upstream_url("http://127.0.0.1:11434/v1", true).is_ok());
+crates/octopai-node/src/bin/octopai-cli.rs:186:    if let Ok(parsed) = reqwest::Url::parse(base_url) {
+crates/octopai-node/src/bin/octopai-cli.rs:206:async fn read_json_checked(resp: reqwest::Response) -> Result<Value> {
+crates/octopai-node/src/bin/octopai-cli.rs:222:    let client = reqwest::Client::builder()
+crates/octopai-node/src/bin/octopai-cli.rs:224:        .redirect(reqwest::redirect::Policy::none())
+crates/octopai-node/src/routes_protocols.rs:28:    resolve_and_pin_client, score_arms, validate_key_expr, validate_upstream_url, RoutingStrategy,
+crates/octopai-node/src/routes_protocols.rs:268:    validate_upstream_url(&req.url, state.config.security.allow_private_upstreams)
+crates/octopai-node/src/routes_protocols.rs:983:    let url = validate_upstream_url(&req.url, state.config.security.allow_private_upstreams)
+crates/octopai-node/src/routes_protocols.rs:1038:    let (checked, pinned_client) = resolve_and_pin_client(
+crates/octopai-node/src/routes_protocols.rs:1163:    validate_upstream_url(&req.base_url, state.config.security.allow_private_upstreams)
+crates/octopai-node/src/routes_fabric.rs:17:use octopai_fabric::{score_arms, validate_upstream_url, RoutingStrategy};
+crates/octopai-node/src/routes_fabric.rs:164:            validate_upstream_url(u, state.config.security.allow_private_upstreams)
+EXIT=0

@@ -1,0 +1,17 @@
+Initial load succeeded with 0 uncaught errors
+Switched explorer tab to 'endpoints': children=1
+Switched explorer tab to 'crates': children=1
+Switched explorer tab to 'wire': children=1
+Switched explorer tab to 'config': children=1
+Switched explorer tab to 'matrix': children=1
+Switched explorer tab to 'errors': children=1
+Rendered tasks endpoint text snippet: "POST/api/v1/tasks/{id}/cancelagent+Stops a running task and refunds its fee. Allowed for the user who started it and for operators.⌄HTTP codes:  · Category: fabricRequest: Path: idResponse: { \"task\": \"TaskRecord\" }curlCo"
+Preset 'arms': err='', out_len=305
+Preset 'mandate': err='', out_len=157
+Preset 'nested': err='', out_len=153
+TOON test 'unpaired_surrogate': err='A string in this JSON has an unpaired surrogate escape, so the node would reject it.' | out="node_id: node-alpha\nprotocols:\n  a2a: \"1.0\"\n  graphlink: \"2.0\"\n  mcp: 2026-07-28\n  x402: \"1.0\"\nquorum:\n  f: 2\n  n: 8\n  required: 6\ntags[3]: bft,rust,wasm"
+TOON test 'huge_float': err='A number in this JSON is too large for a 64-bit float, so the node would reject it.' | out="node_id: node-alpha\nprotocols:\n  a2a: \"1.0\"\n  graphlink: \"2.0\"\n  mcp: 2026-07-28\n  x402: \"1.0\"\nquorum:\n  f: 2\n  n: 8\n  required: 6\ntags[3]: bft,rust,wasm"
+TOON test 'neg_zero': err='' | out="-0.0"
+TOON test 'float_1_0': err='' | out="a: 1.0\nb: \"inf\"\nc: \"NaN\"\nd: \"1e5\""
+TOON test 'nested_array_in_mixed': err='' | out="[2]:\n  -\n    [2]: 1,2\n  -\n    x: 3"
+EXIT=0

@@ -1,0 +1,188 @@
+57:        <a class="btn btn-sm btn-primary" href="/">Open Studio →</a>
+97:          <a href="#explorer" data-jump-tab="endpoints">Browse 74 API Routes ↓</a>
+116:              <li><strong>Open 2026 standards:</strong> MCP <code>2026-07-28</code>, A2A <code>1.0</code>, TOON <code>1.0</code>, Graphlink v2, FIPS 204 ML-DSA-65 + Ed25519, AP2 mandates, and HTTP <code>402</code> (<code>x402</code>).</li>
+485:                  <p class="panel-sub">Point-to-point adapters vs. one standard MCP/A2A connector per agent and tool.</p>
+601:              <span class="sec-title">8-Crate Workspace, MCP, A2A &amp; Wasm Actors</span>
+617:                  <h3>MCP <code>2026-07-28</code> (<code>POST /mcp</code>)</h3>
+618:                  <p class="panel-sub">Stateless JSON-RPC 2.0 (MRTR-aligned) with <code>MCP-Protocol-Version</code> and <code>MCP-Thread-Id</code> correlation header echo. Exposes 8 built-in tools plus resources and prompts:</p>
+795:                    <tr><td>Protocols</td><td>Custom wrappers</td><td>MCP <code>2026-07-28</code> + A2A <code>1.0</code></td><td>Stateless MRTR-aligned tools + opaque-peer delegation</td></tr>
+833:                  <button type="button" class="seg-btn" role="tab" aria-selected="false" data-exp="crates">8 Rust Crates</button>
+857:                    <option value="protocols">Mesh, MCP, A2A &amp; Voice</option>
+879:              <div class="tab-row" id="matrix-filters" hidden>
+--- data.js ---
+120:      summary: "Bridges stateless MCP 2026-07-28 tool calls, A2A 1.0 opaque-peer task delegation, and SSRF-checked external HTTP servers."
+169:      short: "MCP 2026-07-28 · A2A 1.0 · TOON · GLK2",
+172:      current: "Stateless MCP 2026-07-28 (/mcp + MCP-Thread-Id correlation echo), A2A 1.0 (Agent Card + /a2a), lossless TOON 1.0, Graphlink v2 (f32 / i8 / bit1 + LZ4 + BLAKE3)",
+388:    { num: "08", name: "Protocols & Voice", role: "agent+ / operator+ (admin adds)", desc: "MCP 2026-07-28, A2A 1.0, key-expression pub/sub, peer probes, and 16 kHz PCM WebSocket 300 ms budgeter." },
+418:      protocols: { mcp: "2026-07-28", a2a: "1.0", x402: "1.0", graphlink: "2.0" },
+446:      detail: "Unpaid GET /api/v1/marketplace/products/{id}/access returns HTTP 402 Payment Required with a base64-JSON PAYMENT-REQUIRED header carrying scheme kex-exact, amount, pay_to, 16-byte nonce, and 10-minute expires_at."
+520:      summary: "8-arm registry, 5-strategy O(N+M) router, circuit breakers, Zenoh-style key-expression mesh, MCP 2026-07-28 hub, A2A 1.0 handler, 300 ms voice budgeter, and SSRF-guarded provider adapters.",
+548:    { m: "GET", p: "/api/v1/auth/csrf", cat: "auth", role: "public", desc: "Issues a CSRF token in JSON and sets the HttpOnly CSRF cookie.", req: "None", res: '{ "csrf_token": "<64-hex>" }', codes: "200", curl: "curl -sf -c /tmp/octo.jar http://127.0.0.1:8080/api/v1/auth/csrf" },
+555:    { m: "GET", p: "/api/v1/auth/api-keys", cat: "auth", role: "viewer", desc: "Lists caller's API keys (prefix and metadata only; never plaintext).", req: "None", res: '{ "keys": [{ "id", "label", "role", "prefix", "revoked", "created_at" }] }', codes: "200, 401", curl: 'curl -sf -H "Authorization: Bearer $OCTOPAI_API_KEY" http://127.0.0.1:8080/api/v1/auth/api-keys' },
+556:    { m: "POST", p: "/api/v1/auth/api-keys", cat: "auth", role: "viewer", desc: "Mints a scoped oct_ Bearer API key (cannot exceed caller role). Shown once; stored BLAKE3-hashed.", req: '{ "label": "string", "role?": "viewer|agent|operator|admin" }', res: '{ "id", "label", "role", "prefix", "key": "oct_...", "created_at" }', codes: "201, 400, 403", curl: 'curl -sf -b /tmp/octo.jar -X POST -H "X-CSRF-Token: $CSRF" -H "Content-Type: application/json" -d \'{"label":"ci","role":"operator"}\' http://127.0.0.1:8080/api/v1/auth/api-keys' },
+557:    { m: "POST", p: "/api/v1/auth/api-keys/{id}/revoke", cat: "auth", role: "viewer", desc: "Immediately revokes an owned API key (or any key for admin).", req: "None", res: '{ "ok": true, "id": "string" }', codes: "200, 401, 404", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_API_KEY" http://127.0.0.1:8080/api/v1/auth/api-keys/<id>/revoke' },
+568:    { m: "POST", p: "/api/v1/tasks", cat: "fabric", role: "agent", desc: "Starts a background task and answers at once (202) with its record. An Idempotency-Key header makes retries safe.", req: "Same body as /api/v1/tasks/route", res: '{ "task": "TaskRecord (status: running)" }' },
+569:    { m: "POST", p: "/api/v1/tasks/{id}/cancel", cat: "fabric", role: "agent", desc: "Stops a running task and refunds its fee. Allowed for the user who started it and for operators.", req: "Path: id", res: '{ "task": "TaskRecord" }' },
+570:    { m: "GET", p: "/api/v1/tasks", cat: "fabric", role: "viewer", desc: "Lists recent tasks in the caller's workspace (supports ?limit=50).", req: "Query: limit (optional)", res: '{ "tasks": ["TaskRecord"], "total": "integer" }', codes: "200, 401", curl: 'curl -sf -H "Authorization: Bearer $OCTOPAI_API_KEY" "http://127.0.0.1:8080/api/v1/tasks?limit=20"' },
+572:    { m: "GET", p: "/api/v1/model-calls", cat: "fabric", role: "viewer", desc: "Lists external LLM calls in the caller's workspace with tokens, real USD cost, status, and errors.", req: "Query: task_id?, limit?", res: '{ "model_calls": ["ModelCallRecord"] }', codes: "200, 401", curl: 'curl -sf -H "Authorization: Bearer $OCTOPAI_API_KEY" "http://127.0.0.1:8080/api/v1/model-calls?limit=50"' },
+603:    { m: "GET", p: "/api/v1/marketplace/products", cat: "ledger", role: "viewer", desc: "Lists published Value-Add Products with dynamic prices and provenance DAG links.", req: "None", res: '{ "products": ["Product"] }', codes: "200, 401", curl: 'curl -sf -H "Authorization: Bearer $OCTOPAI_API_KEY" http://127.0.0.1:8080/api/v1/marketplace/products' },
+604:    { m: "POST", p: "/api/v1/marketplace/products", cat: "ledger", role: "agent", desc: "Publishes a signed Value-Add Product with BLAKE3 content hash and optional parent lineage.", req: '{ "title", "summary", "category", "producer_arm_id", "content", "base_price_ukex", "compute_tokens", "parent_product_ids?" }', res: '{ "product": "Product" }', codes: "201, 400", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_API_KEY" -H "Content-Type: application/json" -d \'{"title":"Edge Brief","summary":"Summary","category":"research","producer_arm_id":"arm-coral","content":"...","base_price_ukex":10000,"compute_tokens":500}\' http://127.0.0.1:8080/api/v1/marketplace/products' },
+605:    { m: "GET", p: "/api/v1/marketplace/products/{id}/access", cat: "ledger", role: "viewer", desc: "Real x402 gate: 200 if owned or valid X-Payment / PAYMENT-SIGNATURE whose entry_hash exists in purchases; else HTTP 402 + PAYMENT-REQUIRED.", req: "Optional header: X-Payment or PAYMENT-SIGNATURE", res: '200: { "product", "content", "receipt" } | 402: { "x402_version": 1, "accepts": [...] }', codes: "200, 402, 404", curl: 'curl -i -H "Authorization: Bearer $OCTOPAI_API_KEY" http://127.0.0.1:8080/api/v1/marketplace/products/<id>/access' },
+606:    { m: "POST", p: "/api/v1/marketplace/products/{id}/purchase", cat: "ledger", role: "agent", desc: "Atomically enforces AP2 mandate, pays producer + 5% parent royalties, and returns payment_token.", req: '{ "buyer_account_id", "mandate_id?", "x402_nonce?" }', res: '{ "receipt", "payment_token", "content", "entry" }', codes: "200, 400, 403, 404", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_API_KEY" -H "Content-Type: application/json" -d \'{"buyer_account_id":"acct:operator"}\' http://127.0.0.1:8080/api/v1/marketplace/products/<id>/purchase' },
+614:    { m: "POST", p: "/mcp", cat: "protocols", role: "agent", desc: "Stateless MCP 2026-07-28 JSON-RPC 2.0 (8 built-in tools, resources, prompts, MCP-Thread-Id echo).", req: '{ "jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {} }', res: "JSON-RPC 2.0 response + MCP-Protocol-Version & MCP-Thread-Id", codes: "200, 400, 401", curl: 'curl -sf -X POST -H "Authorization: Bearer $OCTOPAI_API_KEY" -H "MCP-Protocol-Version: 2026-07-28" -H "MCP-Thread-Id: t-1" -H "Content-Type: application/json" -d \'{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}\' http://127.0.0.1:8080/mcp' },
+683:    "resource": "/api/v1/marketplace/products/<id>/access",
+720:    ["OCTOPAI_ALLOW_PUBLIC_REGISTRATION", "false", "false", "Overrides security.allow_public_registration in TOML (self-service sign-up is off unless turned on)"],
+723:    ["OCTOPAI_TRUSTED_PROXIES", "Unset", "127.0.0.1,::1", "Comma-separated trusted reverse-proxy IPs or network-address CIDRs for X-Forwarded-For. Non-mapped IPv6 ranges match IPv6 only; IPv4-mapped ranges require /96 or longer; invalid entries stop startup"],
+753:    ["security.allow_public_registration", "false", "false", "Allow self-signup into isolated ws_<id> workspaces (off by default)"],
+761:    ["trust.rejected_delta", "-0.05", "-0.05", "TOML trust change on reviewer rejection (-1..=0)"],
+785:    ["MCP 2026-07-28 stateless server + MRTR + 8 tools", "Tier 3", "Built-in", "IMPLEMENTED"],
+790:    ["Serial radios (LoRa, 900 MHz) and Bluetooth LE for direct links", "Tier 2", "Drivers written", "UNTESTED"],
+810:    ["csrf_failed", "HTTP 403", "Missing or stale X-CSRF-Token on cookie-authenticated POST.", "Call GET /api/v1/auth/csrf and send X-CSRF-Token, or authenticate with Bearer (takes precedence over cookies and skips CSRF)."],
+--- app.js ---
+19:  function el(tag, attrs, children) {
+81:  function makeCodeBlock(label, codeStr) {
+82:    const codeNode = el("code", { text: codeStr });
+83:    const btn = el("button", { type: "button", class: "copy-btn", text: "Copy" });
+85:    return el("div", { class: "code-wrap" }, [
+86:      el("div", { class: "code-head" }, [el("span", { text: label }), btn]),
+87:      el("pre", null, [codeNode])
+92:    return el("div", { class: "readout" }, [
+93:      el("span", { text: label }),
+94:      el("strong", { text: displayText })
+367:    const capTags = arm.caps.map((c) => el("span", { class: "tag", text: c }));
+369:      el("span", { class: "tag tag-indigo", text: `tier: ${arm.tier}` }),
+370:      el("span", { class: "tag tag-get", text: `role: ${arm.role}` }),
+371:      el("span", { class: "tag tag-impl", text: `${fmtInt(arm.baseCostUkex)} ukex base` }),
+372:      el("span", { class: "tag", text: `${arm.wallet} · 25 KEX / 10 KEX stake` })
+375:      el("img", { class: "arm-detail-img", src: arm.svg, alt: `${arm.name} arm icon` }),
+376:      el("div", null, [
+377:        el("h4", { text: `${arm.emoji} ${arm.name} (${arm.id}) — ${arm.specialty}` }),
+378:        el("p", { class: "panel-sub", text: arm.summary }),
+379:        el("div", { class: "tag-row" }, metaTags),
+380:        el("div", { class: "tag-row" }, capTags)
+387:      const btn = el("button", {
+394:        el("img", { class: "arm-avatar", src: arm.svg, alt: "" }),
+395:        el("div", null, [
+396:          el("strong", { text: `${arm.emoji} ${arm.name}` }),
+397:          el("span", { text: arm.specialty })
+409:      studioGrid.appendChild(el("div", { class: "mini-card" }, [
+410:        el("h4", null, [
+411:          el("span", { text: `${v.num} · ${v.name}` }),
+412:          el("span", { class: "tag", text: v.role })
+414:        el("p", { text: v.desc })
+422:      crateMini.appendChild(el("div", { class: "mini-card" }, [
+423:        el("h4", null, [
+424:          el("span", { class: "mono", text: c.name }),
+425:          el("span", { class: "tag", text: c.tier })
+427:        el("p", { text: c.summary })
+441:      el("div", { class: "tag-row" }, [
+442:        el("span", { class: "tag tag-indigo", text: `Tier ${t.num}` }),
+443:        el("span", { class: "tag tag-impl", text: t.state })
+445:      el("h4", { text: t.title }),
+446:      el("div", { class: "kv-line" }, [el("strong", { text: "Blueprint v1 (Mar 2026)" }), t.blueprint]),
+447:      el("div", { class: "kv-line" }, [el("strong", { text: "OctopAI v1.1.1 (Dec 2026)" }), t.current]),
+448:      el("div", { class: "kv-line" }, [el("strong", { text: "Workspace Scope" }), t.crates.join(" · ")]),
+449:      el("div", { class: "callout", text: t.note })
+721:    const verdict = el("div", {
+729:      el("h4", { text: `Phase: ${bftPhase.charAt(0).toUpperCase() + bftPhase.slice(1)}` }),
+730:      el("p", { class: "panel-sub", text: phaseNotes[bftPhase] }),
+732:      el("div", { class: "readout-row" }, [
+738:      el("p", {
+1611:    econDetail.replaceChildren(el("strong", { text: `Step ${cur.step} — ${cur.title}: ` }), document.createTextNode(cur.detail));
+1670:    const box = el("div", { class: openDefault ? "sub-acc is-open" : "sub-acc" });
+1671:    const trig = el("button", { type: "button", class: "sub-trigger", "aria-expanded": String(Boolean(openDefault)) }, [
+1672:      el("span", { class: "ep-head-left" }, headNodes),
+1673:      el("span", { class: "chev", "aria-hidden": "true", text: "⌄" })
+1676:    const inner = el("div", { class: "acc-body" }, [
+1677:      el("div", { class: "acc-inner" }, [el("div", { class: "sub-pad" }, bodyNodes)])
+1700:        expBody.replaceChildren(el("div", { class: "callout", text: "No endpoints match the current filters." }));
+1703:      const wrap = el("div", { class: "ep-list" });
+1709:            el("span", { class: mCls, text: e.m }),
+1710:            el("span", { class: "ep-path", text: e.p }),
+1711:            el("span", { class: rCls, text: e.role === "public" || e.role === "admin" ? e.role : `${e.role}+` }),
+1712:            el("span", { class: "ep-desc-short", text: e.desc })
+1715:            el("p", null, [el("strong", { text: "HTTP codes: " }), el("code", { text: e.codes }), document.createTextNode(" · "), el("strong", { text: "Category: " }), el("code", { text: e.cat })]),
+1716:            el("p", null, [el("strong", { text: "Request: " }), el("code", { text: e.req })]),
+1717:            el("p", null, [el("strong", { text: "Response: " }), el("code", { text: e.res })]),
+1718:            makeCodeBlock("curl", e.curl)
+1728:      const wrap = el("div", { class: "ep-list" });
+1732:            el("span", { class: "ep-path", text: c.name }),
+1733:            el("span", { class: "tag tag-indigo", text: c.tier }),
+1734:            el("span", { class: "tag tag-impl", text: "forbid(unsafe_code)" }),
+1735:            el("span", { class: "ep-desc-short", text: c.path })
+1738:            el("p", { text: c.summary }),
+1739:            el("p", null, [el("strong", { text: "Key dependencies: " }), document.createTextNode(c.deps.join(", "))]),
+1740:            el("ul", null, c.invariants.map((inv) => el("li", { text: inv })))
+1750:      const wrap = el("div", { class: "ep-list" });
+1752:        const body = [el("p", { text: wf.summary })];
+1754:          body.push(el("div", { class: "byte-map" }, wf.fields.map(([off, sz, name, note]) =>
+1755:            el("div", { class: "byte-cell" }, [
+1756:              el("em", { text: `[${off}] · ${sz}` }),
+1757:              el("strong", { text: name }),
+1758:              el("span", { text: note })
+1762:        body.push(makeCodeBlock(wf.tag, wf.sample));
+1764:          [el("span", { class: "ep-path", text: wf.title }), el("span", { class: "tag", text: wf.tag })],
+1774:      const tbody = el("tbody", null, DATA.CONFIG_VARS.map(([k, dev, prod, desc]) =>
+1775:        el("tr", null, [
+1776:          el("td", null, [el("code", { text: k })]),
+1777:          el("td", null, [el("code", { text: dev })]),
+1778:          el("td", null, [el("code", { text: prod })]),
+1779:          el("td", { text: desc })
+1782:      expBody.replaceChildren(el("div", { class: "table-wrap" }, [
+1783:        el("table", null, [
+1784:          el("thead", null, [el("tr", null, [
+1785:            el("th", { text: "Env Var / TOML Key" }),
+1786:            el("th", { text: "local_mesh.toml" }),
+1787:            el("th", { text: "production.toml" }),
+1788:            el("th", { text: "Purpose" })
+1798:      const tbody = el("tbody", null, filtered.map(([comp, tier, scope, st]) =>
+1799:        el("tr", null, [
+1800:          el("td", { text: comp }),
+1801:          el("td", { text: tier }),
+1802:          el("td", { text: scope }),
+1803:          el("td", null, [el("span", { class: st === "IMPLEMENTED" ? "tag tag-impl" : "tag tag-plan", text: st })])
+1806:      expBody.replaceChildren(el("div", { class: "table-wrap" }, [
+1807:        el("table", null, [
+1808:          el("thead", null, [el("tr", null, [
+1809:            el("th", { text: "Component" }),
+1810:            el("th", { text: "Tier" }),
+1811:            el("th", { text: "Scope" }),
+1812:            el("th", { text: "Status" })
+1821:      const tbody = el("tbody", null, DATA.ERROR_CODES.map(([code, http, meaning, fix]) =>
+1822:        el("tr", null, [
+1823:          el("td", null, [el("code", { text: code })]),
+1824:          el("td", null, [el("span", { class: "tag", text: http })]),
+1825:          el("td", { text: meaning }),
+1826:          el("td", { text: fix })
+1829:      expBody.replaceChildren(el("div", { class: "table-wrap" }, [
+1830:        el("table", null, [
+1831:          el("thead", null, [el("tr", null, [
+1832:            el("th", { text: "error.code" }),
+1833:            el("th", { text: "Status" }),
+1834:            el("th", { text: "Meaning" }),
+1835:            el("th", { text: "How to Fix" })
+1885:  const EXPLORER_INDEX = [
+1936:        frag.appendChild(el("mark", { class: "search-mark", text: txt.slice(idx, idx + query.length) }));
+1949:    const matchingTabs = q ? EXPLORER_INDEX.filter((entry) => entry.text.includes(q)) : [];
+--- config.rs ---
+crates/octopai-node/src/config.rs:134:    pub rejected_delta: f64,
+crates/octopai-node/src/config.rs:154:            rejected_delta: -0.02,
+crates/octopai-node/src/config.rs:176:            ("rejected_delta", self.rejected_delta),
+crates/octopai-node/src/config.rs:429:    pub trusted_proxies: Vec<String>,
+crates/octopai-node/src/config.rs:435:    pub allow_public_registration: bool,
+crates/octopai-node/src/config.rs:456:            trusted_proxies: Vec::new(),
+crates/octopai-node/src/config.rs:462:            allow_public_registration: false,
+crates/octopai-node/src/config.rs:601:                self.security.trusted_proxies = list;
+crates/octopai-node/src/config.rs:611:                self.security.allow_public_registration = b;
+crates/octopai-node/src/config.rs:732:                &mut self.trust.rejected_delta,
+crates/octopai-node/src/config.rs:759:        if let Ok(v) = std::env::var("OCTOPAI_LINKS_ENABLED") {
+crates/octopai-node/src/config.rs:760:            if let Some(b) = parse_bool_env("OCTOPAI_LINKS_ENABLED", &v)? {
+crates/octopai-node/src/config.rs:782:        for entry in &self.security.trusted_proxies {
+crates/octopai-node/src/config.rs:784:                bail!("security.trusted_proxies entry '{entry}' {why}");
+crates/octopai-node/src/config.rs:908:/// Parse one `security.trusted_proxies` entry: a bare IP address or an `address/prefix` range.
+crates/octopai-node/src/config.rs:915:/// Check one `security.trusted_proxies` entry and return its network address and prefix length,
+crates/octopai-node/src/config.rs:1090:            ("rejected_delta", |t| t.rejected_delta = 0.05),
+config/local_mesh.toml:24:allow_public_registration = true
+config/local_mesh.toml:75:rejected_delta = -0.02      # reviewers rejected the answer
+config/production.toml:31:allow_public_registration = false
+config/production.toml:82:rejected_delta = -0.02      # reviewers rejected the answer

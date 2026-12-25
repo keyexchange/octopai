@@ -1,0 +1,257 @@
+=== Rust routes in lib.rs: 59 .route() calls ===
+  GET  /healthz
+  GET  /readyz
+  GET  /metrics
+  GET  /.well-known/agent-card.json
+  GET  /api/v1/status
+  GET  /api/v1/auth/me
+  POST /api/v1/auth/setup
+  POST /api/v1/auth/login
+  POST /api/v1/auth/register
+  POST /api/v1/auth/logout
+  POST /api/v1/auth/password
+  GET  /api/v1/auth/api-keys
+  POST /api/v1/auth/api-keys
+  POST /api/v1/auth/api-keys/{id}/revoke
+  GET  /api/v1/admin/users
+  POST /api/v1/admin/users
+  POST /api/v1/admin/users/{id}/deactivate
+  GET  /api/v1/audit
+  POST /api/v1/audit
+  POST /api/v1/arms/{id}/fault
+  GET  /api/v1/arms/{id}/brief
+  POST /api/v1/arms/{id}/brief
+  POST /api/v1/arms/{id}/model
+  GET  /api/v1/model-prices
+  POST /api/v1/model-prices
+  GET  /api/v1/model-calls
+  GET  /api/v1/reviews/stats
+  GET  /api/v1/tasks
+  POST /api/v1/tasks
+  POST /api/v1/tasks/{id}/cancel
+  GET  /api/v1/tasks/{id}
+  POST /api/v1/tasks/route
+  GET  /api/v1/tasks/preview-route
+  POST /api/v1/tasks/preview-route
+  POST /api/v1/bft/propose
+  GET  /api/v1/bft/verify
+  POST /api/v1/bft/verify
+  POST /api/v1/codec/toon/decode
+  POST /api/v1/codec/graphlink/compress
+  POST /api/v1/codec/graphlink/context-delta
+  GET  /api/v1/codec/history
+  POST /api/v1/codec/history
+  POST /api/v1/memory/search
+  POST /api/v1/memory/{id}/page
+  GET  /api/v1/memory/{id}/delete
+  POST /api/v1/memory/{id}/delete
+  POST /api/v1/sandbox/execute
+  GET  /api/v1/sandbox/upload
+  POST /api/v1/sandbox/upload
+  POST /api/v1/ledger/transfer
+  GET  /api/v1/ledger/verify
+  GET  /api/v1/ledger/anchor
+  POST /api/v1/ledger/mandates
+  POST /api/v1/ledger/mandates/{id}/revoke
+  GET  /api/v1/marketplace/products
+  POST /api/v1/marketplace/products
+  GET  /api/v1/marketplace/products/{id}/access
+  GET  /api/v1/marketplace/products/{id}/purchase
+  POST /api/v1/marketplace/products/{id}/purchase
+  POST /api/v1/mesh/publish
+  GET  /api/v1/links
+  GET  /api/v1/events
+  POST /mcp
+  GET  /api/v1/mcp/catalog
+  POST /api/v1/mcp/servers
+  POST /a2a
+  GET  /api/v1/peers
+  POST /api/v1/peers
+  POST /api/v1/peers/{id}/probe
+  GET  /api/v1/providers
+  POST /api/v1/providers
+  POST /api/v1/providers/{id}/delete
+  POST /api/v1/voice/probe
+  GET  /api/v1/voice/ws
+Total (method, path) pairs in lib.rs: 74
+
+=== data.js counts ===
+  ARMS: 8
+  TIERS: 5
+  CRATES: 9
+  ENDPOINTS: 77
+  CONFIG_VARS: 61
+  MATRIX: 34
+  ERROR_CODES: 15
+
+=== Endpoint diff: Rust vs data.js ===
+  IN RUST ONLY: GET /api/v1/marketplace/products/{id}/purchase
+  IN RUST ONLY: GET /api/v1/memory/{id}/delete
+  IN RUST ONLY: GET /api/v1/sandbox/upload
+  IN RUST ONLY: GET /api/v1/tasks/preview-route
+  IN RUST ONLY: POST /api/v1/audit
+  IN RUST ONLY: POST /api/v1/bft/verify
+  IN RUST ONLY: POST /api/v1/codec/history
+  IN DATA.JS ONLY: GET /api/v1/arms
+  IN DATA.JS ONLY: GET /api/v1/auth/csrf
+  IN DATA.JS ONLY: GET /api/v1/bft/status
+  IN DATA.JS ONLY: GET /api/v1/ledger/overview
+  IN DATA.JS ONLY: GET /api/v1/memory
+  IN DATA.JS ONLY: GET /api/v1/mesh/events
+  IN DATA.JS ONLY: GET /api/v1/sandbox/modules
+  IN DATA.JS ONLY: POST /api/v1/arms
+  IN DATA.JS ONLY: POST /api/v1/codec/toon/encode
+  IN DATA.JS ONLY: POST /api/v1/memory
+
+=== Missing/empty fields in data.js ENDPOINTS ===
+  [23] POST /api/v1/tasks: missing ['codes', 'curl']
+  [24] POST /api/v1/tasks/{id}/cancel: missing ['codes', 'curl']
+
+=== Matrix status values ===
+  {'IMPLEMENTED': 24, 'PLANNED': 9, 'UNTESTED': 1}
+
+=== HTML IDs & DOM selectors in app.js ===
+  HTML IDs: 115, app.js getElementById: 94, missing in HTML: []
+
+=== HTML anchor links (#...) ===
+  Anchors: ['architecture', 'charts', 'developers', 'economics', 'explorer', 'installation', 'main-content', 'research-security', 'tldr', 'user-guide'], missing target IDs: []
+
+=== HTML aria-controls ===
+  aria-controls: ['body-architecture', 'body-charts', 'body-developers', 'body-economics', 'body-explorer', 'body-installation', 'body-research-security', 'body-user-guide', 'doc-rail'], missing target IDs: []
+
+=== Local asset references in docs/site/ ===
+  (asset check complete)
+
+=== Other relative href/src in index.html ===
+  rel=./styles.css -> exists=True
+  rel=./data.js -> exists=True
+  rel=./app.js -> exists=True
+  non-relative/root href/src: /
+
+=== External URLs in docs/site/ ===
+  app.js     | http://www.w3.org/2000/svg
+  app.js     | https://github.com/amozano
+  app.js     | https://github.com/maehluml
+  data.js    | http://127.0.0.1:11434/v1
+  data.js    | http://127.0.0.1:8080
+  data.js    | http://127.0.0.1:8080/.well-known/agent-card.json
+  data.js    | http://127.0.0.1:8080/a2a
+  data.js    | http://127.0.0.1:8080/api/v1/admin/users
+  data.js    | http://127.0.0.1:8080/api/v1/admin/users/
+  data.js    | http://127.0.0.1:8080/api/v1/arms
+  data.js    | http://127.0.0.1:8080/api/v1/arms/arm-coral/brief
+  data.js    | http://127.0.0.1:8080/api/v1/arms/arm-coral/model
+  data.js    | http://127.0.0.1:8080/api/v1/arms/arm-vega/fault
+  data.js    | http://127.0.0.1:8080/api/v1/audit
+  data.js    | http://127.0.0.1:8080/api/v1/auth/api-keys
+  data.js    | http://127.0.0.1:8080/api/v1/auth/api-keys/
+  data.js    | http://127.0.0.1:8080/api/v1/auth/csrf
+  data.js    | http://127.0.0.1:8080/api/v1/auth/login
+  data.js    | http://127.0.0.1:8080/api/v1/auth/logout
+  data.js    | http://127.0.0.1:8080/api/v1/auth/me
+  data.js    | http://127.0.0.1:8080/api/v1/auth/password
+  data.js    | http://127.0.0.1:8080/api/v1/auth/register
+  data.js    | http://127.0.0.1:8080/api/v1/auth/setup
+  data.js    | http://127.0.0.1:8080/api/v1/bft/propose
+  data.js    | http://127.0.0.1:8080/api/v1/bft/status
+  data.js    | http://127.0.0.1:8080/api/v1/bft/verify
+  data.js    | http://127.0.0.1:8080/api/v1/codec/graphlink/compress
+  data.js    | http://127.0.0.1:8080/api/v1/codec/graphlink/context-delta
+  data.js    | http://127.0.0.1:8080/api/v1/codec/history
+  data.js    | http://127.0.0.1:8080/api/v1/codec/toon/decode
+  data.js    | http://127.0.0.1:8080/api/v1/codec/toon/encode
+  data.js    | http://127.0.0.1:8080/api/v1/events
+  data.js    | http://127.0.0.1:8080/api/v1/ledger/anchor
+  data.js    | http://127.0.0.1:8080/api/v1/ledger/mandates
+  data.js    | http://127.0.0.1:8080/api/v1/ledger/mandates/
+  data.js    | http://127.0.0.1:8080/api/v1/ledger/overview
+  data.js    | http://127.0.0.1:8080/api/v1/ledger/transfer
+  data.js    | http://127.0.0.1:8080/api/v1/ledger/verify
+  data.js    | http://127.0.0.1:8080/api/v1/links
+  data.js    | http://127.0.0.1:8080/api/v1/marketplace/products
+  data.js    | http://127.0.0.1:8080/api/v1/marketplace/products/
+  data.js    | http://127.0.0.1:8080/api/v1/mcp/catalog
+  data.js    | http://127.0.0.1:8080/api/v1/mcp/servers
+  data.js    | http://127.0.0.1:8080/api/v1/memory
+  data.js    | http://127.0.0.1:8080/api/v1/memory/
+  data.js    | http://127.0.0.1:8080/api/v1/memory/search
+  data.js    | http://127.0.0.1:8080/api/v1/mesh/events?key_expr=octopai/**
+  data.js    | http://127.0.0.1:8080/api/v1/mesh/publish
+  data.js    | http://127.0.0.1:8080/api/v1/model-calls?limit=50
+  data.js    | http://127.0.0.1:8080/api/v1/model-prices
+  data.js    | http://127.0.0.1:8080/api/v1/peers
+  data.js    | http://127.0.0.1:8080/api/v1/peers/
+  data.js    | http://127.0.0.1:8080/api/v1/providers
+  data.js    | http://127.0.0.1:8080/api/v1/providers/
+  data.js    | http://127.0.0.1:8080/api/v1/reviews/stats
+  data.js    | http://127.0.0.1:8080/api/v1/sandbox/execute
+  data.js    | http://127.0.0.1:8080/api/v1/sandbox/modules
+  data.js    | http://127.0.0.1:8080/api/v1/sandbox/upload
+  data.js    | http://127.0.0.1:8080/api/v1/status
+  data.js    | http://127.0.0.1:8080/api/v1/tasks/
+  data.js    | http://127.0.0.1:8080/api/v1/tasks/preview-route
+  data.js    | http://127.0.0.1:8080/api/v1/tasks/route
+  data.js    | http://127.0.0.1:8080/api/v1/tasks?limit=20
+  data.js    | http://127.0.0.1:8080/api/v1/voice/probe
+  data.js    | http://127.0.0.1:8080/healthz
+  data.js    | http://127.0.0.1:8080/mcp
+  data.js    | http://127.0.0.1:8080/metrics
+  data.js    | http://127.0.0.1:8080/readyz
+  data.js    | https://
+  data.js    | https://127.0.0.1:8443
+  data.js    | https://github.com/amozano
+  data.js    | https://github.com/keyexchange/octopai.git
+  data.js    | https://github.com/maehluml
+  data.js    | https://mcp.example.com/mcp
+  data.js    | https://octopai.example.com
+  data.js    | https://peer.example.com
+  index.html | http://127.0.0.1:11434/v1
+  index.html | http://127.0.0.1:6333
+  index.html | http://127.0.0.1:8001
+  index.html | http://127.0.0.1:8080
+  index.html | http://127.0.0.1:8080/api/v1/sandbox/upload
+  index.html | https://127.0.0.1:8443
+  index.html | https://api.anthropic.com
+  index.html | https://api.openai.com/v1
+  index.html | https://caddyserver.com/download
+  index.html | https://curl.se/download.html
+  index.html | https://docs.docker.com/compose/install/
+  index.html | https://docs.docker.com/get-started/get-docker/
+  index.html | https://docs.nats.io/running-a-nats-service/introduction/installation
+  index.html | https://docs.npmjs.com/downloading-and-installing-node-js-and-npm
+  index.html | https://docs.polkadot.com/develop/parachains/install-polkadot-sdk/
+  index.html | https://docs.vllm.ai/en/latest/getting_started/installation/
+  index.html | https://firecracker-microvm.github.io/
+  index.html | https://generativelanguage.googleapis.com
+  index.html | https://git-scm.com/downloads
+  index.html | https://github.com/EricLBuehler/mistral.rs
+  index.html | https://github.com/WebAssembly/wabt/releases
+  index.html | https://github.com/amozano
+  index.html | https://github.com/containers/podman-compose#installation
+  index.html | https://github.com/ggml-org/llama.cpp
+  index.html | https://github.com/keyexchange/octopai
+  index.html | https://github.com/maehluml
+  index.html | https://github.com/microsoft/BitNet
+  index.html | https://github.com/taiki-e/cargo-llvm-cov#installation
+  index.html | https://github.com/wasmi-labs/wasmi
+  index.html | https://iggy.rs/
+  index.html | https://jj-vcs.github.io/jj/latest/install-and-setup/
+  index.html | https://keyexchange.org
+  index.html | https://kubernetes.io/docs/tasks/tools/
+  index.html | https://letsencrypt.org/getting-started/
+  index.html | https://lmstudio.ai/download
+  index.html | https://nginx.org/en/download.html
+  index.html | https://nodejs.org/en/download
+  index.html | https://ollama.com/download
+  index.html | https://openssl-library.org/source/
+  index.html | https://podman.io/docs/installation
+  index.html | https://prometheus.io/download/
+  index.html | https://qdrant.tech/documentation/guides/installation/
+  index.html | https://rustup.rs/
+  index.html | https://systemd.io/
+  index.html | https://www.envoyproxy.io/docs/envoy/latest/start/install
+  index.html | https://www.gnu.org/software/make/
+  index.html | https://www.python.org/downloads/
+  index.html | https://www.sqlite.org/download.html
+  index.html | https://zenoh.io/docs/getting-started/installation/
+EXIT=0

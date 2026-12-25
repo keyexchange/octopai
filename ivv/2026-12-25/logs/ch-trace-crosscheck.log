@@ -1,0 +1,34 @@
+=== Check test references for SEC-04 (resolve_and_pin_client), SEC-06 (x402_nonce), LIM-07 (WS_IDLE_TIMEOUT), API-10 (voice_ws) ===
+crates/octopai-node/src/routes_exchange.rs:697:    pub x402_nonce: Option<String>,
+crates/octopai-node/src/routes_protocols.rs:28:    resolve_and_pin_client, score_arms, validate_key_expr, validate_upstream_url, RoutingStrategy,
+crates/octopai-node/src/routes_protocols.rs:1038:    let (checked, pinned_client) = resolve_and_pin_client(
+crates/octopai-fabric/src/lib.rs:730:pub async fn resolve_and_check_addrs(
+crates/octopai-fabric/src/lib.rs:775:pub async fn resolve_and_check_url(raw: &str, allow_private: bool) -> Result<Url, FabricError> {
+crates/octopai-fabric/src/lib.rs:776:    let (url, _) = resolve_and_check_addrs(raw, allow_private).await?;
+crates/octopai-fabric/src/lib.rs:782:pub async fn resolve_and_pin_client(
+crates/octopai-fabric/src/lib.rs:787:    let (url, addrs) = resolve_and_check_addrs(raw, allow_private).await?;
+crates/octopai-fabric/src/lib.rs:1120:        resolve_and_pin_client(req.base_url, req.allow_private, req.timeout).await?;
+crates/octopai-node/src/routes_protocols.rs:1386:pub const WS_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
+crates/octopai-node/src/routes_protocols.rs:1389:pub const WS_SEND_TIMEOUT: Duration = Duration::from_secs(10);
+crates/octopai-node/src/routes_protocols.rs:1420:        WS_SEND_TIMEOUT,
+crates/octopai-node/src/routes_protocols.rs:1435:            m = tokio::time::timeout(WS_IDLE_TIMEOUT, socket.recv()) => match m {
+crates/octopai-node/src/routes_protocols.rs:1454:                WS_SEND_TIMEOUT,
+crates/octopai-node/src/routes_protocols.rs:1466:                    WS_SEND_TIMEOUT,
+crates/octopai-node/src/routes_protocols.rs:1485:                                WS_SEND_TIMEOUT,
+crates/octopai-node/src/routes_protocols.rs:1503:                                WS_SEND_TIMEOUT,
+crates/octopai-node/src/routes_protocols.rs:1520:                            WS_SEND_TIMEOUT,
+crates/octopai-node/src/routes_protocols.rs:1533:    let _ = send_within(&mut socket, Message::Close(None), WS_SEND_TIMEOUT).await;
+crates/octopai-node/src/lib.rs:23:use tower_http::limit::RequestBodyLimitLayer;
+crates/octopai-node/src/lib.rs:208:        .layer(RequestBodyLimitLayer::new(2 * 1024 * 1024)) // 2 MiB
+crates/octopai-fabric/src/lib.rs:1770:            "https://[2001:0000:4136:e378:8000:63bf:80ff:fffe]/api",
+crates/octopai-fabric/src/lib.rs:1776:            "https://[2001:0000:4136:e378:8000:63bf:5601:5601]/api",
+crates/octopai-codec/src/lib.rs:1871:            .stack_size(2 * 1024 * 1024)
+=== Check tests in crates/octopai-node/tests/ for voice_ws / /api/v1/voice/ws ===
+crates/octopai-node/tests/limits_and_lifecycle.rs:1289:            "GET /api/v1/voice/ws HTTP/1.1\r\nHost: {addr}\r\nAuthorization: {bearer}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"
+crates/octopai-node/tests/regression_security.rs:538:    // 3. Cross-origin WebSocket upgrade to /api/v1/voice/ws is rejected (CSWSH guard)
+crates/octopai-node/tests/regression_security.rs:542:        "/api/v1/voice/ws",
+crates/octopai-node/tests/regression_security.rs:583:            "GET /api/v1/voice/ws HTTP/1.1\r\nHost: {addr}\r\nOrigin: http://127.0.0.1:8080\r\nCookie: {vck}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"
+crates/octopai-node/tests/regression_security.rs:598:            "GET /api/v1/voice/ws HTTP/1.1\r\nHost: {addr}\r\nAuthorization: Bearer {v_bearer}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"
+crates/octopai-node/tests/regression_security.rs:1293:        "/api/v1/voice/ws",
+crates/octopai-node/src/lib.rs:204:        .route("/api/v1/voice/ws", get(routes_protocols::voice_ws))
+EXIT=0
