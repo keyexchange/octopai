@@ -185,7 +185,9 @@ pub struct LedgerInvariant {
     pub head_hash: String,
     pub chain_valid: bool,
     pub signatures_verified: usize,
-    /// Entries written before 2.0.0, whose hash does not cover `ref_id` and `mandate_id`.
+    /// Entries written by a release before 2.0.0, whose hash does not cover `ref_id` and
+    /// `mandate_id`. They are accepted anywhere in the chain: each needs the node's signature, and
+    /// refusing them would leave a node unready for good if 1.x ever ran on its database again.
     #[serde(default)]
     pub legacy_hash_entries: usize,
     pub issues: Vec<String>,

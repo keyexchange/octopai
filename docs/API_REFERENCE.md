@@ -327,7 +327,7 @@ curl -sf -X POST http://127.0.0.1:8080/api/v1/sandbox/execute \
 |---|---|---|---|
 | `GET` | `/api/v1/ledger/overview` | `viewer+` | `{ accounts, entries, mandates, invariant, escrows }` |
 | `POST` | `/api/v1/ledger/transfer` | `operator+` | `{ from_account, to_account, amount_ukex, memo, mandate_id? }` |
-| `GET` | `/api/v1/ledger/verify` | `viewer+` | Full BLAKE3 hash-chain, double-entry invariant, and Ed25519 signature check. `legacy_hash_entries` counts entries from before `2.0.0`, whose hash does not cover `ref_id` and `mandate_id` |
+| `GET` | `/api/v1/ledger/verify` | `viewer+` | Full BLAKE3 hash-chain, double-entry invariant, and Ed25519 signature check. `legacy_hash_entries` counts entries written by a release before `2.0.0`, whose hash does not cover `ref_id` and `mandate_id` |
 | `GET` | `/api/v1/ledger/anchor` | `viewer+` | Hybrid-signed (Ed25519 + ML-DSA-65) Merkle checkpoint for Substrate/Polkadot-SDK |
 | `POST` | `/api/v1/ledger/mandates` | `operator+` | `{ label, account_id, max_total_ukex, max_per_tx_ukex, allowed_categories, ttl_seconds }` Up to 100 active mandates per workspace; `allowed_categories` holds at most 16 entries of at most 40 characters. |
 | `POST` | `/api/v1/ledger/mandates/{id}/revoke` | `operator+` | Revokes an active AP2 mandate |

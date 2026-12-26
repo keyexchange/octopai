@@ -127,25 +127,64 @@ fn a_ledger_from_before_2_0_verifies_and_grows_after_the_upgrade() {
     assert!(!verify(&conn, &id.ed25519.public_key_hex()).chain_valid);
 }
 
+/// Name, content and mode of every file in a folder.
+fn snapshot(folder: &Path) -> Vec<(String, Vec<u8>, u32)> {
+    let mut all: Vec<_> = std::fs::read_dir(folder)
+        .unwrap()
+        .map(|entry| {
+            let entry = entry.unwrap();
+            #[cfg(unix)]
+            let mode =
+                std::os::unix::fs::PermissionsExt::mode(&entry.metadata().unwrap().permissions());
+            #[cfg(not(unix))]
+            let mode = 0;
+            let name = entry.file_name().into_string().unwrap();
+            (name, std::fs::read(entry.path()).unwrap(), mode)
+        })
+        // Readers may use the shared memory file. It holds no data.
+        .filter(|(name, _, _)| !name.ends_with("-shm"))
+        .collect();
+    all.sort();
+    all
+}
+
 #[test]
 fn a_database_from_a_newer_release_is_refused_and_left_alone() {
     let folder = Folder::new();
     let path = folder.0.join("octopai.sqlite3");
     let secrets = SecretBox::generate();
-    drop(db::open_and_init(&path, &secrets).unwrap());
+    let (conn, _) = db::open_and_init(&path, &secrets).unwrap();
     for newer in ["4", "2028a"] {
-        let conn = Connection::open(&path).unwrap();
         conn.execute(
             "UPDATE node_meta SET value = ?1 WHERE key = 'data_format'",
             params![newer],
         )
         .unwrap();
-        drop(conn);
-        let error = db::open_and_init(&path, &secrets).err().unwrap();
+        // Copied while open, so the copy looks like the files of a node that crashed.
+        let crashed = Folder::new();
+        for entry in std::fs::read_dir(&folder.0).unwrap() {
+            let from = entry.unwrap().path();
+            if from.to_string_lossy().ends_with("-shm") {
+                continue; // Windows keeps it locked, and SQLite makes a new one.
+            }
+            let to = crashed.0.join(from.file_name().unwrap());
+            std::fs::copy(&from, &to).unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&to, std::fs::Permissions::from_mode(0o640)).unwrap();
+            }
+        }
+        let before = snapshot(&crashed.0);
+        assert!(before
+            .iter()
+            .any(|(n, data, _)| n.ends_with("-wal") && !data.is_empty()));
+        let copy = crashed.0.join("octopai.sqlite3");
+        let error = db::open_and_init(&copy, &secrets).err().unwrap();
         assert!(
             format!("{error:#}").contains("written by a newer OctopAI"),
             "{error:#}"
         );
-        assert_eq!(format(&path), newer);
+        assert!(before == snapshot(&crashed.0), "{newer}: a file changed");
     }
 }

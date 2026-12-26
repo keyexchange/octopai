@@ -1199,5 +1199,30 @@ async fn sandbox_limits_out_of_range_are_refused() {
         if want == StatusCode::BAD_REQUEST {
             assert!(body.contains("must be between"), "{body}");
         }
+        let (st, _, body) = req(
+            &app,
+            Method::POST,
+            "/mcp",
+            &headers,
+            Some(json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {
+                    "name": "octopai_wasm_exec",
+                    "arguments": {
+                        "module_id": "octo-math",
+                        "function": "gcd",
+                        "args": [12, 8],
+                        "fuel_limit": fuel,
+                        "max_memory_pages": pages
+                    }
+                }
+            })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{body}");
+        let refused = serde_json::from_str::<Value>(&body).unwrap()["result"]["isError"] == true;
+        assert_eq!(refused, want == StatusCode::BAD_REQUEST, "MCP: {body}");
     }
 }

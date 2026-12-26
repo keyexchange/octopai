@@ -543,7 +543,7 @@ Store a backup of `OCTOPAI_MASTER_KEY` separately in your secrets manager. Witho
 
 Schema migrations in `crates/octopai-node/src/db.rs` (`migrate_v1_1`) are additive and forward-only; there is no automatic down-migration. To roll back a release cleanly:
 
-> **From `2.0.0` back to `1.x`, always restore the backup.** `1.x` opens a database that `2.0.0` has written to, but it reports the new ledger entries as invalid. `2.0.0` and later refuse a database from a newer data format.
+> **From `2.0.0` back to `1.x`, always restore the backup.** `1.x` opens a database that `2.0.0` has written to, but it reports the new ledger entries as invalid and `/readyz` answers `503`, although it still accepts writes. `2.0.0` and later refuse a database from a newer data format.
 
 1. Stop the upgraded `octopai-node`.
 2. Restore the pre-upgrade SQLite backup taken before upgrading (following the Restore Procedure above, including removing `-wal`/`-shm` files).

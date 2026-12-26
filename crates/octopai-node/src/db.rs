@@ -90,7 +90,7 @@ pub fn open_and_init(
         }
     }
     // Inspect an existing file read-only before opening read-write or changing mode bits so a
-    // refused 1.0.x database is left untouched on disk (no WAL checkpoint or chmod). The one
+    // refused database is left untouched on disk (no WAL checkpoint or chmod). The one
     // exception is a file whose rollback journal SQLite has to recover first.
     if db_path.exists() {
         if let Ok(ro) = Connection::open_with_flags(
@@ -102,9 +102,11 @@ pub fn open_and_init(
             {
                 tracing::warn!(error = %e, "failed to set read-only SQLite pragmas during preflight");
             }
-            if let Err(e) = refuse_unmigrated_1_0_database(&ro) {
+            let refusal =
+                refuse_newer_database(&ro).and_then(|()| refuse_unmigrated_1_0_database(&ro));
+            if let Err(e) = refusal {
                 if e.downcast_ref::<rusqlite::Error>().is_none() {
-                    return Err(e); // the 1.0.x refusal
+                    return Err(e); // too new, or from 1.0.x
                 }
                 // For example, a rollback journal left by a crash: SQLite can only recover it
                 // through a read-write connection. `init_conn` repeats the check on that one.
@@ -148,7 +150,7 @@ fn init_conn(conn: Connection, secret_box: &SecretBox) -> Result<(Connection, Hy
         "PRAGMA busy_timeout = 5000;
          PRAGMA trusted_schema = OFF;",
     )?;
-    // Check before enabling WAL so a refused database file is not modified on disk.
+    // Repeated here for a file that could not be checked read-only.
     refuse_newer_database(&conn)?;
     refuse_unmigrated_1_0_database(&conn)?;
     conn.execute_batch(
@@ -557,10 +559,12 @@ fn refuse_unmigrated_1_0_database(conn: &Connection) -> Result<()> {
 }
 
 /// Record the data format in `node_meta` so later releases can tell which release wrote the data.
+/// Never lowers it.
 fn stamp_data_format(conn: &Connection) -> Result<()> {
     conn.execute(
         "INSERT INTO node_meta (key, value) VALUES ('data_format', ?1)
-         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value
+         WHERE CAST(value AS INTEGER) < CAST(excluded.value AS INTEGER)",
         params![DATA_FORMAT.to_string()],
     )?;
     Ok(())
