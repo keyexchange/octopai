@@ -596,15 +596,42 @@ impl AppState {
         }
     }
 
+    /// Run synchronous SQLite / blocking work on Tokio's blocking pool so `std::sync::Mutex`
+    /// locks and disk I/O never stall async worker threads or span `.await` points.
+    pub async fn run_blocking<R, F>(self: &Arc<Self>, f: F) -> ApiResult<R>
+    where
+        F: FnOnce(&AppState) -> ApiResult<R> + Send + 'static,
+        R: Send + 'static,
+    {
+        let state = self.clone();
+        tokio::task::spawn_blocking(move || f(&state))
+            .await
+            .map_err(|e| ApiError::internal("blocking_join", e))?
+    }
+
+    /// Run `PRAGMA wal_checkpoint(TRUNCATE)` on graceful shutdown to fold WAL frames back into
+    /// the main database file and shrink the `-wal` file cleanly.
+    pub fn checkpoint_wal(&self) -> Result<(i64, i64, i64), rusqlite::Error> {
+        let conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
+        conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+        })
+    }
+
     /// Resolves when the stream opened with `cred` should end: the node is shutting down, or the
     /// session or API key is no longer valid (checked every `security.stream_recheck_seconds`).
-    pub async fn stream_should_end(&self, cred: &StreamCredential) {
+    pub async fn stream_should_end(self: &Arc<Self>, cred: &StreamCredential) {
         let every = Duration::from_secs(self.config.security.stream_recheck_seconds);
         loop {
             tokio::select! {
                 () = self.shutdown_requested() => return,
                 () = tokio::time::sleep(every) => {
-                    if !credential_is_live(self, cred) {
+                    let st = self.clone();
+                    let cred_owned = cred.clone();
+                    let live = tokio::task::spawn_blocking(move || credential_is_live(&st, &cred_owned))
+                        .await
+                        .unwrap_or(false);
+                    if !live {
                         return;
                     }
                 }
@@ -1365,10 +1392,12 @@ pub fn authenticate(
     };
     let idle_expired = now - last_seen > state.config.security.session_idle_seconds;
     if active == 0 || now >= expires_at || idle_expired {
-        let _ = conn.execute(
+        if let Err(e) = conn.execute(
             "DELETE FROM sessions WHERE token_hash = ?1",
             params![token_hash],
-        );
+        ) {
+            tracing::warn!(error = %e, "failed to prune expired session during authentication");
+        }
         return Err(ApiError::unauthorized(
             "Session expired. Please sign in again.",
         ));
@@ -1379,10 +1408,12 @@ pub fn authenticate(
             return Err(ApiError::csrf());
         }
     }
-    let _ = conn.execute(
+    if let Err(e) = conn.execute(
         "UPDATE sessions SET last_seen_unix = ?1 WHERE token_hash = ?2",
         params![now, token_hash],
-    );
+    ) {
+        tracing::warn!(error = %e, "failed to update session last_seen_unix");
+    }
     let role = Role::parse(&role_s).unwrap_or(Role::Viewer);
     if role < min_role {
         return Err(ApiError::forbidden(
@@ -1399,6 +1430,16 @@ pub fn authenticate(
         created_at,
         via_bearer: false,
     })
+}
+
+/// Defense-in-depth workspace guard for node-wide operator/admin configuration routes.
+pub fn require_default_workspace(user: &AuthUser, action: &str) -> ApiResult<()> {
+    if user.workspace_id != db::DEFAULT_WORKSPACE {
+        return Err(ApiError::forbidden(format!(
+            "{action} is restricted to the default workspace."
+        )));
+    }
+    Ok(())
 }
 
 fn canonical_ip(ip: IpAddr) -> IpAddr {
@@ -1542,8 +1583,8 @@ pub fn credential_is_live(state: &AppState, cred: &StreamCredential) -> bool {
 
 /// Global security middleware:
 /// - Strict HTTP method allow-list (`GET`, `HEAD`, `POST`, `OPTIONS`) — blocks `TRACE`, `PUT`, `DELETE`, etc.
-/// - Strict CORS origin allow-list (never `*`)
-/// - Per-client sliding-window rate limiting on `/api/*`, `/mcp`, `/a2a`, `/readyz`, `/metrics`
+/// - Strict CORS origin allow-list (never `*`) with unconditional `Vary: Origin`
+/// - Per-client sliding-window rate limiting on `/api/*`, `/mcp`, `/a2a` (exempting `/healthz`, `/readyz`, `/metrics`)
 /// - Strict CSP (`script-src 'self'`, no `unsafe-inline`/`unsafe-eval` scripts), `X-Frame-Options: DENY`,
 ///   `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Permissions-Policy`, HSTS on TLS,
 ///   and `Cache-Control: no-store` on API responses.
@@ -1594,11 +1635,7 @@ pub async fn security_middleware(
         return resp;
     }
 
-    let is_rate_limited_route = path.starts_with("/api/")
-        || path == "/mcp"
-        || path == "/a2a"
-        || path == "/readyz"
-        || path == "/metrics";
+    let is_rate_limited_route = path.starts_with("/api/") || path == "/mcp" || path == "/a2a";
     if is_rate_limited_route {
         let key = client_key(
             peer_ip,
@@ -1671,6 +1708,7 @@ fn apply_security_headers(state: &AppState, path: &str, origin: Option<&str>, re
     if (path.starts_with("/api/") || path == "/mcp" || path == "/a2a") && path != "/api/v1/events" {
         h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     }
+    h.insert(header::VARY, HeaderValue::from_static("Origin"));
     if let Some(orig) = origin {
         let allowed = state
             .config
@@ -1700,7 +1738,6 @@ fn apply_security_headers(state: &AppState, path: &str, origin: Option<&str>, re
                         "payment-required, mcp-protocol-version, mcp-thread-id",
                     ),
                 );
-                h.insert(header::VARY, HeaderValue::from_static("Origin"));
             }
         }
     }
