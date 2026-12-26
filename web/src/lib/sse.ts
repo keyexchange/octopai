@@ -8,6 +8,7 @@ let seqCounter = 0;
 
 export const SSE_EVENT_KINDS: ReadonlyArray<SseEventKind> = [
   'mesh',
+  'link',
   'task',
   'bft',
   'ledger',
@@ -85,6 +86,9 @@ export function parseSseEvent(kind: SseEventKind, rawData: string): LiveStreamIt
           ? body.key_expr
           : 'octopai/mesh';
     summary = `Published ${key}`;
+  } else if (kind === 'link') {
+    const from = typeof body?.from === 'string' ? body.from : 'Another node';
+    summary = `${from} sent ${typeof rec?.key_expr === 'string' ? rec.key_expr : 'an event'}`;
   } else if (kind === 'heartbeat') {
     summary = 'Node heartbeat';
   }

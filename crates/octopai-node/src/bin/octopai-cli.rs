@@ -8,7 +8,7 @@ use clap::{Parser, Subcommand};
 use octopai_codec::{context_delta, decode_toon, encode_toon_report, QuantMode};
 use octopai_crypto::{random_hex, HybridIdentity};
 use octopai_fabric::OCTOPAI_VERSION;
-use octopai_link::{check_name, system_time, DeviceKey, DevicePublic, FleetKey, Role};
+use octopai_link::{check_name, system_time, Certificate, DeviceKey, DevicePublic, FleetKey, Role};
 use serde_json::{json, Value};
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
@@ -196,6 +196,17 @@ fn run_links(command: LinksCommand) -> Result<()> {
                 .is_ok_and(|o| std::fs::canonicalize(&fleet_key).is_ok_and(|k| k == o));
             if same_file {
                 bail!("--out is the fleet key file; choose another file for the certificate");
+            }
+            // A certificate may be renewed in place. Anything else, such as a private key, is kept.
+            if out.exists() {
+                let is_certificate = std::fs::read_to_string(&out)
+                    .is_ok_and(|text| serde_json::from_str::<Certificate>(&text).is_ok());
+                if !is_certificate {
+                    bail!(
+                        "{} exists and is not a certificate; choose another file",
+                        out.display()
+                    );
+                }
             }
             let certificate = key.issue(&name, role, device, expires);
             std::fs::write(&out, serde_json::to_string_pretty(&certificate)?)

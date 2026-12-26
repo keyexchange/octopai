@@ -835,6 +835,20 @@ pub async fn purchase_product(
                     "Buyer and producer accounts must differ.",
                 ));
             }
+            // A caller can hold several open challenges, so a new one does not prove that the
+            // product is still unpaid.
+            let owned: bool = tx
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM purchases WHERE product_id = ?1 AND workspace_id = ?2)",
+                    params![id, user.workspace_id],
+                    |r| r.get(0),
+                )
+                .map_err(|e| ApiError::internal("buy_owned", e))?;
+            if owned {
+                return Err(ApiError::conflict(
+                    "This workspace already owns this product; read it from GET /api/v1/marketplace/products/{id}/access.",
+                ));
+            }
             let current_price = compute_dynamic_price_ukex(base, tokens, sales);
             if current_price > challenge.price_ukex {
                 return Err(ApiError::conflict(format!(

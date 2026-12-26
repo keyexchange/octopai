@@ -754,7 +754,7 @@ export function ProtocolsView({ userRole, notify }: ProtocolsViewProps) {
             <div>
               <h2 className="text-base font-bold text-ink">Direct radio &amp; local links</h2>
               <p className="text-xs text-muted">
-                Signed peer links over UDP, serial, Bluetooth, or TCP without a central broker.
+                Encrypted links to enrolled devices over UDP or serial, without a central broker.
               </p>
             </div>
             <button type="button" className="octo-btn octo-btn-sm" onClick={() => void loadLinks()}>
@@ -775,7 +775,7 @@ export function ProtocolsView({ userRole, notify }: ProtocolsViewProps) {
             <EmptyState
               compact
               title="Direct links are disabled"
-              description="Configure a [links] section in your node TOML file or set OCTOPAI_LINKS_ENABLED=true to connect peers over local or radio links."
+              description="Links need key files, certificates, and at least one UDP or serial entry in the [links] section of your node TOML file. See docs/RADIO_LINKS.md."
             />
           ) : (
             <div className="space-y-4 text-xs">

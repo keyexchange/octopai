@@ -282,7 +282,7 @@ describe('presets, sse, and theme helpers', () => {
   });
 
   it('parses all SSE event kinds including wrapped MeshEvent envelopes and BFT slashes', () => {
-    expect(SSE_EVENT_KINDS).toEqual(['mesh', 'task', 'bft', 'ledger', 'heartbeat']);
+    expect(SSE_EVENT_KINDS).toEqual(['mesh', 'link', 'task', 'bft', 'ledger', 'heartbeat']);
     expect(parseSseEvent('task', JSON.stringify({ selected_arm_id: 'arm-coral', selected_arm_name: 'Coral', status: 'completed' }))).toMatchObject({
       summary: 'Task completed on Coral',
       armId: 'arm-coral',
@@ -353,6 +353,10 @@ describe('presets, sse, and theme helpers', () => {
     expect(parseSseEvent('ledger', JSON.stringify({})).summary).toBe('Ledger: entry posted');
     expect(parseSseEvent('mesh', JSON.stringify({ key_expr: 'octopai/ping' })).summary).toBe('Published octopai/ping');
     expect(parseSseEvent('mesh', JSON.stringify({})).summary).toBe('Published octopai/mesh');
+    expect(
+      parseSseEvent('link', JSON.stringify({ key_expr: 'octopai/ping', payload: { from: 'node-2', payload: {} } })).summary,
+    ).toBe('node-2 sent octopai/ping');
+    expect(parseSseEvent('link', 'not-json').summary).toBe('Another node sent an event');
     expect(parseSseEvent('heartbeat', 'plain-text').summary).toBe('Node heartbeat');
     expect(parseSseEvent('mesh', 'not-json').payload).toBe('not-json');
   });

@@ -39,6 +39,8 @@ octopai-cli links issue --fleet-key fleet.key --name node-1 --role node \
   --device <public key> --days 90 --out node-1.json
 ```
 
+`links issue` replaces an existing certificate, so you can renew in place. It refuses any other existing file, such as a private key.
+
 ### Keeping the lists in step
 
 Each device decides from its own list who is enrolled. There is no automatic distribution. If two devices have different lists, they disagree: a device that was removed on one can still talk to the other, and a relay that lacks a certificate does not forward for that device.

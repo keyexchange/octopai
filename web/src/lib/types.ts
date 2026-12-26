@@ -1045,7 +1045,7 @@ export interface AuditEntry {
   created_at: string;
 }
 
-export type SseEventKind = 'mesh' | 'task' | 'bft' | 'ledger' | 'heartbeat';
+export type SseEventKind = 'mesh' | 'link' | 'task' | 'bft' | 'ledger' | 'heartbeat';
 
 export interface LiveStreamItem {
   uid: string;
