@@ -679,3 +679,58 @@ async fn at_startup_the_nodes_own_certificate_has_the_first_claim_to_its_name() 
         assert_eq!(links_of(&a)["device"]["name"], "node-0");
     }
 }
+
+/// A folder that cannot be written to stands in for a full disk. Root ignores the mode, so then
+/// there is nothing to see.
+#[cfg(unix)]
+#[test]
+fn a_failed_renewal_keeps_the_old_certificate() {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = Folder::new();
+    let path = |name: &str| folder.at(name).display().to_string();
+    let (key, public) = (path("fleet.key"), path("fleet.json"));
+    assert!(cli(&["links", "fleet-key", "--out", &key, "--public", &public]).0);
+    let device = DeviceKey::generate().public().to_string();
+    let cert = path("certificates/n1.json");
+    let issue = |days: &str| {
+        cli(&[
+            "links",
+            "issue",
+            "--fleet-key",
+            &key,
+            "--name",
+            "n1",
+            "--role",
+            "node",
+            "--device",
+            &device,
+            "--days",
+            days,
+            "--out",
+            &cert,
+        ])
+    };
+    assert!(issue("10").0);
+    let before = std::fs::read(&cert).unwrap();
+    let (ok, text) = issue("20");
+    assert!(ok, "{text}");
+    let renewed = std::fs::read(&cert).unwrap();
+    assert_ne!(renewed, before);
+
+    let dir = folder.at("certificates");
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o500)).unwrap();
+    let refused = std::fs::write(dir.join("probe"), "").is_err();
+    let ok = issue("30").0;
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+    if refused {
+        assert!(!ok);
+        assert_eq!(std::fs::read(&cert).unwrap(), renewed);
+    } else {
+        std::fs::remove_file(dir.join("probe")).unwrap();
+    }
+    assert_eq!(
+        std::fs::read_dir(&dir).unwrap().count(),
+        1,
+        "no temporary file"
+    );
+}

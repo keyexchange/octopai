@@ -279,8 +279,8 @@ struct DeviceList {
     own: DeviceId,
     /// For each file: the hash of what was last read, and the device it enrolled.
     files: HashMap<PathBuf, (String, Option<DeviceId>)>,
-    /// Hashes of certificates that had expired by the clock when they were read.
-    expired: HashSet<String>,
+    /// Files whose certificate had expired by the clock when it was read.
+    expired: HashSet<PathBuf>,
 }
 
 impl DeviceList {
@@ -320,6 +320,7 @@ impl DeviceList {
             .cloned()
             .collect();
         for path in gone {
+            self.expired.remove(&path);
             if let Some((_, Some(id))) = self.files.remove(&path) {
                 self.drop_device(mesh, id);
             }
@@ -338,11 +339,13 @@ impl DeviceList {
             let hash = blake3_hex(text.as_bytes());
             let known = self.files.get(&path);
             // The clock may have been wrong when a certificate looked expired, so try it again.
-            let retry = self.expired.contains(&hash);
-            if known.is_some_and(|(h, _)| *h == hash) && !retry {
+            let same = known.is_some_and(|(h, _)| *h == hash);
+            let retry = same && self.expired.contains(&path);
+            if same && !retry {
                 continue;
             }
             let before = known.and_then(|(_, id)| *id);
+            self.expired.remove(&path);
             let cert = cert.map_err(anyhow::Error::from).and_then(|c| {
                 c.verify(&self.fleet, now)?;
                 Ok(c)
@@ -351,7 +354,7 @@ impl DeviceList {
                 Ok(cert) => cert,
                 Err(e) => {
                     if e.downcast_ref() == Some(&EnrolError::Expired) {
-                        self.expired.insert(hash.clone());
+                        self.expired.insert(path.clone());
                     }
                     if !retry {
                         tracing::warn!(path = %path.display(), "certificate not used: {e:#}");
@@ -360,7 +363,6 @@ impl DeviceList {
                     continue;
                 }
             };
-            self.expired.remove(&hash);
             let id = cert.id();
             self.files.insert(path.clone(), (hash, Some(id)));
             if let Some(old) = before.filter(|old| *old != id) {
@@ -565,11 +567,9 @@ mod tests {
         let own = key.id();
         let now = system_time();
         let cert = fleet.issue("node-0", Role::Node, key.public(), now + 3_600);
-        std::fs::write(
-            folder.join("own.json"),
-            serde_json::to_string(&cert).unwrap(),
-        )
-        .unwrap();
+        for name in ["own.json", "copy.json"] {
+            std::fs::write(folder.join(name), serde_json::to_string(&cert).unwrap()).unwrap();
+        }
         let (mesh, _inbox) = Mesh::start(Node::new(key), Vec::new());
         mesh.revoke(&own);
         let mut list = DeviceList::new(folder.clone(), fleet.public(), own);
@@ -580,6 +580,13 @@ mod tests {
         );
         list.refresh_at(&mesh, now).unwrap();
         assert_eq!(mesh.certificates().len(), 1);
+        // Both copies count, so the node stays enrolled until the last one is gone.
+        std::fs::remove_file(folder.join("own.json")).unwrap();
+        list.refresh_at(&mesh, now).unwrap();
+        assert_eq!(mesh.certificates().len(), 1, "the copy still enrols it");
+        std::fs::remove_file(folder.join("copy.json")).unwrap();
+        list.refresh_at(&mesh, now).unwrap();
+        assert!(mesh.certificates().is_empty());
         std::fs::remove_dir_all(&folder).unwrap();
     }
 }
