@@ -1,6 +1,6 @@
 # Radio Links
 
-**Authors:** [Ash Mozano](https://github.com/amozano) and [Lars Mæhlum](https://github.com/maehluml) · **Version:** `Unreleased` · **License:** [Apache-2.0](../LICENSE)
+**Authors:** [Ash Mozano](https://github.com/amozano) and [Lars Mæhlum](https://github.com/maehluml) · **Version:** `1.1.1` (`[Unreleased]` on `main`) · **License:** [Apache-2.0](../LICENSE)
 
 > **TL;DR**
 > - `octopai-link` lets enrolled devices exchange encrypted messages directly, over several links at once. Losing one link moves traffic to another.
@@ -18,8 +18,8 @@
 | UDP multicast | One socket that joins a group and hears itself, where the machine allows it | Real networks. Some access points do not pass multicast on |
 | UDP broadcast | Nothing beyond turning it on | Everything else |
 | Byte stream (`StreamLink`) | In-memory streams, with noise and reconnection | |
-| Serial port | A pseudo-terminal on Linux | Any real port or modem, including LoRa and 900 MHz |
-| Bluetooth LE (`ble` feature) | It compiles on Linux, and starts without an adapter | **Everything that needs an adapter.** Not known to work |
+| Serial port | A pseudo-terminal on Linux (via [`serial2-tokio`](https://crates.io/crates/serial2-tokio)) | Any real port or modem, including LoRa and 900 MHz |
+| Bluetooth LE (`ble` feature) | It compiles on Linux (using [`btleplug`](https://crates.io/crates/btleplug) and [`bluer`](https://crates.io/crates/bluer)), and starts without an adapter | **Everything that needs an adapter.** Not known to work |
 
 Section 7 has steps for testing the radios by hand. Please report results in an issue.
 

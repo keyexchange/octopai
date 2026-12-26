@@ -1024,6 +1024,12 @@ td code,
   border-color: rgba(245, 158, 11, 0.35);
 }
 
+.tag-untested {
+  background: var(--rose-soft);
+  color: var(--rose);
+  border-color: rgba(251, 113, 133, 0.35);
+}
+
 .tag-get {
   background: var(--cyan-soft);
   color: var(--cyan);
@@ -1609,13 +1615,7 @@ select,
   .hero {
     padding: 1.25rem;
   }
-  .sec-heading {
-  margin: 0;
-  font-size: inherit;
-  font-weight: inherit;
-}
-
-.sec-trigger {
+  .sec-trigger {
     padding: 1rem;
   }
   .sec-pad {

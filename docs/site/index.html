@@ -54,7 +54,7 @@
           <span id="theme-icon" aria-hidden="true">☀️</span>
           <span id="theme-label">Alabaster Reef</span>
         </button>
-        <a class="btn btn-sm btn-primary" href="/">Open Studio →</a>
+        <a class="btn btn-sm btn-primary" id="open-studio-link" href="/">Open Studio →</a>
       </div>
     </div>
 
@@ -90,11 +90,11 @@
 
       <div class="rail-box">
         <strong>About this release</strong>
-        <span>OctopAI <code>v1.1.1</code> · 2026-12-23. Safe Rust (<code>forbid(unsafe_code)</code>), SQLite WAL, single binary.</span>
+        <span>OctopAI <code>v1.1.1</code> (plus <code>[Unreleased]</code> additions on <code>main</code>). Safe Rust (<code>forbid(unsafe_code)</code>), SQLite WAL, single binary.</span>
         <div class="rail-links-mini">
           <a href="https://github.com/keyexchange/octopai" rel="noopener noreferrer">GitHub Repository ↗</a>
           <a href="https://keyexchange.org" rel="noopener noreferrer">KeyExchange.org ↗</a>
-          <a href="#explorer" data-jump-tab="endpoints">Browse 74 API Routes ↓</a>
+          <a href="#explorer" data-jump-tab="endpoints">Browse 77 API Routes ↓</a>
           <a href="#explorer" data-jump-tab="matrix">Status Matrix ↓</a>
         </div>
       </div>
@@ -598,7 +598,7 @@
           <button type="button" class="sec-trigger" aria-expanded="true" aria-controls="body-developers">
             <span class="sec-title-group">
               <span class="sec-kicker">06 · Developers &amp; Protocols</span>
-              <span class="sec-title">8-Crate Workspace, MCP, A2A &amp; Wasm Actors</span>
+              <span class="sec-title">9-Crate Workspace, MCP, A2A &amp; Wasm Actors</span>
               <span class="sec-sub">Safe Rust layout, protocol surfaces, built-in Wasm kernels, and a custom actor walkthrough.</span>
             </span>
             <span class="sec-meta">
@@ -802,7 +802,7 @@ npm --prefix web run typecheck &amp;&amp; npm --prefix web test &amp;&amp; npm -
               </div>
 
               <div class="callout">
-                <strong>Vulnerability disclosure &amp; limits:</strong> Report security issues privately to <code>ash@keyexchange.org</code> with subject <code>[SECURITY] OctopAI</code>. Note that OAuth2/OIDC SSO, WebAuthn MFA, live HIBP checks, and native Firecracker orchestration are <code>PLANNED</code> and not yet included in <code>v1.1.1</code>.
+                <strong>Vulnerability disclosure &amp; limits:</strong> Report security issues privately via <a href="https://github.com/keyexchange/octopai/security/advisories/new" rel="noopener noreferrer">GitHub Private Vulnerability Reporting</a> or email <code>ash@keyexchange.org</code> with subject <code>[SECURITY] OctopAI</code>. Note that OAuth2/OIDC SSO, WebAuthn MFA, live HIBP checks, and native Firecracker orchestration are <code>PLANNED</code> and not yet included in <code>v1.1.1</code>.
               </div>
             </div>
           </div>
@@ -830,7 +830,7 @@ npm --prefix web run typecheck &amp;&amp; npm --prefix web test &amp;&amp; npm -
               <div class="tab-row">
                 <div class="tab-list" id="exp-tabs" role="tablist" aria-label="Reference explorer tabs">
                   <button type="button" class="seg-btn is-active" role="tab" aria-selected="true" data-exp="endpoints">API Endpoints</button>
-                  <button type="button" class="seg-btn" role="tab" aria-selected="false" data-exp="crates">8 Rust Crates</button>
+                  <button type="button" class="seg-btn" role="tab" aria-selected="false" data-exp="crates">9 Rust Crates</button>
                   <button type="button" class="seg-btn" role="tab" aria-selected="false" data-exp="wire">Binary &amp; Wire Formats</button>
                   <button type="button" class="seg-btn" role="tab" aria-selected="false" data-exp="config">Config &amp; Env Vars</button>
                   <button type="button" class="seg-btn" role="tab" aria-selected="false" data-exp="matrix">Status Matrix</button>
@@ -880,6 +880,7 @@ npm --prefix web run typecheck &amp;&amp; npm --prefix web test &amp;&amp; npm -
                 <span class="audience-label">Status:</span>
                 <button type="button" class="filter-btn is-active" data-mat="all">All</button>
                 <button type="button" class="filter-btn" data-mat="IMPLEMENTED">IMPLEMENTED</button>
+                <button type="button" class="filter-btn" data-mat="UNTESTED">UNTESTED</button>
                 <button type="button" class="filter-btn" data-mat="PLANNED">PLANNED</button>
               </div>
 

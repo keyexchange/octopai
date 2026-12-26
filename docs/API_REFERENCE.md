@@ -7,6 +7,7 @@
 > - **Allowed HTTP methods:** `GET`, `HEAD`, `POST`, and `OPTIONS` only (`PUT`, `PATCH`, `DELETE`, and `TRACE` return `405`).
 > - **Auth:** Browser callers use `HttpOnly` session cookies + `X-CSRF-Token` on every `POST`. Machine-to-machine callers send `Authorization: Bearer oct_...` (if both Bearer and a session cookie are sent, Bearer takes precedence and skips CSRF validation).
 > - **No fake numbers:** When a node has zero finished task samples, latency percentiles are `null`. Example responses below illustrate schema shapes only.
+> - **Release note:** This reference tracks `1.1.1` plus `[Unreleased]` endpoints on `main` (`POST /api/v1/tasks`, `POST /api/v1/tasks/{id}/cancel`, `GET /api/v1/links`, and server-enforced `x402_nonce` on `/purchase`); see [CHANGELOG.md](../CHANGELOG.md).
 
 ---
 
@@ -60,12 +61,14 @@ Application-level errors return JSON with a plain human message (never raw SQL o
 | `mandate_exceeded` | `403` | AP2 mandate cap, category, revocation, or TTL check failed |
 | `spend_limit_reached` | `403` | The node's daily limit for model costs would be exceeded, or a limit is set and the model has no price |
 | `task_cancelled` | `409` | The task was cancelled while this caller waited for it |
+| `task_interrupted` | `409` | The task was interrupted by node shutdown before finishing (escrow refunded) |
 | `not_found` | `404` | Requested resource ID does not exist in caller's scope |
 | *(plain text)* | `405` | HTTP method outside `GET`, `HEAD`, `POST`, `OPTIONS` (e.g., `PUT`, `PATCH`, `DELETE`, `TRACE`) |
 | *(empty / middleware)* | `408` | Request exceeded the 60 s HTTP `TimeoutLayer` (detached tasks continue to settlement) |
-| `conflict` | `409` | Duplicate resource or `/api/v1/auth/setup` called after first user exists |
+| `conflict` | `409` | Duplicate resource, `/api/v1/auth/setup` called after first user exists, replayed `x402_nonce`, or dynamic price increased since the `402` challenge |
 | *(plain text / middleware)* | `413` | Request body exceeded the 2 MiB `RequestBodyLimitLayer` |
 | `rate_limited` | `429` | Per-client request budget exceeded (`rate_limit_per_minute` or `auth_rate_limit_per_minute`), no free slot for a task or memory search, or global `x402` challenge table saturated |
+| `too_many_streams` | `429` | Live SSE (`/api/v1/events`) or voice WebSocket (`/api/v1/voice/ws`) limit exceeded (`max_streams_per_user` or `max_streams_total`) |
 | `upstream_error` | `502` | Optional external LLM provider (`openai_compat`, `anthropic`, `gemini`) failed or timed out |
 | `internal_error` | `500` | Unexpected server error (details logged server-side only) |
 
@@ -410,7 +413,7 @@ curl -sf -X POST http://127.0.0.1:8080/mcp \
 <details>
 <summary><strong>Deep Dive: Static Routes &amp; Security Response Headers</strong></summary>
 
-- `GET /docs` returns a permanent redirect (`308`) to `/docs/` (this convenience redirect is the 75th registered route and is not counted in the 74 API routes above).
+- `GET /docs` returns a permanent redirect (`308`) to `/docs/` (this convenience redirect is the 78th registered route and is not counted in the 77 API routes above).
 - `/docs/*` serves `docs/site/` (standalone interactive HTML SPA).
 - `/brand/*` serves `assets/brand/`.
 - `/*` serves `web/dist/` with SPA fallback to `index.html`. Canonical path-boundary checks block `..` traversal and dotfiles.

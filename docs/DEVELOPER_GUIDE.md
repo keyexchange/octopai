@@ -106,6 +106,9 @@ cargo build --bin octopai-cli
 | `delta <previous> <current> [--mode i8]` | Offline | Compute a Graphlink v2 semantic context delta |
 | `keygen-master` | Offline | Generate a fresh 32-byte (64-hex) `OCTOPAI_MASTER_KEY` |
 | `keygen-identity` | Offline | Generate and print a hybrid Ed25519 + ML-DSA-65 public identity |
+| `links fleet-key` | Offline | Create an Ed25519 + ML-DSA-65 fleet keypair (`0600` private key + public JSON) for `octopai-link` |
+| `links device-key` | Offline | Create an X25519 device keypair (`0600`) for direct links |
+| `links issue` | Offline | Sign an expiring device certificate with the fleet key |
 
 ---
 
@@ -250,7 +253,7 @@ cargo llvm-cov --workspace --summary-only
 | **Security** | Auth bypass, RBAC & cross-workspace IDOR, CSRF enforcement, CSWSH `403` on voice WS, method allow-list (`405` on `TRACE`/`PUT`/`DELETE`), rate limiting, DNS-pinned SSRF blocking, Gemini model ID validation, strict Ed25519, path traversal, `x402` purchase-verified payment tokens, AP2 mandate caps |
 | **Integration** | In-process router tests that call every route without opening a socket (`crates/octopai-node/tests/`); task pipeline, escrow recovery, review, and cost-tracking tests against a fake model server on `127.0.0.1`; Vitest component/view tests on Studio |
 
-Not covered by automated tests: TLS listener startup, two nodes talking to each other over the network, and the container image. Check those by hand with the release checklist below. There are no fuzz or property-based tests yet.
+Not covered by automated tests: live radio/BLE hardware (`octopai-link`), multi-host network links, and the container image locally on Santa-restricted hosts (CI builds the container image on Linux). `octopai-codec` includes deterministic seeded (`xorshift64*`) property-style randomized roundtrip, bit-flip, and truncation tests for TOON and Graphlink v2, though no continuous `cargo-fuzz` harness is configured yet.
 
 ---
 
@@ -258,7 +261,7 @@ Not covered by automated tests: TLS listener startup, two nodes talking to each 
 
 OctopAI uses strict **SemVer 2.0.0** (`MAJOR.MINOR.PATCH`).
 
-- [ ] Bump version in lockstep across `VERSION`, `Cargo.toml` (workspace package version and the internal crate entries), `Cargo.lock` (the eight `octopai-*` packages), `web/package.json`, `Containerfile`, `compose.yaml`, `Makefile`, `deploy/kubernetes.yaml`, `config/*.toml`, `.env.example`, `README.md`, `CHANGELOG.md`, `SECURITY.md`, `CONTRIBUTING.md`, `docs/*.md`, `docs/site/`, the `// OctopAI vX.Y.Z` header comments under `web/src/`, the version assertion in the `octopai-fabric` tests (`crates/octopai-fabric/src/lib.rs`), and the wordmark SVGs under `assets/brand/svg/` (then run `make sync-brand`).
+- [ ] Bump version in lockstep across `VERSION`, `Cargo.toml` (workspace package version and the internal crate entries), `Cargo.lock` (the nine `octopai-*` packages), `web/package.json`, `Containerfile`, `compose.yaml`, `Makefile`, `deploy/kubernetes.yaml`, `config/*.toml`, `.env.example`, `README.md`, `CHANGELOG.md`, `SECURITY.md`, `CONTRIBUTING.md`, `docs/*.md`, `docs/site/`, the `// OctopAI vX.Y.Z` header comments under `web/src/`, the version assertion in the `octopai-fabric` tests (`crates/octopai-fabric/src/lib.rs`), and the wordmark SVGs under `assets/brand/svg/` (then run `make sync-brand`).
 - [ ] If `Cargo.lock` changed, check that `rust-version` in `Cargo.toml` and the Rust image in `Containerfile` and `Makefile` are still at or above the highest `rust-version` any locked dependency declares.
 - [ ] Add a dated section to [CHANGELOG.md](../CHANGELOG.md) summarizing `Added`, `Changed`, `Fixed`, and `Security` items.
 - [ ] Run `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo test --workspace --locked`, `web/` build + tests, and `node --check` on `docs/site/*.js`.
