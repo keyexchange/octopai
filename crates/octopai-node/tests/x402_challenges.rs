@@ -482,6 +482,59 @@ async fn x402_concurrent_reuse_allows_exactly_one_purchase() {
 }
 
 #[tokio::test]
+async fn x402_second_open_challenge_does_not_charge_an_owner_again() {
+    let (state, app) = make_state(false);
+    let (ck, csrf) = setup_admin(&app).await;
+    let h = [("cookie", ck.as_str()), ("x-csrf-token", csrf.as_str())];
+    let prod = publish_product(&app, &h, "Bought Once", 100_000).await;
+    // Past 60 sales the price no longer rises, so the price check cannot stop the second purchase.
+    let sql = |q: &str| -> i64 {
+        let conn = state.db.lock().unwrap();
+        conn.query_row(q, params![prod], |r| r.get(0)).unwrap()
+    };
+    state
+        .db
+        .lock()
+        .unwrap()
+        .execute(
+            "UPDATE products SET sales_count = 60 WHERE id = ?1",
+            params![prod],
+        )
+        .unwrap();
+    let (first, _) = get_challenge_nonce(&app, &h, &prod).await;
+    let (second, _) = get_challenge_nonce(&app, &h, &prod).await;
+    let uri = format!("/api/v1/marketplace/products/{prod}/purchase");
+    let buy = |nonce: String| {
+        send(
+            &app,
+            Method::POST,
+            &uri,
+            &h,
+            Some(json!({"buyer_account_id": "acct:operator", "x402_nonce": nonce})),
+        )
+    };
+    let balance = "SELECT balance_ukex FROM accounts WHERE id = 'acct:operator' AND ?1 != ''";
+
+    let (st, _, body) = buy(first.clone()).await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    let after_first = sql(balance);
+
+    let (st, _, body) = buy(second).await;
+    assert_eq!(st, StatusCode::CONFLICT, "{body}");
+    assert!(body.contains("already owns this product"), "{body}");
+    assert_eq!(sql(balance), after_first, "not charged again");
+    assert_eq!(
+        sql("SELECT COUNT(*) FROM purchases WHERE product_id = ?1"),
+        1
+    );
+
+    // A replayed challenge is still reported as such.
+    let (st, _, body) = buy(first).await;
+    assert_eq!(st, StatusCode::CONFLICT, "{body}");
+    assert!(body.contains("already been used"), "{body}");
+}
+
+#[tokio::test]
 async fn x402_failed_purchase_rolls_back_and_does_not_burn_nonce() {
     let (_state, app) = make_state(true);
     let (admin_ck, admin_csrf) = setup_admin(&app).await;

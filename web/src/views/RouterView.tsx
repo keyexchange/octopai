@@ -82,6 +82,15 @@ const RESULT_TABS: ReadonlyArray<TabDef<ResultTab>> = [
 
 const DEFAULT_WORKSPACE_ID = 'ws_default';
 
+/** How often a running task is looked up again. */
+const RUNNING_TASK_POLL_MS = 3000;
+
+/** Random key for one submission. `crypto.randomUUID` is missing on plain-HTTP pages. */
+function newIdempotencyKey(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 function taskStatusTone(status: string): 'good' | 'info' | 'warn' | 'bad' {
   if (status === 'completed') return 'good';
   if (status === 'running') return 'info';
@@ -146,6 +155,9 @@ export function RouterView({
   const [cancellingId, setCancellingId] = useState<string | null>(null);
   const [errMsg, setErrMsg] = useState<string | null>(null);
   const inspectSeqRef = useRef(0);
+  // Key of a background submission that has not been accepted yet. If its reply is lost, sending
+  // the same request again must not start and charge a second task.
+  const pendingSubmitRef = useRef<{ request: string; key: string } | null>(null);
 
   useEffect(() => {
     if (initialCapability) setCapability(initialCapability);
@@ -181,6 +193,34 @@ export function RouterView({
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  // Background tasks finish without a request from this view, so look again while any is running.
+  const runningTaskId = activeTask?.status === 'running' ? activeTask.id : null;
+  const anyRunning = runningTaskId !== null || tasks.some((t) => t.status === 'running');
+  useEffect(() => {
+    if (!anyRunning) return undefined;
+    let stopped = false;
+    let timer: number | undefined;
+    const poll = async () => {
+      const [list, detail] = await Promise.allSettled([
+        api.listTasks(50),
+        runningTaskId ? api.getTask(runningTaskId) : Promise.resolve(null),
+      ]);
+      if (stopped) return;
+      // A failed lookup is not reported; the next one follows soon.
+      if (list.status === 'fulfilled') setTasks(list.value.tasks ?? []);
+      if (detail.status === 'fulfilled' && detail.value) {
+        const { task } = detail.value;
+        setActiveTask((prev) => (prev && prev.id === task.id ? task : prev));
+      }
+      timer = window.setTimeout(() => void poll(), RUNNING_TASK_POLL_MS);
+    };
+    timer = window.setTimeout(() => void poll(), RUNNING_TASK_POLL_MS);
+    return () => {
+      stopped = true;
+      window.clearTimeout(timer);
+    };
+  }, [anyRunning, runningTaskId]);
 
   const canRoute = hasRole(userRole, 'agent');
   // The node only lets the default workspace use providers an admin registered. Tasks from any
@@ -251,7 +291,13 @@ export function RouterView({
     };
     try {
       if (runInBackground) {
-        const res = await api.submitTask(reqPayload);
+        const request = JSON.stringify(reqPayload);
+        if (pendingSubmitRef.current?.request !== request) {
+          pendingSubmitRef.current = { request, key: newIdempotencyKey() };
+        }
+        const res = await api.submitTask(reqPayload, pendingSubmitRef.current.key);
+        pendingSubmitRef.current = null;
+        const isRunning = res.task.status === 'running';
         inspectSeqRef.current += 1;
         setActiveTask(res.task);
         setActiveSettlement(null);
@@ -261,8 +307,10 @@ export function RouterView({
         onPulseArm(res.task.selected_arm_id);
         onMoodFlash('calm');
         notify({
-          title: `Queued on ${res.task.selected_arm_name ?? 'Unknown'}`,
-          message: `Task ${res.task.id} is running in the background.`,
+          title: `${isRunning ? 'Queued' : 'Already submitted'} on ${res.task.selected_arm_name ?? 'Unknown'}`,
+          message: isRunning
+            ? `Task ${res.task.id} is running in the background.`
+            : `Task ${res.task.id} has already ended: ${res.task.status.replace(/_/g, ' ')}.`,
           tone: 'info',
           sticker: 'routed',
         });
@@ -303,11 +351,26 @@ export function RouterView({
     try {
       const res = await api.cancelTask(id);
       setActiveTask((prev) => (prev && prev.id === id ? res.task : prev));
-      notify({
-        title: 'Task cancelled',
-        message: `Task ${id} stopped and any held escrow was released.`,
-        tone: 'warn',
-      });
+      const status = res.task.status;
+      if (status === 'cancelled') {
+        notify({
+          title: 'Task cancelled',
+          message: `Task ${id} stopped and any held escrow was released.`,
+          tone: 'warn',
+        });
+      } else if (status === 'running') {
+        notify({
+          title: 'Task is still stopping',
+          message: `Task ${id} was told to stop but has not ended yet.`,
+          tone: 'info',
+        });
+      } else {
+        notify({
+          title: 'Task already finished',
+          message: `Task ${id} ended before it could be cancelled: ${status.replace(/_/g, ' ')}.`,
+          tone: 'info',
+        });
+      }
       await Promise.all([loadData(), Promise.resolve(onRefreshStatus())]);
     } catch (err) {
       setErrMsg(errorMessage(err));

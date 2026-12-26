@@ -537,6 +537,38 @@ fn making_keys_and_certificates_never_overwrites_a_private_key() {
         "{text}"
     );
     assert_eq!(std::fs::read(&key).unwrap(), before);
+
+    // Any other file that is not a certificate is kept too, such as the device's private key.
+    let issue = |out: &str| {
+        cli(&[
+            "links",
+            "issue",
+            "--fleet-key",
+            &key,
+            "--name",
+            "n1",
+            "--role",
+            "node",
+            "--device",
+            &public_key,
+            "--out",
+            out,
+        ])
+    };
+    for file in [&device, &public] {
+        let before = std::fs::read(file).unwrap();
+        let (ok, text) = issue(file);
+        assert!(!ok && text.contains("is not a certificate"), "{text}");
+        assert_eq!(std::fs::read(file).unwrap(), before);
+    }
+    // Renewing a certificate in place still works.
+    let cert = path("c.json");
+    assert!(issue(&cert).0);
+    let first = std::fs::read(&cert).unwrap();
+    std::thread::sleep(Duration::from_millis(1100));
+    let (ok, text) = issue(&cert);
+    assert!(ok, "{text}");
+    assert_ne!(std::fs::read(&cert).unwrap(), first);
 }
 
 #[tokio::test(flavor = "multi_thread")]

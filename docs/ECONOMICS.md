@@ -117,6 +117,7 @@ Each `402` challenge uses `scheme: "kex-exact"`, `network` set to the node's con
 
 `POST /api/v1/marketplace/products/{id}/purchase` requires `x402_nonce` and consumes it inside the same `IMMEDIATE` SQLite transaction as the ledger entries and receipt:
 - Missing, malformed, unknown, expired, or wrong-product nonces return `400`; nonces issued to another caller return `403`; replayed or concurrently raced nonces return `409`.
+- A workspace pays for a product once. If it already owns the product, a purchase with another open challenge returns `409` and charges nothing.
 - Failed purchases (for example, insufficient balance or an exceeded AP2 mandate) roll back the transaction without burning the nonce.
 - If the product's dynamic price rises before purchase, the server rejects the stale challenge with `409 Conflict` so a buyer is never charged more than quoted (they must request a fresh `402` challenge from `/access`). If the price falls, the buyer pays the lower current price.
 - Completed purchases return an Ed25519-signed `payment_token` bound to `(product_id, buyer_account_id, entry_hash)`.

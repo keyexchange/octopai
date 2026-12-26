@@ -59,6 +59,9 @@ const SETTINGS_TABS: ReadonlyArray<TabDef<SettingsTab>> = [
 
 const DEFAULT_WORKSPACE_ID = 'ws_default';
 
+/** What could not be loaded on the Quality & Costs tab, and why. */
+type QualityErrors = Partial<Record<'prices' | 'calls' | 'stats' | 'arms' | 'providers', string>>;
+
 export function SettingsView({ user, status, onRefreshAll, notify }: SettingsViewProps) {
   const [tab, setTab] = useState<SettingsTab>('providers');
   const [errMsg, setErrMsg] = useState<string | null>(null);
@@ -108,7 +111,12 @@ export function SettingsView({ user, status, onRefreshAll, notify }: SettingsVie
   const [modelCalls, setModelCalls] = useState<ModelCallRecord[]>([]);
   const [reviewStats, setReviewStats] = useState<ReviewerStat[]>([]);
   const [qualityArms, setQualityArms] = useState<ArmSummary[]>([]);
+  const [qualityErrors, setQualityErrors] = useState<QualityErrors>({});
   const [selectedArmId, setSelectedArmId] = useState('');
+  // Arm whose brief and default model are in the forms. Empty while they load or after a failure.
+  const [briefArmId, setBriefArmId] = useState('');
+  const [briefError, setBriefError] = useState<string | null>(null);
+  const briefSeqRef = useRef(0);
   const [armBrief, setArmBrief] = useState<ArmBriefResponse | null>(null);
   const [briefPurpose, setBriefPurpose] = useState('');
   const [briefRefuse, setBriefRefuse] = useState('');
@@ -169,16 +177,28 @@ export function SettingsView({ user, status, onRefreshAll, notify }: SettingsVie
 
   const loadArmBrief = useCallback(async (armId: string) => {
     if (!armId) return;
+    // Clear the forms first, so one arm's text can never be saved to another.
+    const seq = ++briefSeqRef.current;
+    setBriefArmId('');
+    setBriefError(null);
+    setArmBrief(null);
+    setBriefPurpose('');
+    setBriefRefuse('');
+    setBriefGoodResult('');
+    setArmDefProviderId('');
+    setArmDefModel('');
     try {
       const res = await api.getArmBrief(armId);
+      if (seq !== briefSeqRef.current) return;
       setArmBrief(res);
       setBriefPurpose(res.current?.purpose ?? '');
       setBriefRefuse(res.current?.refuse ?? '');
       setBriefGoodResult(res.current?.good_result ?? '');
       setArmDefProviderId(res.model?.default_provider_id ?? '');
       setArmDefModel(res.model?.default_model ?? '');
+      setBriefArmId(armId);
     } catch (err) {
-      setErrMsg(errorMessage(err));
+      if (seq === briefSeqRef.current) setBriefError(errorMessage(err));
     }
   }, []);
 
@@ -192,6 +212,15 @@ export function SettingsView({ user, status, onRefreshAll, notify }: SettingsVie
         api.getArms(),
         api.listProviders(),
       ]);
+      const reason = (res: PromiseSettledResult<unknown>) =>
+        res.status === 'rejected' ? errorMessage(res.reason) : undefined;
+      setQualityErrors({
+        prices: reason(pricesRes),
+        calls: reason(callsRes),
+        stats: reason(statsRes),
+        arms: reason(armsRes),
+        providers: reason(provRes),
+      });
       if (pricesRes.status === 'fulfilled') setModelPrices(pricesRes.value.prices ?? []);
       if (callsRes.status === 'fulfilled') setModelCalls(callsRes.value.model_calls ?? []);
       if (statsRes.status === 'fulfilled') setReviewStats(statsRes.value.reviewers ?? []);
@@ -297,6 +326,9 @@ export function SettingsView({ user, status, onRefreshAll, notify }: SettingsVie
     }
   };
 
+  const briefReady = selectedArmId !== '' && briefArmId === selectedArmId;
+  const briefLocked = !isAdmin || !isDefaultWorkspace || !briefReady;
+
   const handleAddModelPrice = async (e: FormEvent) => {
     e.preventDefault();
     const inputRate = Number(priceIn);
@@ -309,6 +341,11 @@ export function SettingsView({ user, status, onRefreshAll, notify }: SettingsVie
       outputRate < 0
     ) {
       setErrMsg('Enter a model name and non-negative USD per million token rates.');
+      return;
+    }
+    // Number('') is 0, and a price of 0 means "free" to the daily spend limit.
+    if (!priceIn.trim() || !priceOut.trim()) {
+      setErrMsg('Enter both prices. Use 0 only for a model that is free.');
       return;
     }
     setErrMsg(null);
@@ -336,7 +373,7 @@ export function SettingsView({ user, status, onRefreshAll, notify }: SettingsVie
 
   const handleSaveArmBrief = async (e: FormEvent) => {
     e.preventDefault();
-    if (!selectedArmId || !briefPurpose.trim()) {
+    if (!briefReady || !briefPurpose.trim()) {
       setErrMsg('Select an arm and enter its purpose before saving the brief.');
       return;
     }
@@ -359,7 +396,7 @@ export function SettingsView({ user, status, onRefreshAll, notify }: SettingsVie
 
   const handleSaveArmModel = async (e: FormEvent) => {
     e.preventDefault();
-    if (!selectedArmId) return;
+    if (!briefReady) return;
     setErrMsg(null);
     if (!beginBusy()) return;
     try {
@@ -680,7 +717,10 @@ export function SettingsView({ user, status, onRefreshAll, notify }: SettingsVie
                   <p className="text-xs text-muted">
                     Dated USD rates per million input and output tokens used to compute real external provider costs.
                   </p>
-                  {modelPrices.length === 0 ? (
+                  {qualityErrors.prices ? (
+                    <ErrorBanner title="Could not load model prices" message={qualityErrors.prices} onRetry={() => void loadQuality()} />
+                  ) : null}
+                  {modelPrices.length === 0 ? qualityErrors.prices ? null : (
                     <EmptyState compact title="No model prices configured" description="Add dated token prices on the right so external provider calls calculate real USD cost." />
                   ) : (
                     <div className="octo-table-wrap">
@@ -767,7 +807,17 @@ export function SettingsView({ user, status, onRefreshAll, notify }: SettingsVie
                       ))}
                     </select>
                   </div>
-                  {armBrief?.current ? (
+                  {qualityErrors.arms ? (
+                    <ErrorBanner title="Could not load arms" message={qualityErrors.arms} onRetry={() => void loadQuality()} />
+                  ) : null}
+                  {qualityErrors.providers ? (
+                    <ErrorBanner title="Could not load providers" message={qualityErrors.providers} onRetry={() => void loadQuality()} />
+                  ) : null}
+                  {briefError ? (
+                    <ErrorBanner title="Could not load this arm's brief" message={briefError} onRetry={() => void loadArmBrief(selectedArmId)} />
+                  ) : !briefReady ? (
+                    selectedArmId ? <p className="text-xs text-muted">Loading brief…</p> : null
+                  ) : armBrief?.current ? (
                     <p className="text-xs text-muted">
                       Active brief v{armBrief.current.version} · {armBrief.history.length} saved revision{armBrief.history.length === 1 ? '' : 's'}
                     </p>
@@ -777,17 +827,17 @@ export function SettingsView({ user, status, onRefreshAll, notify }: SettingsVie
                   <form onSubmit={handleSaveArmBrief} className="space-y-2.5">
                     <div>
                       <label htmlFor="brief-purpose" className="octo-label">Purpose</label>
-                      <textarea id="brief-purpose" className="octo-textarea text-xs" rows={2} disabled={!isAdmin || !isDefaultWorkspace} value={briefPurpose} onChange={(e) => setBriefPurpose(e.target.value)} placeholder="What this arm should focus on" />
+                      <textarea id="brief-purpose" className="octo-textarea text-xs" rows={2} disabled={briefLocked} value={briefPurpose} onChange={(e) => setBriefPurpose(e.target.value)} placeholder="What this arm should focus on" />
                     </div>
                     <div>
                       <label htmlFor="brief-refuse" className="octo-label">Refuse when</label>
-                      <input id="brief-refuse" className="octo-input text-xs" disabled={!isAdmin || !isDefaultWorkspace} value={briefRefuse} onChange={(e) => setBriefRefuse(e.target.value)} placeholder="Conditions to decline or flag" />
+                      <input id="brief-refuse" className="octo-input text-xs" disabled={briefLocked} value={briefRefuse} onChange={(e) => setBriefRefuse(e.target.value)} placeholder="Conditions to decline or flag" />
                     </div>
                     <div>
                       <label htmlFor="brief-good" className="octo-label">Good result criteria</label>
-                      <input id="brief-good" className="octo-input text-xs" disabled={!isAdmin || !isDefaultWorkspace} value={briefGoodResult} onChange={(e) => setBriefGoodResult(e.target.value)} placeholder="What a strong answer looks like" />
+                      <input id="brief-good" className="octo-input text-xs" disabled={briefLocked} value={briefGoodResult} onChange={(e) => setBriefGoodResult(e.target.value)} placeholder="What a strong answer looks like" />
                     </div>
-                    <button type="submit" className="octo-btn octo-btn-teal" disabled={!isAdmin || !isDefaultWorkspace || busy || !selectedArmId}>
+                    <button type="submit" className="octo-btn octo-btn-teal" disabled={briefLocked || busy}>
                       Save Arm Brief
                     </button>
                   </form>
@@ -797,7 +847,7 @@ export function SettingsView({ user, status, onRefreshAll, notify }: SettingsVie
                     <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                       <div>
                         <label htmlFor="arm-def-prov" className="octo-label">Provider</label>
-                        <select id="arm-def-prov" className="octo-select text-xs" disabled={!isAdmin || !isDefaultWorkspace} value={armDefProviderId} onChange={(e) => setArmDefProviderId(e.target.value)}>
+                        <select id="arm-def-prov" className="octo-select text-xs" disabled={briefLocked} value={armDefProviderId} onChange={(e) => setArmDefProviderId(e.target.value)}>
                           <option value="">Built-in local kernel</option>
                           {providers
                             .filter((p) => p.kind === 'openai_compat' || p.kind === 'anthropic' || p.kind === 'gemini')
@@ -808,10 +858,10 @@ export function SettingsView({ user, status, onRefreshAll, notify }: SettingsVie
                       </div>
                       <div>
                         <label htmlFor="arm-def-model" className="octo-label">Model override (optional)</label>
-                        <input id="arm-def-model" className="octo-input font-mono text-xs" disabled={!isAdmin || !isDefaultWorkspace} value={armDefModel} onChange={(e) => setArmDefModel(e.target.value)} placeholder="Use provider default" />
+                        <input id="arm-def-model" className="octo-input font-mono text-xs" disabled={briefLocked} value={armDefModel} onChange={(e) => setArmDefModel(e.target.value)} placeholder="Use provider default" />
                       </div>
                     </div>
-                    <button type="submit" className="octo-btn octo-btn-primary" disabled={!isAdmin || !isDefaultWorkspace || busy || !selectedArmId}>
+                    <button type="submit" className="octo-btn octo-btn-primary" disabled={briefLocked || busy}>
                       Save Default Model
                     </button>
                   </form>
@@ -819,7 +869,10 @@ export function SettingsView({ user, status, onRefreshAll, notify }: SettingsVie
 
                 <section className="octo-card p-5 xl:col-span-6 space-y-3">
                   <h2 className="text-base font-bold text-ink">Reviewer calibration</h2>
-                  {reviewStats.length === 0 ? (
+                  {qualityErrors.stats ? (
+                    <ErrorBanner title="Could not load reviewer statistics" message={qualityErrors.stats} onRetry={() => void loadQuality()} />
+                  ) : null}
+                  {reviewStats.length === 0 ? qualityErrors.stats ? null : (
                     <EmptyState compact title="No reviews recorded yet" description="Enable answer review in Router Studio to track reviewer agreement and rejection rates." />
                   ) : (
                     <div className="octo-table-wrap">
@@ -858,7 +911,10 @@ export function SettingsView({ user, status, onRefreshAll, notify }: SettingsVie
 
               <section className="octo-card p-5 space-y-3">
                 <h2 className="text-base font-bold text-ink">Recent external model calls</h2>
-                {modelCalls.length === 0 ? (
+                {qualityErrors.calls ? (
+                  <ErrorBanner title="Could not load model calls" message={qualityErrors.calls} onRetry={() => void loadQuality()} />
+                ) : null}
+                {modelCalls.length === 0 ? qualityErrors.calls ? null : (
                   <EmptyState compact title="No external model calls yet" description="Calls to configured OpenAI-compatible, Anthropic, or Gemini providers appear here with token counts and cost." />
                 ) : (
                   <div className="octo-table-wrap">

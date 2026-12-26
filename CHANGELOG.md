@@ -44,6 +44,12 @@ All notable changes to **OctopAI** are recorded in this file. The format follows
 ### Fixed
 
 - **Web Studio role gating, loading states, and validation:** disabled Voice WebSocket turns for non-operator roles and surfaced `{ "type": "error" }` WebSocket frames visibly, enforced the 100 ukex (`0.0001 KEX`) minimum product price in ExchangeView, decoupled Settings Users and Audit loading, added initial loading indicators and blank-form validation errors across Settings, Protocols, Router, and Fabric views, added role-requirement hints on disabled actions, and fixed React `act(...)` warnings in Vitest.
+- **Blank model prices:** the Studio saved an empty price field as `0`, which the daily spend limit treats as a free model. Both prices must now be entered; `0` still works when typed. Prices saved this way earlier stay in effect, so check for unexpected `$0.0000` rates and add the right price.
+- **Repeated background submits:** the Studio sends an `Idempotency-Key`, so submitting again after a lost reply no longer starts and charges a second task.
+- **Arm briefs in the Studio:** a slow or failed load could leave one arm's brief and default model in the form of another, where saving stored them on the wrong arm.
+- **Buying a product twice:** a workspace with two open purchase challenges could pay for the same product twice. The second purchase now gets `409`.
+- **`octopai-cli links issue --out`** no longer overwrites a file that is not a certificate, such as a device's private key.
+- **Studio status and errors:** running tasks update by themselves, cancelling reports what really happened, the Quality & Costs tab shows failed loads instead of "no data", events from other nodes appear in live activity, and the Direct Links tab names only UDP and serial, which are what the node supports.
 - **Trust bounds:** `trust.min` and `trust.max` now also apply at startup, to new arms, and when an arm is rehabilitated. Stored scores outside the bounds are permanently changed to fit at startup, with a warning in the log.
 - **Slashed arms:** an arm slashed during its own task no longer also gets the trust increase for completing it.
 - **Reviewers that never reject:** `never_rejects` in `GET /api/v1/reviews/stats` counts only approve and reject verdicts, so a reviewer that mostly abstains is no longer flagged.
