@@ -139,16 +139,6 @@ fn pct_saved(before: usize, after: usize) -> f64 {
     (raw * 100.0).round() / 100.0
 }
 
-/// Encode a `serde_json::Value` into canonical TOON text.
-///
-/// A value nested deeper than `decode_toon` accepts (`MAX_TOON_DEPTH` levels below the root)
-/// has no TOON form. For such a value this function returns an empty string, which
-/// `decode_toon` rejects. Use `try_encode_toon` to get the error instead. Values parsed by
-/// `serde_json` with its default recursion limit are always within the limit.
-pub fn encode_toon(value: &Value) -> String {
-    try_encode_toon(value).unwrap_or_default()
-}
-
 /// Encode a `serde_json::Value` into canonical TOON text, or return an error when the value is
 /// nested deeper than `decode_toon` accepts. The depth rule is the same on both sides: the root
 /// is level 0, every array and every non-empty object inside another container is one level
@@ -1503,7 +1493,7 @@ mod tests {
             json!([1, 2, 3]),
             json!([]),
         ] {
-            let t = encode_toon(&v);
+            let t = try_encode_toon(&v).unwrap();
             assert_eq!(decode_toon(&t).unwrap(), v);
         }
         assert!(decode_toon("").is_err());
@@ -1634,7 +1624,7 @@ mod tests {
             "non_uniform": [{"a": 1}, {"a": 2, "b": 3}],
             "nested_empty": [[], {}, []]
         });
-        let encoded = encode_toon(&edge);
+        let encoded = try_encode_toon(&edge).unwrap();
         assert_eq!(decode_toon(&encoded).unwrap(), edge);
         // Non-uniform array must NOT fold to tabular syntax
         assert!(!encoded.contains("non_uniform[2]{"));
@@ -1792,7 +1782,6 @@ mod tests {
             // At the limit: encodes, decodes, and round-trips.
             let deepest = nested(at_limit, is_object, default_leaf(is_object(at_limit - 1)));
             let text = try_encode_toon(&deepest).unwrap_or_else(|e| panic!("{name}: {e}"));
-            assert_eq!(encode_toon(&deepest), text, "{name}");
             assert_eq!(
                 decode_toon(&text).unwrap_or_else(|e| panic!("{name}: {e}")),
                 deepest,
@@ -1806,7 +1795,6 @@ mod tests {
                 Err(ToonEncodeError::TooDeep),
                 "{name}"
             );
-            assert_eq!(encode_toon(&too_deep), "", "{name}");
             let tail = nested(
                 at_limit,
                 |i| is_object(i + 1),
@@ -2068,7 +2056,7 @@ mod tests {
         let mut rng = TestRng(0x9E37_79B9_7F4A_7C15);
         for case in 0..5_000 {
             let value = random_value(&mut rng, 4);
-            let text = encode_toon(&value);
+            let text = try_encode_toon(&value).unwrap();
             let back = decode_toon(&text);
             assert_eq!(
                 back.as_ref().ok(),
@@ -2090,7 +2078,7 @@ mod tests {
         let mut check = |text: &str| {
             if let Ok(value) = decode_toon(text) {
                 accepted += 1;
-                let again = encode_toon(&value);
+                let again = try_encode_toon(&value).unwrap();
                 assert_eq!(
                     decode_toon(&again).as_ref().ok(),
                     Some(&value),
@@ -2106,7 +2094,10 @@ mod tests {
         }
         // Valid documents with one to three characters replaced, removed, or inserted.
         for _ in 0..4_000 {
-            let mut chars: Vec<char> = encode_toon(&random_value(&mut rng, 3)).chars().collect();
+            let mut chars: Vec<char> = try_encode_toon(&random_value(&mut rng, 3))
+                .unwrap()
+                .chars()
+                .collect();
             for _ in 0..1 + rng.below(3) {
                 if chars.is_empty() {
                     break;

@@ -35,7 +35,7 @@ When autonomous agents compose work across teams, edge devices, and organization
 ### Invariants Verified by `GET /api/v1/ledger/verify`
 
 1. **Conservation of value:** Across all journal entries, `sum(all debits) == sum(all credits)` holds strictly after every single transaction.
-2. **Append-only hash chain:** Each entry binds its sequence number, kind (`genesis`, `transfer`, `escrow_hold`, `escrow_release`, `escrow_void`, `purchase`, `royalty`, `slash`), accounts, amount, timestamp, and `prev_hash` with **BLAKE3**.
+2. **Append-only hash chain:** Each entry binds its sequence number, kind (`genesis`, `transfer`, `escrow_hold`, `escrow_release`, `escrow_void`, `purchase`, `royalty`, `slash`), accounts, amount, memo, timestamp, and `prev_hash` with **BLAKE3**. From `2.0.0` it also binds the task or product reference (`ref_id`) and the mandate (`mandate_id`). Entries written by earlier releases keep their original hash, which does not cover those two fields; `legacy_hash_entries` in the reply says how many there are.
 3. **Authenticity:** Every entry is signed with **Ed25519**.
 4. **No silent rounding loss:** Integer division remainders in royalty splits stay with the primary producer so `producer_net + sum(parent_shares) == total_ukex` identically.
 

@@ -123,7 +123,7 @@ The conversational voice loop follows the Blueprint's **300 ms design budget**: 
 
 **Trust follows results.** In the default workspace, an arm's trust score rises a little when a task completes, a little more when reviewers approve the answer, and falls when they reject it. Slashing for equivocation lowers it much more. Refunded rejections by `agent` callers count only up to a daily limit, so nobody can sink an arm's score for free. The amounts are set in the `[trust]` config section; see [Architecture](docs/ARCHITECTURE.md).
 
-Background tasks, cancelling, the daily spend limit, and trust changes from reviews are new in `2.0.0`. Upgrading from `1.x` needs changes for clients that buy products and may need changes to your config file; see the [changelog](CHANGELOG.md).
+Background tasks, cancelling, the daily spend limit, and trust changes from reviews are new in `2.0.0`. Back up before upgrading from `1.x`, because `1.x` cannot use the upgraded database. Clients that buy products need changes, and your config file may too; see the [changelog](CHANGELOG.md).
 
 ---
 
@@ -279,7 +279,7 @@ Open the **standalone interactive HTML SPA** at `/docs/` on a running node (for 
 | `v1.0.0` | Single-binary 8-arm fabric, BFT + slashing, TOON + Graphlink v2, 3-tier memory, `wasmi` sandbox, KeyExchange ledger (`x402` + AP2), MCP/A2A, Studio UI, Docs SPA | `IMPLEMENTED` |
 | `v1.1.0` | Hardened detached task pipeline, atomic mandate reservation & escrow recovery, fenced reference grounding, real USD cost tracking, append-only arm briefs, optional parallel multi-arm review, security & IV&V hardening, Podman-first docs | `IMPLEMENTED` |
 | `v1.1.1` | Security and bug-fix release: registration off by default, capability and per-workspace limits, API keys revoked on password change, chain verification that stays valid when validators are added, stricter review verdict parsing, container build fixes (current base images pinned by digest, corrected minimum Rust version), Studio UI fixes, docs site calculator fixes, and documentation corrections; see the [changelog](CHANGELOG.md) | `IMPLEMENTED` |
-| `v2.0.0` | Purchases that require a single-use payment challenge (**breaking**); strict config files (**breaking**); encrypted direct links between devices (no radio hardware tested); background tasks, cancel, and safe retries; daily spend limit; trust scores that follow reviews; MCP `2026-07-28` protocol fixes; session-bound CSRF tokens; limits on concurrent memory searches; CI on Linux and Windows; see the [changelog](CHANGELOG.md) | `IMPLEMENTED` |
+| `v2.0.0` | Purchases that require a single-use payment challenge (**breaking**); strict config files (**breaking**); ledger entries that protect their references (**breaking**: no way back to `1.x` without a backup); encrypted direct links between devices (no radio hardware tested); background tasks, cancel, and safe retries; daily spend limit; trust scores that follow reviews; strict sandbox limits (**breaking**); MCP protocol fixes; session-bound CSRF tokens; limits on concurrent memory searches; CI on Linux and Windows; see the [changelog](CHANGELOG.md) | `IMPLEMENTED` |
 | `v2.1.x` | Native streaming STT/TTS adapters (Kyutai, Kokoro, Pulse, Lightning), WebRTC audio transport, OAuth2/OIDC SSO and WebAuthn MFA | `PLANNED` |
 | `v2.2.x` | Native Zenoh / NATS / Apache Iggy / Iroh transport plugins, cross-node distributed BFT validator sets over mTLS | `PLANNED` |
 | `v2.3.x` | WASI 0.3 component-model actors, optional Firecracker microVM runner on Linux KVM, live Substrate/Polkadot-SDK parachain anchor relayer | `PLANNED` |
@@ -325,4 +325,4 @@ Contributions from Rust developers, distributed-systems engineers, security revi
 - **License:** [Apache License 2.0](LICENSE)
 - **Authors:** [Ash Mozano](https://github.com/amozano) and [Lars Mæhlum](https://github.com/maehluml)
 - **Initiative:** [KeyExchange.org](https://keyexchange.org)
-- **Version:** `2.0.0` (2026-12-25)
+- **Version:** `2.0.0` (2026-12-26)

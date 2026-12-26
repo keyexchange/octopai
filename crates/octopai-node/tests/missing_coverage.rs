@@ -1168,3 +1168,61 @@ async fn octopai_cli_all_offline_and_online_subcommands() {
 
     srv.abort();
 }
+
+#[tokio::test]
+async fn sandbox_limits_out_of_range_are_refused() {
+    let (app, _state) = test_app(AppConfig::default());
+    let (ck, csrf) = setup_admin(&app).await;
+    let headers = [("cookie", ck.as_str()), ("x-csrf-token", csrf.as_str())];
+    for (fuel, pages, want) in [
+        (99, 1, StatusCode::BAD_REQUEST),
+        (5_000_001, 1, StatusCode::BAD_REQUEST),
+        (1_000, 0, StatusCode::BAD_REQUEST),
+        (1_000, 65, StatusCode::BAD_REQUEST),
+        (5_000_000, 64, StatusCode::OK),
+    ] {
+        let (st, _, body) = req(
+            &app,
+            Method::POST,
+            "/api/v1/sandbox/execute",
+            &headers,
+            Some(json!({
+                "module_id": "octo-math",
+                "function": "gcd",
+                "args": [12, 8],
+                "fuel_limit": fuel,
+                "max_memory_pages": pages
+            })),
+        )
+        .await;
+        assert_eq!(st, want, "{fuel} {pages}: {body}");
+        if want == StatusCode::BAD_REQUEST {
+            assert!(body.contains("must be between"), "{body}");
+        }
+        let (st, _, body) = req(
+            &app,
+            Method::POST,
+            "/mcp",
+            &headers,
+            Some(json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {
+                    "name": "octopai_wasm_exec",
+                    "arguments": {
+                        "module_id": "octo-math",
+                        "function": "gcd",
+                        "args": [12, 8],
+                        "fuel_limit": fuel,
+                        "max_memory_pages": pages
+                    }
+                }
+            })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{body}");
+        let refused = serde_json::from_str::<Value>(&body).unwrap()["result"]["isError"] == true;
+        assert_eq!(refused, want == StatusCode::BAD_REQUEST, "MCP: {body}");
+    }
+}

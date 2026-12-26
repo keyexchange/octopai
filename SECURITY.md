@@ -14,7 +14,7 @@
 
 | Version | Supported | Notes |
 |---|---|---|
-| `2.0.x` | Yes | Current release line (`2.0.0`, `2026-12-25`); includes `vite` `7.3.8` (CVE-2026-140097) and `lz4_flex` `0.11.7` (CVE-2026-32829) |
+| `2.0.x` | Yes | Current release line (`2.0.0`, `2026-12-26`); includes `vite` `7.3.8` (CVE-2026-140097) and `lz4_flex` `0.11.7` (CVE-2026-32829) |
 | `1.x` | No | Superseded by `2.0.x` — upgrade |
 | `< 1.0.0` | No | Pre-release concept docs only |
 

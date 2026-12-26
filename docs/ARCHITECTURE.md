@@ -192,7 +192,7 @@ flowchart LR
 `octopai-sandbox` embeds `wasmi` (pure-Rust WebAssembly interpreter, no JIT, no `unsafe` in our workspace):
 
 1. **Admission gate:** Rejects payloads `> 256 KiB`, missing `\0asm\x01\0\0\0`, invalid Wasm bytecode, or **any** import declaration.
-2. **Execution envelope:** Every call specifies `fuel_limit` and `max_memory_pages` (64 KiB/page).
+2. **Execution envelope:** Every call specifies `fuel_limit` (100 to 5,000,000) and `max_memory_pages` (1 to 64, 64 KiB/page). Values outside these ranges are refused.
 3. **Deterministic trapping:** Exhausting fuel returns `status: "out_of_fuel"`; `unreachable` or divide-by-zero returns `status: "trapped"`. The host Tokio runtime never hangs or crashes.
 
 ---

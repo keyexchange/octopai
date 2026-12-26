@@ -801,10 +801,14 @@ async fn upgrade_from_existing_1_1_1_database_adds_x402_challenges_table() {
     let sb = SecretBox::generate();
 
     // 1. Initialize a database and simulate a 1.1.1 database by dropping x402_challenges while
-    // keeping data_format = '2' and all existing 1.1.1 tables/rows intact.
+    // setting data_format back to '2'. All other tables and rows stay as they are.
     {
         let (conn, _id) = db::open_and_init(&db_path, &sb).expect("seed db");
-        conn.execute_batch("DROP TABLE x402_challenges;").unwrap();
+        conn.execute_batch(
+            "DROP TABLE x402_challenges;
+             UPDATE node_meta SET value = '2' WHERE key = 'data_format';",
+        )
+        .unwrap();
         let exists: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'x402_challenges'",

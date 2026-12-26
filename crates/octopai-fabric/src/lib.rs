@@ -1619,7 +1619,8 @@ pub fn mcp_builtin_catalog() -> Value {
                         "module_id": {"type": "string"},
                         "function": {"type": "string"},
                         "args": {"type": "array", "items": {"type": "integer"}},
-                        "fuel_limit": {"type": "integer"}
+                        "fuel_limit": {"type": "integer", "minimum": 100, "maximum": 5000000, "default": 50000},
+                        "max_memory_pages": {"type": "integer", "minimum": 1, "maximum": 64, "default": 4}
                     }
                 }
             }

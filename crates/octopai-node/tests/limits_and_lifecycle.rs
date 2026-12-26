@@ -1646,7 +1646,7 @@ mod upgrades {
                 |r| r.get(0),
             )
             .unwrap();
-        assert_eq!(fmt, db::DATA_FORMAT);
+        assert_eq!(fmt, db::DATA_FORMAT.to_string());
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 
@@ -1717,7 +1717,7 @@ mod upgrades {
             assert_eq!(
                 count(
                     &state,
-                    "SELECT COUNT(*) FROM node_meta WHERE key = 'data_format' AND value = '2'"
+                    "SELECT COUNT(*) FROM node_meta WHERE key = 'data_format' AND value = '3'"
                 ),
                 1
             );

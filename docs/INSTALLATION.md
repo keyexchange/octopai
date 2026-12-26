@@ -543,13 +543,15 @@ Store a backup of `OCTOPAI_MASTER_KEY` separately in your secrets manager. Witho
 
 Schema migrations in `crates/octopai-node/src/db.rs` (`migrate_v1_1`) are additive and forward-only; there is no automatic down-migration. To roll back a release cleanly:
 
+> **From `2.0.0` back to `1.x`, always restore the backup.** `1.x` opens a database that `2.0.0` has written to, but it reports the new ledger entries as invalid and `/readyz` answers `503`, although it still accepts writes. `2.0.0` and later refuse a database from a newer data format.
+
 1. Stop the upgraded `octopai-node`.
 2. Restore the pre-upgrade SQLite backup taken before upgrading (following the Restore Procedure above, including removing `-wal`/`-shm` files).
 3. Restore the previous `octopai-node` binary (or container image digest) and matching static bundles (`web/dist`, `docs/site`, `assets/brand`), then start and re-verify `/readyz`, `/api/v1/bft/verify`, and `/api/v1/ledger/verify`.
 
 ### Upgrade Procedure
 
-1. Read [CHANGELOG.md](../CHANGELOG.md) for breaking changes and upgrade notes. From `1.1.x` to `2.0.0`, check your config file for unknown keys and update clients that buy products. Upgrading from `1.0.x` needs extra care: a database written by `1.0.x` does not verify under `1.1.0` or later (see the `1.1.0` upgrade note), so start on a fresh database when coming from `1.0.x`. From `2.0.0` the node checks this at startup: it refuses to open a `1.0.x` database that still holds BFT blocks or spending mandates, says so in the log, and leaves the file unchanged. Databases created or already opened by `1.1.0` open normally.
+1. Read [CHANGELOG.md](../CHANGELOG.md) for breaking changes and upgrade notes. From `1.1.x` to `2.0.0`, make a backup, check your config file for unknown keys and update clients that buy products. Existing ledger entries keep working. Upgrading from `1.0.x` needs extra care: a database written by `1.0.x` does not verify under `1.1.0` or later (see the `1.1.0` upgrade note), so start on a fresh database when coming from `1.0.x`. From `2.0.0` the node checks this at startup: it refuses to open a `1.0.x` database that still holds BFT blocks or spending mandates, says so in the log, and leaves the file unchanged. Databases created or already opened by `1.1.0` open normally.
 2. Run the backup and verification commands above.
 3. Stop `octopai-node`, replace the binary and static bundles (`web/dist`, `docs/site`, `assets/brand`), and start the new version.
 4. Confirm `GET /healthz` shows the new `version`, `GET /readyz` returns `ready: true` and `ledger_balanced: true`, and `GET /api/v1/bft/verify` + `GET /api/v1/ledger/verify` both return valid.
