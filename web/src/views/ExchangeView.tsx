@@ -186,6 +186,10 @@ export function ExchangeView({ user, arms, onRefreshStatus, notify }: ExchangeVi
       setPubErr('Provide a title, content, and valid positive KEX price.');
       return;
     }
+    if (priceUkex < 100) {
+      setPubErr('Base price must be at least 0.0001 KEX (100 ukex).');
+      return;
+    }
     setPubErr(null);
     setPubBusy(true);
     try {
@@ -515,6 +519,11 @@ export function ExchangeView({ user, arms, onRefreshStatus, notify }: ExchangeVi
               <Plus className="h-4 w-4" />
               Publish Product
             </button>
+            {!canAgent ? (
+              <p className="w-full text-[11px] text-muted">
+                Publishing or purchasing products requires agent, operator, or admin role.
+              </p>
+            ) : null}
           </div>
 
           {products.length === 0 ? (
@@ -728,6 +737,9 @@ export function ExchangeView({ user, arms, onRefreshStatus, notify }: ExchangeVi
               <ArrowRightLeft className="h-4 w-4" />
               {transferBusy ? 'Posting…' : 'Post Transfer'}
             </button>
+            {!canOperator ? (
+              <p className="text-[11px] text-muted">Posting transfers requires operator or admin role.</p>
+            ) : null}
           </form>
         </div>
       ) : null}
@@ -770,6 +782,9 @@ export function ExchangeView({ user, arms, onRefreshStatus, notify }: ExchangeVi
             <button type="submit" className="octo-btn octo-btn-primary w-full" disabled={!canOperator || mandateBusy}>
               {mandateBusy ? 'Signing…' : 'Sign & Create Mandate'}
             </button>
+            {!canOperator ? (
+              <p className="text-[11px] text-muted">Creating mandates requires operator or admin role.</p>
+            ) : null}
           </form>
 
           <section className="octo-card p-5 xl:col-span-7 space-y-3">

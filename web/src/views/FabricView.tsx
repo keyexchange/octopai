@@ -12,7 +12,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { FabricMap } from '../components/FabricMap';
-import { EmptyState, ErrorBanner, KpiCard, StatusPill } from '../components/Primitives';
+import { EmptyState, ErrorBanner, KpiCard, LoadingBlock, StatusPill } from '../components/Primitives';
 import type { NotifyFn } from '../components/ToastHost';
 import { api, errorMessage } from '../lib/api';
 import {
@@ -84,6 +84,7 @@ export function FabricView({
   notify,
 }: FabricViewProps) {
   const [tasks, setTasks] = useState<TaskRecord[]>([]);
+  const [loadingTasks, setLoadingTasks] = useState(true);
   const [tasksError, setTasksError] = useState<string | null>(null);
   const [quickPrompt, setQuickPrompt] = useState('');
   const [dispatching, setDispatching] = useState(false);
@@ -95,6 +96,8 @@ export function FabricView({
       setTasksError(null);
     } catch (err) {
       setTasksError(errorMessage(err));
+    } finally {
+      setLoadingTasks(false);
     }
   }, []);
 
@@ -258,47 +261,54 @@ export function FabricView({
       {/* Quick 1-click task bar */}
       <form
         onSubmit={runQuickTask}
-        className="octo-card flex flex-col gap-2.5 p-3.5 sm:flex-row sm:items-center"
+        className="octo-card flex flex-col gap-2.5 p-3.5"
       >
-        <div className="flex items-center gap-2 text-xs font-semibold text-coral shrink-0 px-1">
-          <Sparkles className="h-4 w-4" />
-          <span>{status && status.tasks_total === 0 ? 'Run first task' : 'Quick route'}</span>
-        </div>
-        <input
-          type="text"
-          value={quickPrompt}
-          onChange={(e) => setQuickPrompt(e.target.value)}
-          placeholder={
-            status && status.tasks_total === 0
-              ? 'Ask Otti to route a task (or click Run First Task for a memory-paging comparison)…'
-              : 'Ask Otti to route a task (or click Dispatch for a memory-paging comparison)…'
-          }
-          aria-label="Quick task prompt"
-          className="octo-input flex-1"
-          disabled={!canRoute || dispatching}
-        />
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="submit"
-            className="octo-btn octo-btn-primary"
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+          <div className="flex items-center gap-2 text-xs font-semibold text-coral shrink-0 px-1">
+            <Sparkles className="h-4 w-4" />
+            <span>{status && status.tasks_total === 0 ? 'Run first task' : 'Quick route'}</span>
+          </div>
+          <input
+            type="text"
+            value={quickPrompt}
+            onChange={(e) => setQuickPrompt(e.target.value)}
+            placeholder={
+              status && status.tasks_total === 0
+                ? 'Ask Otti to route a task (or click Run First Task for a memory-paging comparison)…'
+                : 'Ask Otti to route a task (or click Dispatch for a memory-paging comparison)…'
+            }
+            aria-label="Quick task prompt"
+            className="octo-input flex-1"
             disabled={!canRoute || dispatching}
-          >
-            <Send className="h-3.5 w-3.5" />
-            {dispatching
-              ? 'Routing…'
-              : status && status.tasks_total === 0
-                ? 'Run First Task'
-                : 'Dispatch'}
-          </button>
-          <button
-            type="button"
-            className="octo-btn"
-            onClick={() => onNavigate('router')}
-          >
-            Studio
-            <ArrowRight className="h-3.5 w-3.5" />
-          </button>
+          />
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="submit"
+              className="octo-btn octo-btn-primary"
+              disabled={!canRoute || dispatching}
+            >
+              <Send className="h-3.5 w-3.5" />
+              {dispatching
+                ? 'Routing…'
+                : status && status.tasks_total === 0
+                  ? 'Run First Task'
+                  : 'Dispatch'}
+            </button>
+            <button
+              type="button"
+              className="octo-btn"
+              onClick={() => onNavigate('router')}
+            >
+              Studio
+              <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
         </div>
+        {!canRoute ? (
+          <p className="text-[11px] text-muted px-1">
+            Dispatching tasks requires the agent, operator, or admin role.
+          </p>
+        ) : null}
       </form>
 
       {/* Main grid: 8-Arm Fabric Map + Live SSE Stream */}
@@ -421,7 +431,9 @@ export function FabricView({
           </div>
         </div>
 
-        {tasksError ? (
+        {loadingTasks && tasks.length === 0 ? (
+          <LoadingBlock label="Loading recent task timings…" />
+        ) : tasksError ? (
           <ErrorBanner message={tasksError} onRetry={() => void loadTasks()} />
         ) : chartTasks.length === 0 ? (
           <EmptyState

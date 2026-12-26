@@ -949,6 +949,41 @@ export interface ProviderRecord {
   created_at?: string;
 }
 
+export interface DirectLinkMetric {
+  link: string;
+  up: boolean;
+  round_trip_ms?: number | null;
+  loss?: number | null;
+}
+
+export interface DirectLinkPeer {
+  name: string;
+  id: string;
+  role: string;
+  certificate_expires?: number;
+  connected: boolean;
+  via_relay: boolean;
+  last_heard_ms?: number | null;
+  links: DirectLinkMetric[];
+}
+
+export interface DirectLinkCounters {
+  delivered: number;
+  undelivered: number;
+  missed: number;
+  too_large: number;
+  received: number;
+  refused: number;
+}
+
+export interface LinksStatusResponse {
+  enabled: boolean;
+  device?: { id: string; name?: string | null };
+  key_exprs?: string[];
+  peers?: DirectLinkPeer[];
+  events?: DirectLinkCounters;
+}
+
 export interface VoiceProbeResponse {
   transcript?: string;
   inferred_capability?: string;
@@ -987,6 +1022,8 @@ export interface VoiceProbeResponse {
     [key: string]: unknown;
   };
   type?: string;
+  code?: string;
+  message?: string;
   [key: string]: unknown;
 }
 

@@ -24,6 +24,7 @@ import type {
   LedgerEntry,
   LedgerOverviewResponse,
   LedgerVerifyResponse,
+  LinksStatusResponse,
   Mandate,
   McpCatalogResponse,
   McpExternalServer,
@@ -49,6 +50,7 @@ import type {
   RoutingStrategy,
   SandboxModulesResponse,
   TaskDetailResponse,
+  TaskRecord,
   TasksListResponse,
   ToonDecodeResponse,
   ToonEncodeResponse,
@@ -344,6 +346,14 @@ export const api = {
 
   // Router & tasks
   routeTask: (input: RouteTaskRequest) => requestPost<RouteTaskResponse>('/api/v1/tasks/route', input),
+  submitTask: (input: RouteTaskRequest, idempotencyKey?: string) =>
+    requestPost<{ task: TaskRecord }>(
+      '/api/v1/tasks',
+      input,
+      idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
+    ),
+  cancelTask: (id: string) =>
+    requestPost<{ task: TaskRecord }>(`/api/v1/tasks/${encodeURIComponent(id)}/cancel`, {}),
   previewRoute: (input: {
     prompt: string;
     capability?: string;
@@ -519,7 +529,8 @@ export const api = {
       input,
     ),
 
-  // Mesh, MCP, A2A, Peers, Providers, Voice
+  // Mesh, MCP, A2A, Peers, Providers, Voice, Direct Links
+  getLinks: () => requestGet<LinksStatusResponse>('/api/v1/links'),
   getMeshEvents: (keyExpr = 'octopai/**', limit = 50) =>
     requestGet<MeshEventsResponse>(
       `/api/v1/mesh/events?limit=${encodeURIComponent(String(limit))}&key_expr=${encodeURIComponent(keyExpr)}`,

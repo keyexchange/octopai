@@ -7,6 +7,7 @@ import {
   EmptyState,
   ErrorBanner,
   JsonBlock,
+  LoadingBlock,
   StatusPill,
   TabList,
   tabPanelProps,
@@ -28,6 +29,7 @@ import {
   VOICE_TTS_BUDGET_MS,
 } from '../lib/format';
 import type {
+  LinksStatusResponse,
   McpCatalogResponse,
   MeshEventsResponse,
   PeerNode,
@@ -40,12 +42,13 @@ interface ProtocolsViewProps {
   notify: NotifyFn;
 }
 
-type ProtoTab = 'mcp' | 'a2a' | 'mesh' | 'voice';
+type ProtoTab = 'mcp' | 'a2a' | 'mesh' | 'links' | 'voice';
 
 const PROTOCOL_TABS: ReadonlyArray<TabDef<ProtoTab>> = [
   { id: 'mcp', label: `MCP ${MCP_PROTOCOL_VERSION}` },
   { id: 'a2a', label: 'A2A 1.0 & Peers' },
   { id: 'mesh', label: 'Mesh Pub/Sub' },
+  { id: 'links', label: 'Direct Links' },
   { id: 'voice', label: 'Voice Loop (300 ms)' },
 ];
 
@@ -73,6 +76,7 @@ export function ProtocolsView({ userRole, notify }: ProtocolsViewProps) {
 
   // MCP
   const [catalog, setCatalog] = useState<McpCatalogResponse | null>(null);
+  const [loadingMcp, setLoadingMcp] = useState(true);
   const [toolName, setToolName] = useState('octopai_bft_verify');
   const [toolArgs, setToolArgs] = useState('{}');
   const [threadId, setThreadId] = useState('thread-studio-1');
@@ -86,6 +90,7 @@ export function ProtocolsView({ userRole, notify }: ProtocolsViewProps) {
 
   // A2A & Peers
   const [agentCard, setAgentCard] = useState<Record<string, unknown> | null>(null);
+  const [loadingA2a, setLoadingA2a] = useState(false);
   const [a2aText, setA2aText] = useState('Summarize current BFT quorum safety guarantees.');
   const [a2aOut, setA2aOut] = useState<unknown>(null);
   const [peers, setPeers] = useState<PeerNode[]>([]);
@@ -96,8 +101,14 @@ export function ProtocolsView({ userRole, notify }: ProtocolsViewProps) {
   // Mesh
   const [keyFilter, setKeyFilter] = useState('octopai/**');
   const [mesh, setMesh] = useState<MeshEventsResponse | null>(null);
+  const [loadingMesh, setLoadingMesh] = useState(false);
   const [pubKey, setPubKey] = useState('octopai/fabric/ping');
   const [pubPayload, setPubPayload] = useState('{"note": "hello from studio"}');
+
+  // Direct Links
+  const [links, setLinks] = useState<LinksStatusResponse | null>(null);
+  const [loadingLinks, setLoadingLinks] = useState(false);
+  const [linksError, setLinksError] = useState<string | null>(null);
 
   // Voice loop
   const [transcript, setTranscript] = useState('Check fabric health and current ledger balance.');
@@ -116,6 +127,7 @@ export function ProtocolsView({ userRole, notify }: ProtocolsViewProps) {
   const canAgent = hasRole(userRole, 'agent');
 
   const loadMcp = useCallback(async () => {
+    setLoadingMcp(true);
     try {
       const cat = await api.getMcpCatalog();
       setCatalog(cat);
@@ -124,23 +136,31 @@ export function ProtocolsView({ userRole, notify }: ProtocolsViewProps) {
       }
     } catch (err) {
       setErrMsg(errorMessage(err));
+    } finally {
+      setLoadingMcp(false);
     }
   }, []);
 
   const loadA2a = useCallback(async () => {
-    const [card, peerList] = await Promise.allSettled([api.getAgentCard(), api.listPeers()]);
-    if (card.status === 'fulfilled') setAgentCard(card.value);
-    if (peerList.status === 'fulfilled') {
-      setPeers(peerList.value);
-      setPeersError(null);
-    } else {
-      // Do not show "no peers configured" when the list simply failed to load.
-      setPeersError(errorMessage(peerList.reason, 'Could not load federated peers.'));
+    setLoadingA2a(true);
+    try {
+      const [card, peerList] = await Promise.allSettled([api.getAgentCard(), api.listPeers()]);
+      if (card.status === 'fulfilled') setAgentCard(card.value);
+      if (peerList.status === 'fulfilled') {
+        setPeers(peerList.value);
+        setPeersError(null);
+      } else {
+        // Do not show "no peers configured" when the list simply failed to load.
+        setPeersError(errorMessage(peerList.reason, 'Could not load federated peers.'));
+      }
+    } finally {
+      setLoadingA2a(false);
     }
   }, []);
 
   const loadMesh = useCallback(async (expr: string) => {
     const seq = ++meshSeqRef.current;
+    setLoadingMesh(true);
     try {
       const res = await api.getMeshEvents(expr, 50);
       if (seq !== meshSeqRef.current) return;
@@ -148,6 +168,21 @@ export function ProtocolsView({ userRole, notify }: ProtocolsViewProps) {
     } catch (err) {
       if (seq !== meshSeqRef.current) return;
       setErrMsg(errorMessage(err));
+    } finally {
+      if (seq === meshSeqRef.current) setLoadingMesh(false);
+    }
+  }, []);
+
+  const loadLinks = useCallback(async () => {
+    setLoadingLinks(true);
+    try {
+      const res = await api.getLinks();
+      setLinks(res);
+      setLinksError(null);
+    } catch (err) {
+      setLinksError(errorMessage(err, 'Could not load direct link status.'));
+    } finally {
+      setLoadingLinks(false);
     }
   }, []);
 
@@ -155,7 +190,8 @@ export function ProtocolsView({ userRole, notify }: ProtocolsViewProps) {
     setErrMsg(null);
     if (tab === 'mcp') void loadMcp();
     if (tab === 'a2a') void loadA2a();
-  }, [tab, loadMcp, loadA2a]);
+    if (tab === 'links') void loadLinks();
+  }, [tab, loadMcp, loadA2a, loadLinks]);
 
   useEffect(() => {
     if (tab !== 'mesh') return undefined;
@@ -208,7 +244,11 @@ export function ProtocolsView({ userRole, notify }: ProtocolsViewProps) {
 
   const handleRegisterMcp = async (e: FormEvent) => {
     e.preventDefault();
-    if (!srvName.trim() || !srvUrl.trim()) return;
+    if (!srvName.trim() || !srvUrl.trim()) {
+      setErrMsg('Enter both a server name and URL.');
+      return;
+    }
+    setErrMsg(null);
     try {
       await api.registerMcpServer({ name: srvName.trim(), url: srvUrl.trim() });
       setSrvName('');
@@ -249,7 +289,11 @@ export function ProtocolsView({ userRole, notify }: ProtocolsViewProps) {
 
   const handleAddPeer = async (e: FormEvent) => {
     e.preventDefault();
-    if (!peerName.trim() || !peerUrl.trim()) return;
+    if (!peerName.trim() || !peerUrl.trim()) {
+      setErrMsg('Enter both a peer name and URL.');
+      return;
+    }
+    setErrMsg(null);
     try {
       await api.addPeer({ name: peerName.trim(), url: peerUrl.trim() });
       setPeerName('');
@@ -343,6 +387,15 @@ export function ProtocolsView({ userRole, notify }: ProtocolsViewProps) {
       try {
         const parsed = JSON.parse(String(ev.data)) as VoiceProbeResponse;
         setWsMessages((prev) => [parsed, ...prev].slice(0, 15));
+        if (parsed.type === 'error') {
+          const msg =
+            typeof parsed.message === 'string' && parsed.message.trim()
+              ? parsed.message
+              : 'Voice WebSocket returned an error.';
+          setErrMsg(msg);
+          notify({ title: 'Voice WebSocket error', message: msg, tone: 'bad' });
+          return;
+        }
         if (
           parsed.total_ms !== undefined ||
           parsed.reason_ms !== undefined ||
@@ -357,7 +410,7 @@ export function ProtocolsView({ userRole, notify }: ProtocolsViewProps) {
   };
 
   const sendWsTurn = () => {
-    if (!wsRef.current || wsState !== 'open') return;
+    if (!wsRef.current || wsState !== 'open' || !isOperator) return;
     const trimmed = sttMsInput.trim();
     const stt = trimmed !== '' ? Number(trimmed) : Number.NaN;
     wsRef.current.send(
@@ -478,24 +531,30 @@ export function ProtocolsView({ userRole, notify }: ProtocolsViewProps) {
           <div className="xl:col-span-6 space-y-4">
             <section className="octo-card p-5 space-y-3">
               <h2 className="text-base font-bold text-ink">Built-in catalog</h2>
-              <div className="flex flex-wrap gap-2 text-xs">
-                <StatusPill tone="info">{pluralize(catalog?.tools.length ?? 0, 'tool')}</StatusPill>
-                <StatusPill tone="neutral">{pluralize(catalog?.resources.length ?? 0, 'resource')}</StatusPill>
-                <StatusPill tone="neutral">{pluralize(catalog?.prompts.length ?? 0, 'prompt')}</StatusPill>
-              </div>
-              <div className="space-y-1.5 max-h-60 overflow-y-auto">
-                {(catalog?.tools ?? []).map((t) => (
-                  <button
-                    key={t.name}
-                    type="button"
-                    onClick={() => setToolName(t.name)}
-                    className="octo-inset w-full text-left p-2.5 text-xs hover:border-[var(--border-strong)]"
-                  >
-                    <div className="font-mono font-bold text-ink">{t.name}</div>
-                    {t.description ? <div className="text-muted mt-0.5">{t.description}</div> : null}
-                  </button>
-                ))}
-              </div>
+              {loadingMcp && !catalog ? (
+                <LoadingBlock label="Loading MCP catalog…" />
+              ) : (
+                <>
+                  <div className="flex flex-wrap gap-2 text-xs">
+                    <StatusPill tone="info">{pluralize(catalog?.tools.length ?? 0, 'tool')}</StatusPill>
+                    <StatusPill tone="neutral">{pluralize(catalog?.resources.length ?? 0, 'resource')}</StatusPill>
+                    <StatusPill tone="neutral">{pluralize(catalog?.prompts.length ?? 0, 'prompt')}</StatusPill>
+                  </div>
+                  <div className="space-y-1.5 max-h-60 overflow-y-auto">
+                    {(catalog?.tools ?? []).map((t) => (
+                      <button
+                        key={t.name}
+                        type="button"
+                        onClick={() => setToolName(t.name)}
+                        className="octo-inset w-full text-left p-2.5 text-xs hover:border-[var(--border-strong)]"
+                      >
+                        <div className="font-mono font-bold text-ink">{t.name}</div>
+                        {t.description ? <div className="text-muted mt-0.5">{t.description}</div> : null}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
             </section>
 
             <section className="octo-card p-5 space-y-3">
@@ -559,7 +618,9 @@ export function ProtocolsView({ userRole, notify }: ProtocolsViewProps) {
                   <button type="submit" className="octo-btn octo-btn-teal">Add</button>
                 </form>
               ) : null}
-              {peersError ? (
+              {loadingA2a && peers.length === 0 && !peersError ? (
+                <LoadingBlock label="Loading federated peers…" />
+              ) : peersError ? (
                 <ErrorBanner
                   title="Could not load peers"
                   message={peersError}
@@ -607,7 +668,9 @@ export function ProtocolsView({ userRole, notify }: ProtocolsViewProps) {
           <section className="octo-card p-5 xl:col-span-6 space-y-3">
             <h2 className="text-base font-bold text-ink">Live Agent Card</h2>
             <p className="text-xs font-mono text-muted">GET /.well-known/agent-card.json</p>
-            {agentCard ? (
+            {loadingA2a && !agentCard ? (
+              <LoadingBlock label="Loading agent card…" />
+            ) : agentCard ? (
               <JsonBlock data={agentCard} maxHeightClass="max-h-[460px]" />
             ) : (
               <EmptyState compact title="Agent card unavailable" description="Could not read the node's A2A discovery card." />
@@ -661,7 +724,9 @@ export function ProtocolsView({ userRole, notify }: ProtocolsViewProps) {
                 ))}
               </div>
             ) : null}
-            {!mesh || mesh.events.length === 0 ? (
+            {loadingMesh && !mesh ? (
+              <LoadingBlock label="Loading mesh events…" />
+            ) : !mesh || mesh.events.length === 0 ? (
               <EmptyState compact title="No mesh events yet" description="Publish a JSON event on the left using a Zenoh-style key expression." />
             ) : (
               <div className="space-y-2 max-h-96 overflow-y-auto">
@@ -680,6 +745,142 @@ export function ProtocolsView({ userRole, notify }: ProtocolsViewProps) {
             )}
           </section>
         </div>
+      ) : null}
+
+      {/* Direct Links */}
+      {tab === 'links' ? (
+        <section className="octo-card p-5 space-y-4" {...tabPanelProps('protocols', 'links')}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-bold text-ink">Direct radio &amp; local links</h2>
+              <p className="text-xs text-muted">
+                Signed peer links over UDP, serial, Bluetooth, or TCP without a central broker.
+              </p>
+            </div>
+            <button type="button" className="octo-btn octo-btn-sm" onClick={() => void loadLinks()}>
+              <RefreshCw className="h-3.5 w-3.5" />
+              Refresh
+            </button>
+          </div>
+
+          {loadingLinks && !links && !linksError ? (
+            <LoadingBlock label="Loading direct link status…" />
+          ) : linksError ? (
+            <ErrorBanner
+              title="Could not load direct links"
+              message={linksError}
+              onRetry={() => void loadLinks()}
+            />
+          ) : !links || !links.enabled ? (
+            <EmptyState
+              compact
+              title="Direct links are disabled"
+              description="Configure a [links] section in your node TOML file or set OCTOPAI_LINKS_ENABLED=true to connect peers over local or radio links."
+            />
+          ) : (
+            <div className="space-y-4 text-xs">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div className="octo-inset p-3 space-y-1">
+                  <div className="text-muted">Status</div>
+                  <div>
+                    <StatusPill tone="good">Enabled</StatusPill>
+                  </div>
+                </div>
+                <div className="octo-inset p-3 space-y-1">
+                  <div className="text-muted">Local device</div>
+                  <div className="font-semibold text-ink">
+                    {links.device?.name || 'Unnamed device'}
+                  </div>
+                  {links.device?.id ? (
+                    <div className="font-mono text-[11px] text-muted truncate">{links.device.id}</div>
+                  ) : null}
+                </div>
+                <div className="octo-inset p-3 space-y-1">
+                  <div className="text-muted">Forwarded topics</div>
+                  <div className="font-mono text-ink">
+                    {(links.key_exprs ?? []).length > 0 ? links.key_exprs?.join(', ') : 'None'}
+                  </div>
+                </div>
+              </div>
+
+              {links.events ? (
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-6 text-center">
+                  <div className="octo-inset p-2.5">
+                    <div className="text-muted">Delivered</div>
+                    <div className="font-mono font-bold text-ink mt-0.5">{links.events.delivered}</div>
+                  </div>
+                  <div className="octo-inset p-2.5">
+                    <div className="text-muted">Received</div>
+                    <div className="font-mono font-bold text-ink mt-0.5">{links.events.received}</div>
+                  </div>
+                  <div className="octo-inset p-2.5">
+                    <div className="text-muted">Undelivered</div>
+                    <div className="font-mono font-bold text-ink mt-0.5">{links.events.undelivered}</div>
+                  </div>
+                  <div className="octo-inset p-2.5">
+                    <div className="text-muted">Missed</div>
+                    <div className="font-mono font-bold text-ink mt-0.5">{links.events.missed}</div>
+                  </div>
+                  <div className="octo-inset p-2.5">
+                    <div className="text-muted">Too large</div>
+                    <div className="font-mono font-bold text-ink mt-0.5">{links.events.too_large}</div>
+                  </div>
+                  <div className="octo-inset p-2.5">
+                    <div className="text-muted">Refused</div>
+                    <div className="font-mono font-bold text-ink mt-0.5">{links.events.refused}</div>
+                  </div>
+                </div>
+              ) : null}
+
+              {(links.peers ?? []).length === 0 ? (
+                <p className="text-xs text-muted">No direct peers are connected yet.</p>
+              ) : (
+                <div className="octo-table-wrap">
+                  <table className="octo-table">
+                    <thead>
+                      <tr>
+                        <th>Peer</th>
+                        <th>Role</th>
+                        <th>State</th>
+                        <th>Transports</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(links.peers ?? []).map((p) => (
+                        <tr key={p.id}>
+                          <td>
+                            <div className="font-semibold text-ink">{p.name}</div>
+                            <div className="font-mono text-[11px] text-muted">{p.id}</div>
+                          </td>
+                          <td><StatusPill tone="neutral">{p.role}</StatusPill></td>
+                          <td>
+                            <StatusPill tone={p.connected ? 'good' : 'warn'}>
+                              {p.connected ? (p.via_relay ? 'Connected via relay' : 'Connected') : 'Offline'}
+                            </StatusPill>
+                          </td>
+                          <td className="font-mono text-[11px]">
+                            {p.links.length === 0
+                              ? '—'
+                              : p.links
+                                  .map(
+                                    (l) =>
+                                      `${l.link} (${l.up ? 'up' : 'down'}${
+                                        typeof l.round_trip_ms === 'number'
+                                          ? `, ${formatMs(l.round_trip_ms)}`
+                                          : ''
+                                      })`,
+                                  )
+                                  .join(' · ')}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
+        </section>
       ) : null}
 
       {/* Voice Loop */}
@@ -768,7 +969,7 @@ export function ProtocolsView({ userRole, notify }: ProtocolsViewProps) {
                 <Play className="h-4 w-4" />
                 HTTP Probe
               </button>
-              <button type="button" className="octo-btn octo-btn-teal" disabled={wsState !== 'open'} onClick={sendWsTurn}>
+              <button type="button" className="octo-btn octo-btn-teal" disabled={wsState !== 'open' || !isOperator} onClick={sendWsTurn}>
                 Send WS Turn
               </button>
               <button type="button" className="octo-btn" disabled={wsState !== 'open'} onClick={sendWsPcm}>
@@ -784,7 +985,7 @@ export function ProtocolsView({ userRole, notify }: ProtocolsViewProps) {
               )}
             </div>
             {!isOperator ? (
-              <p className="text-[11px] text-muted">HTTP probe requires operator or admin role.</p>
+              <p className="text-[11px] text-muted">HTTP probe and WebSocket turns require operator or admin role.</p>
             ) : null}
 
             {voiceRes?.reply || voiceRes?.output_text || voiceRes?.selected_arm_name ? (

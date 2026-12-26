@@ -516,17 +516,22 @@ describe('IV&V regression suite', () => {
       unmount();
 
       const pView = render(<ProtocolsView userRole={role} notify={vi.fn()} />);
+      await waitFor(() => expect(screen.queryByText('Loading MCP catalog…')).toBeNull());
       fireEvent.click(screen.getByRole('tab', { name: /Voice Loop/i }));
       expect((screen.getByRole('button', { name: /HTTP Probe/i }) as HTMLButtonElement).disabled).toBe(true);
-      expect(screen.getByText(/HTTP probe requires operator or admin role/i)).toBeTruthy();
+      expect(screen.getByText(/HTTP probe and WebSocket turns require operator or admin role/i)).toBeTruthy();
       pView.unmount();
     }
 
     const opCodecs = render(<CodecsView userRole="operator" notify={vi.fn()} />);
+    await act(async () => {
+      await Promise.resolve();
+    });
     expect((screen.getByRole('button', { name: /Encode JSON/i }) as HTMLButtonElement).disabled).toBe(false);
     opCodecs.unmount();
 
     const opProto = render(<ProtocolsView userRole="operator" notify={vi.fn()} />);
+    await waitFor(() => expect(screen.queryByText('Loading MCP catalog…')).toBeNull());
     fireEvent.click(screen.getByRole('tab', { name: /Voice Loop/i }));
     expect((screen.getByRole('button', { name: /HTTP Probe/i }) as HTMLButtonElement).disabled).toBe(false);
     opProto.unmount();
