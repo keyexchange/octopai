@@ -162,9 +162,19 @@ pub async fn start(state: &SharedState) -> Result<()> {
         reliable_for: Duration::from_secs(config.reliable_secs),
         ..MeshConfig::default()
     };
+    let own = key.id();
     let (mesh, inbox) = Mesh::start_with(Node::new(key), links, mesh_config);
     let mut list = DeviceList::new(folder, fleet);
+    // Deleting the node's own certificate stops its links. That has to survive a restart, so the
+    // node starts removed, and its certificate in the folder enrols it again, now or later.
+    mesh.revoke(&own);
     list.refresh(&mesh)?;
+    if !mesh.certificates().iter().any(|c| c.id() == own) {
+        tracing::warn!(
+            device = %own,
+            "this node has no valid certificate of its own, so its links stay off until one is added"
+        );
+    }
 
     let counters = Arc::new(Counters::default());
     let service = LinkService {
