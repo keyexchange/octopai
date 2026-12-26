@@ -1,4 +1,4 @@
-// OctopAI v1.1.1 — Studio Entrypoint
+// OctopAI v2.0.0 — Studio Entrypoint
 // Authors: Ash Mozano (https://github.com/amozano), Lars Mæhlum (https://github.com/maehluml) — Apache-2.0
 
 import { StrictMode } from 'react';

@@ -1925,7 +1925,7 @@ mod usage_and_locality_tests {
 
     #[test]
     fn hardening_regressions_v1_1_0() {
-        assert_eq!(OCTOPAI_VERSION, "1.1.1");
+        assert_eq!(OCTOPAI_VERSION, "2.0.0");
 
         // [H-1] Query & fragment rejection, cleartext HTTP public IP rejection, and base path stripping.
         assert!(validate_upstream_url("https://api.openai.com/v1?key=abc", false).is_err());

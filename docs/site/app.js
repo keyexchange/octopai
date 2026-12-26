@@ -1,4 +1,4 @@
-/* OctopAI v1.1.1 — Interactive Documentation SPA Controller
+/* OctopAI v2.0.0 — Interactive Documentation SPA Controller
  * Authors: Ash Mozano (https://github.com/amozano), Lars Mæhlum (https://github.com/maehluml) | License: Apache-2.0
  * Strict CSP: zero inline scripts, zero raw HTML sinks, zero external CDNs.
  * All dynamic DOM and SVG nodes use createElement / createElementNS / textContent.
@@ -286,7 +286,7 @@
       const quorumReq = Number(d.bft_quorum_size ?? 6);
       const okQuorum = healthy >= quorumReq && d.ledger_balanced === true;
       liveDot.className = okQuorum ? "live-dot is-online" : "live-dot is-warn";
-      liveHeadline.textContent = `Connected to ${d.node_id} (${d.fabric_name || "fabric"}) · v${d.version || "1.1.1"} · ${d.tls_enabled ? "TLS 1.3 / 1.2" : "HTTP"}`;
+      liveHeadline.textContent = `Connected to ${d.node_id} (${d.fabric_name || "fabric"}) · v${d.version || "2.0.0"} · ${d.tls_enabled ? "TLS 1.3 / 1.2" : "HTTP"}`;
 
       const nId = document.getElementById("live-node-id");
       const nArms = document.getElementById("live-arms");
@@ -451,7 +451,7 @@
       ]),
       el("h4", { text: t.title }),
       el("div", { class: "kv-line" }, [el("strong", { text: "Blueprint v1 (Mar 2026)" }), t.blueprint]),
-      el("div", { class: "kv-line" }, [el("strong", { text: "OctopAI v1.1.1 (Dec 2026)" }), t.current]),
+      el("div", { class: "kv-line" }, [el("strong", { text: "OctopAI v2.0.0 (Dec 2026)" }), t.current]),
       el("div", { class: "kv-line" }, [el("strong", { text: "Workspace Scope" }), t.crates.join(" · ")]),
       el("div", { class: "callout", text: t.note })
     );

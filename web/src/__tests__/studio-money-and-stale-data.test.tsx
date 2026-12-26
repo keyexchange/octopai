@@ -1,4 +1,4 @@
-// OctopAI v1.1.1 — Studio regressions: blank prices, repeated submits, stale briefs, hidden errors
+// OctopAI v2.0.0 — Studio regressions: blank prices, repeated submits, stale briefs, hidden errors
 // Authors: Ash Mozano (https://github.com/amozano), Lars Mæhlum (https://github.com/maehluml) — Apache-2.0
 
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';

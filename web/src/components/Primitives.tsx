@@ -1,4 +1,4 @@
-// OctopAI v1.1.1 — Reusable UI primitives with strict runtime polarity & honest empty states
+// OctopAI v2.0.0 — Reusable UI primitives with strict runtime polarity & honest empty states
 // Authors: Ash Mozano (https://github.com/amozano), Lars Mæhlum (https://github.com/maehluml) — Apache-2.0
 
 import {

@@ -1,4 +1,4 @@
-# OctopAI v1.1.1 — Kubernetes Deployment Manifest
+# OctopAI v2.0.0 — Kubernetes Deployment Manifest
 # Single-node SQLite WAL deployment: all 8 BFT validator arms run in-process inside one pod.
 # IMPORTANT: Do NOT scale `replicas` above 1 behind `Service/octopai-api`. Each pod owns an
 # independent SQLite database; running multiple replicas splits sessions, CSRF tokens, users,
@@ -9,7 +9,7 @@ metadata:
   name: octopai
   labels:
     app.kubernetes.io/name: octopai
-    app.kubernetes.io/version: "1.1.1"
+    app.kubernetes.io/version: "2.0.0"
 spec:
   serviceName: octopai
   # Keep at 1: SQLite WAL state is per-pod and is not replicated between replicas.
@@ -34,8 +34,8 @@ spec:
       containers:
         - name: octopai-node
           # Prefix with your container registry and pin by digest for remote clusters
-          # (e.g., ghcr.io/<org>/octopai:1.1.1@sha256:<digest>).
-          image: octopai:1.1.1
+          # (e.g., ghcr.io/<org>/octopai:2.0.0@sha256:<digest>).
+          image: octopai:2.0.0
           imagePullPolicy: IfNotPresent
           args: ["--config", "/etc/octopai/production.toml"]
           ports:

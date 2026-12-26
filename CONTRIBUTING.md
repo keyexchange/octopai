@@ -1,6 +1,6 @@
 # Contributing to OctopAI
 
-**Authors:** [Ash Mozano](https://github.com/amozano) and [Lars Mæhlum](https://github.com/maehluml) · **Version:** `1.1.1` · **License:** [Apache-2.0](LICENSE)
+**Authors:** [Ash Mozano](https://github.com/amozano) and [Lars Mæhlum](https://github.com/maehluml) · **Version:** `2.0.0` · **License:** [Apache-2.0](LICENSE)
 
 > **TL;DR**
 > - Fork https://github.com/keyexchange/octopai, keep changes focused, and add tests for every behavior change.

@@ -1,4 +1,4 @@
-// OctopAI v1.1.1 — Slide-over Arm Inspector Drawer
+// OctopAI v2.0.0 — Slide-over Arm Inspector Drawer
 // Authors: Ash Mozano (https://github.com/amozano), Lars Mæhlum (https://github.com/maehluml) — Apache-2.0
 
 import { useEffect, useState } from 'react';

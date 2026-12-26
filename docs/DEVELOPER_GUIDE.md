@@ -1,6 +1,6 @@
 # Developer Guide
 
-**Authors:** [Ash Mozano](https://github.com/amozano) and [Lars Mæhlum](https://github.com/maehluml) · **Version:** `1.1.1` · **License:** [Apache-2.0](../LICENSE)
+**Authors:** [Ash Mozano](https://github.com/amozano) and [Lars Mæhlum](https://github.com/maehluml) · **Version:** `2.0.0` · **License:** [Apache-2.0](../LICENSE)
 
 > **TL;DR**
 > - OctopAI is an **9-crate [Rust](https://rustup.rs/) workspace** (`#![forbid(unsafe_code)]`, zero `build.rs`) paired with a **React 19 + Vite + Tailwind CSS v4 + TypeScript** Studio (`web/`, requires [Node.js](https://nodejs.org/en/download) `20.19+` or `22.12+` and [npm](https://docs.npmjs.com/downloading-and-installing-node-js-and-npm)) and a zero-dependency **Docs SPA** (`docs/site/`).

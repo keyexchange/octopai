@@ -1,4 +1,4 @@
-# OctopAI v1.1.1 — Two-Node Local & Optional Adapter Compose Stack
+# OctopAI v2.0.0 — Two-Node Local & Optional Adapter Compose Stack
 # Authors: Ash Mozano (https://github.com/amozano), Lars Mæhlum (https://github.com/maehluml)
 #
 # Primary (Podman: https://podman.io/docs/installation | Podman Compose: https://github.com/containers/podman-compose#installation):
@@ -29,7 +29,7 @@ services:
     build:
       context: .
       dockerfile: Containerfile
-    image: octopai:1.1.1
+    image: octopai:2.0.0
     container_name: octopai-alpha
     restart: unless-stopped
     ports:
@@ -59,7 +59,7 @@ services:
     build:
       context: .
       dockerfile: Containerfile
-    image: octopai:1.1.1
+    image: octopai:2.0.0
     container_name: octopai-beta
     depends_on:
       - octopai-alpha

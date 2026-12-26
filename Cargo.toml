@@ -13,7 +13,7 @@ members = [
 ]
 
 [workspace.package]
-version = "1.1.1"
+version = "2.0.0"
 edition = "2021"
 rust-version = "1.89"
 authors = [
@@ -30,14 +30,14 @@ unsafe_code = "forbid"
 all = { level = "warn", priority = -1 }
 
 [workspace.dependencies]
-octopai-crypto = { path = "crates/octopai-crypto", version = "1.1.1" }
-octopai-codec = { path = "crates/octopai-codec", version = "1.1.1" }
-octopai-bft = { path = "crates/octopai-bft", version = "1.1.1" }
-octopai-ledger = { path = "crates/octopai-ledger", version = "1.1.1" }
-octopai-memory = { path = "crates/octopai-memory", version = "1.1.1" }
-octopai-sandbox = { path = "crates/octopai-sandbox", version = "1.1.1" }
-octopai-fabric = { path = "crates/octopai-fabric", version = "1.1.1" }
-octopai-link = { path = "crates/octopai-link", version = "1.1.1" }
+octopai-crypto = { path = "crates/octopai-crypto", version = "2.0.0" }
+octopai-codec = { path = "crates/octopai-codec", version = "2.0.0" }
+octopai-bft = { path = "crates/octopai-bft", version = "2.0.0" }
+octopai-ledger = { path = "crates/octopai-ledger", version = "2.0.0" }
+octopai-memory = { path = "crates/octopai-memory", version = "2.0.0" }
+octopai-sandbox = { path = "crates/octopai-sandbox", version = "2.0.0" }
+octopai-fabric = { path = "crates/octopai-fabric", version = "2.0.0" }
+octopai-link = { path = "crates/octopai-link", version = "2.0.0" }
 
 aes-gcm = { version = "0.10", features = ["zeroize"] }
 anyhow = "1"

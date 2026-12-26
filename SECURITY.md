@@ -1,12 +1,12 @@
 # Security Policy & Threat Model
 
-**Authors:** [Ash Mozano](https://github.com/amozano) and [Lars Mæhlum](https://github.com/maehluml) · **Version:** `1.1.1` · **License:** [Apache-2.0](LICENSE)
+**Authors:** [Ash Mozano](https://github.com/amozano) and [Lars Mæhlum](https://github.com/maehluml) · **Version:** `2.0.0` · **License:** [Apache-2.0](LICENSE)
 
 > **TL;DR**
 > - **Report vulnerabilities privately** to `ash@keyexchange.org` with subject `[SECURITY] OctopAI`. Do not file public GitHub issues for unpatched flaws.
-> - **Supported version:** `1.1.x` receives security fixes (`1.0.x` users should upgrade to `1.1.1`).
+> - **Supported version:** `2.0.x` receives security fixes (`1.x` users should upgrade to `2.0.0`).
 > - **Core defenses:** `#![forbid(unsafe_code)]` across all 9 Rust crates, hybrid Ed25519 + FIPS 204 ML-DSA-65 signatures, Argon2id passwords, AES-256-GCM encrypted provider keys, `rustls` TLS 1.3 / 1.2, strict CSP, CSRF tokens, RBAC + workspace isolation, SSRF guards, and a zero-import fuel-metered [`wasmi`](https://github.com/wasmi-labs/wasmi) sandbox.
-> - **Known limits in `v1.1.1`:** OAuth2/OIDC SSO, WebAuthn MFA, live HIBP password lookups, and native [Firecracker](https://firecracker-microvm.github.io/) microVM orchestration are `PLANNED`, not yet built in.
+> - **Known limits in `v2.0.0`:** OAuth2/OIDC SSO, WebAuthn MFA, live HIBP password lookups, and native [Firecracker](https://firecracker-microvm.github.io/) microVM orchestration are `PLANNED`, not yet built in.
 
 ---
 
@@ -14,8 +14,8 @@
 
 | Version | Supported | Notes |
 |---|---|---|
-| `1.1.x` | Yes | Current release line (`1.1.1`, `2026-12-23`); includes `vite` `7.3.8` (CVE-2026-140097) and `lz4_flex` `0.11.7` (CVE-2026-32829) |
-| `1.0.x` | No | Superseded by `1.1.x` — upgrade |
+| `2.0.x` | Yes | Current release line (`2.0.0`, `2026-12-26`); includes `vite` `7.3.8` (CVE-2026-140097) and `lz4_flex` `0.11.7` (CVE-2026-32829) |
+| `1.x` | No | Superseded by `2.0.x` — upgrade |
 | `< 1.0.0` | No | Pre-release concept docs only |
 
 ---
@@ -51,7 +51,7 @@ flowchart TB
   CORE --> SSRF --> EXT
 ```
 
-| Threat | Boundary | Mitigation in `v1.1.1` | Status |
+| Threat | Boundary | Mitigation in `v2.0.0` | Status |
 |---|---|---|---|
 | Memory corruption / UB | Rust runtime | `#![forbid(unsafe_code)]` in all 9 workspace crates; zero `build.rs` scripts | `IMPLEMENTED` |
 | Credential stuffing / weak passwords | `/api/v1/auth/*` | Argon2id (19 MiB, t=2, p=1, unique 16-byte CSPRNG salt), 12–256 char policy, common-password rejection, per-client rate limiting (separate auth and API buckets; `X-Forwarded-For` honored only from `OCTOPAI_TRUSTED_PROXIES`). IPv6 clients are limited per `/64`. The limiter tracks at most 10,000 clients and makes room by dropping expired records first, then clients that still have allowance left (quietest first), and currently limited clients last, so a flood of addresses cannot lock new clients out. The limit is not exact under that pressure: records of clients below their limit can be dropped when the table is full, so a client that spreads its requests while thousands of other addresses arrive can exceed its limit. Changing a password ends that user's sessions and revokes their API keys. | `IMPLEMENTED` |
@@ -121,7 +121,7 @@ These limits apply when `[links]` is on. [docs/RADIO_LINKS.md](docs/RADIO_LINKS.
 - [ ] Generate a 32-byte random `OCTOPAI_MASTER_KEY` and store it in your secrets manager (never in a repo or container image layer).
 - [ ] Enable TLS 1.3 / 1.2 with `OCTOPAI_TLS_CERT` and `OCTOPAI_TLS_KEY` so cookies receive `__Host-` and `Secure` (setting `OCTOPAI_ENV=production` also enforces `Secure` `__Host-` cookies and HSTS unconditionally).
 - [ ] Complete `POST /api/v1/auth/setup` immediately on first boot over a private network (it returns `409 Conflict` once the first admin exists).
-- [ ] Keep `OCTOPAI_ALLOW_PRIVATE_UPSTREAMS=false` unless you intentionally connect to local Ollama, `llama.cpp`, or private-LAN peer nodes (or need to register private-LAN `qdrant`/`zenoh_rest`/MCP URLs, which are registration-only in `v1.1.1`).
+- [ ] Keep `OCTOPAI_ALLOW_PRIVATE_UPSTREAMS=false` unless you intentionally connect to local Ollama, `llama.cpp`, or private-LAN peer nodes (or need to register private-LAN `qdrant`/`zenoh_rest`/MCP URLs, which are registration-only in `v2.0.0`).
 - [ ] Configure `OCTOPAI_TRUSTED_PROXIES` only with exact reverse-proxy IP addresses when running behind a proxy that sets `X-Forwarded-For`.
 - [ ] Leave `security.allow_public_registration` off (the default) unless you want self-service sign-up. If you turn it on, set `security.max_registered_workspaces` to the number of workspaces you expect; each sign-up is an `operator` in its own workspace with a 10 KEX starter balance.
 - [ ] Restrict CORS to exact trusted origins (never `*`).

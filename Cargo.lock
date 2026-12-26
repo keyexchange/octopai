@@ -1812,7 +1812,7 @@ dependencies = [
 
 [[package]]
 name = "octopai-bft"
-version = "1.1.1"
+version = "2.0.0"
 dependencies = [
  "chrono",
  "octopai-crypto",
@@ -1824,7 +1824,7 @@ dependencies = [
 
 [[package]]
 name = "octopai-codec"
-version = "1.1.1"
+version = "2.0.0"
 dependencies = [
  "base64 0.22.1",
  "blake3",
@@ -1837,7 +1837,7 @@ dependencies = [
 
 [[package]]
 name = "octopai-crypto"
-version = "1.1.1"
+version = "2.0.0"
 dependencies = [
  "aes-gcm",
  "argon2",
@@ -1857,7 +1857,7 @@ dependencies = [
 
 [[package]]
 name = "octopai-fabric"
-version = "1.1.1"
+version = "2.0.0"
 dependencies = [
  "octopai-bft",
  "octopai-codec",
@@ -1873,7 +1873,7 @@ dependencies = [
 
 [[package]]
 name = "octopai-ledger"
-version = "1.1.1"
+version = "2.0.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -1885,7 +1885,7 @@ dependencies = [
 
 [[package]]
 name = "octopai-link"
-version = "1.1.1"
+version = "2.0.0"
 dependencies = [
  "bluer",
  "btleplug",
@@ -1905,7 +1905,7 @@ dependencies = [
 
 [[package]]
 name = "octopai-memory"
-version = "1.1.1"
+version = "2.0.0"
 dependencies = [
  "octopai-codec",
  "serde",
@@ -1914,7 +1914,7 @@ dependencies = [
 
 [[package]]
 name = "octopai-node"
-version = "1.1.1"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -1951,7 +1951,7 @@ dependencies = [
 
 [[package]]
 name = "octopai-sandbox"
-version = "1.1.1"
+version = "2.0.0"
 dependencies = [
  "chrono",
  "octopai-crypto",

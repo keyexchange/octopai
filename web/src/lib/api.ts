@@ -1,4 +1,4 @@
-// OctopAI v1.1.1 — Strict GET/POST API client with in-memory CSRF & HttpOnly cookies
+// OctopAI v2.0.0 — Strict GET/POST API client with in-memory CSRF & HttpOnly cookies
 // Authors: Ash Mozano (https://github.com/amozano), Lars Mæhlum (https://github.com/maehluml) — Apache-2.0
 
 import type {

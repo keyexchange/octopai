@@ -1,4 +1,4 @@
-// OctopAI v1.1.1 — Navigation registry & user-editable workbench starter inputs
+// OctopAI v2.0.0 — Navigation registry & user-editable workbench starter inputs
 // Authors: Ash Mozano (https://github.com/amozano), Lars Mæhlum (https://github.com/maehluml) — Apache-2.0
 // Note: These are purely optional input templates for interactive forms, never runtime telemetry.
 

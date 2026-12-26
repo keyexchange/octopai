@@ -1,4 +1,4 @@
-// OctopAI v1.1.1 — Cognitive Task Router Studio View
+// OctopAI v2.0.0 — Cognitive Task Router Studio View
 // Authors: Ash Mozano (https://github.com/amozano), Lars Mæhlum (https://github.com/maehluml) — Apache-2.0
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';

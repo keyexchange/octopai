@@ -1,12 +1,12 @@
 # KeyExchange.org Economics & Settlement
 
-**Authors:** [Ash Mozano](https://github.com/amozano) and [Lars Mæhlum](https://github.com/maehluml) · **Version:** `1.1.1` · **License:** [Apache-2.0](../LICENSE)
+**Authors:** [Ash Mozano](https://github.com/amozano) and [Lars Mæhlum](https://github.com/maehluml) · **Version:** `2.0.0` · **License:** [Apache-2.0](../LICENSE)
 
 > **TL;DR**
 > - OctopAI treats **accounting and provenance as core infrastructure**, not an afterthought. Every task, marketplace purchase, royalty, and BFT slash settles on an exact-integer **double-entry ledger** in **micro-KEX** (`1 KEX = 1,000,000 ukex`).
 > - **2-phase escrow** protects buyers from paying for failed or unfinalized work; **AP2 mandates** cap what autonomous agents may spend; **HTTP `402` (`x402`)** enables machine-to-machine purchases with zero human checkout.
 > - **Value-Add Products** link into a signed provenance DAG and automatically share a **5% combined royalty pool** with parent producers on every sale.
-> - **Scope clarity:** In `v1.1.1`, KEX is a node-local accounting unit with hybrid-signed **Merkle anchor export** (`GET /api/v1/ledger/anchor`). It does not embed a public blockchain node; automated [Substrate](https://docs.polkadot.com/develop/parachains/install-polkadot-sdk/)/Polkadot-SDK parachain relaying is `PLANNED` (`v1.4.x`).
+> - **Scope clarity:** In `v2.0.0`, KEX is a node-local accounting unit with hybrid-signed **Merkle anchor export** (`GET /api/v1/ledger/anchor`). It does not embed a public blockchain node; automated [Substrate](https://docs.polkadot.com/develop/parachains/install-polkadot-sdk/)/Polkadot-SDK parachain relaying is `PLANNED` (`v2.3.x`).
 
 ---
 
@@ -173,7 +173,7 @@ Try your own inputs in the interactive calculator inside the [Docs SPA](site/ind
 ## 8. BFT Stake, Slashing & External Merkle Anchoring
 
 - **Stake & slashing:** Each canonical arm bonds `10,000,000` ukex (`10.00 KEX`). Proven BFT equivocation (two conflicting Ed25519-signed votes in the same `(height, view, phase)`) slashes `min(2_000_000, stake_ukex)` (`2.00 KEX`) into `acct:slash-pool` and quarantines the arm.
-- **Substrate / Polkadot-SDK Merkle anchor export:** `GET /api/v1/ledger/anchor` hashes the ledger journal into a **BLAKE3 Merkle root** and signs the checkpoint with **both Ed25519 and FIPS 204 ML-DSA-65**. Operators can archive that JSON checkpoint, publish it to a transparency log, or submit it to an external Substrate/Polkadot-SDK pallet once the `v1.4.x` relayer ships.
+- **Substrate / Polkadot-SDK Merkle anchor export:** `GET /api/v1/ledger/anchor` hashes the ledger journal into a **BLAKE3 Merkle root** and signs the checkpoint with **both Ed25519 and FIPS 204 ML-DSA-65**. Operators can archive that JSON checkpoint, publish it to a transparency log, or submit it to an external Substrate/Polkadot-SDK pallet once the `v2.3.x` relayer ships.
 
 | Economic Component | Status | Notes |
 |---|---|---|
@@ -183,12 +183,12 @@ Try your own inputs in the interactive calculator inside the [Docs SPA](site/ind
 | HTTP `402` (`x402`) marketplace & 5% royalties | `IMPLEMENTED` | `kex-exact` scheme, server-enforced single-use nonce, 10-min expiry, stale-price `409` protection |
 | Dynamic pricing & BFT slashing (`2.00 KEX`) | `IMPLEMENTED` | Deterministic integer formulas above |
 | Hybrid-signed Merkle anchor export | `IMPLEMENTED` | `GET /api/v1/ledger/anchor` |
-| Automated Substrate / Polkadot-SDK parachain relayer | `PLANNED` | External chain settlement (`v1.4.x`) |
+| Automated Substrate / Polkadot-SDK parachain relayer | `PLANNED` | External chain settlement (`v2.3.x`) |
 | Fiat / stablecoin `x402` facilitator bridge | `PLANNED` | Optional external settlement adapter |
 
 <details>
 <summary><strong>Deep Dive: Note for Investors &amp; Compliance Teams</strong></summary>
 
-OctopAI `v1.1.1` is open-source **Apache-2.0** software. Nothing in this repository is a token sale, investment contract, or custody service. Inside an enterprise deployment, KEX works as an internal **chargeback and metering unit** (like cloud compute credits) with cryptographic auditability, bounded agent budgets, and verifiable lineage. External settlement adapters (such as a Substrate parachain or regulated payment rail) remain strictly opt-in and operator-governed.
+OctopAI `v2.0.0` is open-source **Apache-2.0** software. Nothing in this repository is a token sale, investment contract, or custody service. Inside an enterprise deployment, KEX works as an internal **chargeback and metering unit** (like cloud compute credits) with cryptographic auditability, bounded agent budgets, and verifiable lineage. External settlement adapters (such as a Substrate parachain or regulated payment rail) remain strictly opt-in and operator-governed.
 
 </details>

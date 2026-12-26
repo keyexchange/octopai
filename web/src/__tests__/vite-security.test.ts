@@ -1,5 +1,5 @@
 // @vitest-environment node
-// OctopAI v1.1.1 — Dependency security, preset URL, and metadata regression gates
+// OctopAI v2.0.0 — Dependency security, preset URL, and metadata regression gates
 // Authors: Ash Mozano (https://github.com/amozano), Lars Mæhlum (https://github.com/maehluml) — Apache-2.0
 
 import { describe, expect, it } from 'vitest';

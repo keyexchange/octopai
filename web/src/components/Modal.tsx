@@ -1,4 +1,4 @@
-// OctopAI v1.1.1 — Accessible in-app Modal, ConfirmModal & Drawer (zero native dialogs)
+// OctopAI v2.0.0 — Accessible in-app Modal, ConfirmModal & Drawer (zero native dialogs)
 // Authors: Ash Mozano (https://github.com/amozano), Lars Mæhlum (https://github.com/maehluml) — Apache-2.0
 
 import { useEffect, useRef, type ReactNode, type RefObject } from 'react';
