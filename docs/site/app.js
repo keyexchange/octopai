@@ -1106,7 +1106,7 @@
   renderWeights();
 
   // ---------- Chart 4: Live Client-Side TOON 1.0 Encoder ----------
-  // Follows encode_toon in crates/octopai-codec/src/lib.rs rule for rule:
+  // Follows try_encode_toon in crates/octopai-codec/src/lib.rs rule for rule:
   // object keys are written in ascending Unicode code point order (the order the
   // Rust encoder iterates its key-sorted map in), numbers are printed the way
   // serde_json prints them, and strings are quoted under the same conditions.

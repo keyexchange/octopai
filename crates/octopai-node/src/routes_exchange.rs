@@ -973,7 +973,8 @@ pub async fn purchase_product(
             .map_err(|e| ApiError::internal("buy_sales_upd", e))?;
 
             let payment_token =
-                sign_payment_token(&state.identity.ed25519, &id, &buyer, &entry.entry_hash);
+                sign_payment_token(&state.identity.ed25519, &id, &buyer, &entry.entry_hash)
+                    .map_err(|e| ApiError::internal("buy_token", e))?;
             let receipt_id = format!("rcp_{}", Uuid::new_v4().simple());
             let now = Utc::now().to_rfc3339();
             tx.execute(

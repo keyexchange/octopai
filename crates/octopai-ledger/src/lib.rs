@@ -92,15 +92,51 @@ pub struct LedgerEntry {
     pub created_at: String,
 }
 
-/// Compute the domain-separated `BLAKE3` v1 hash (`octopai.ledger.entry.v1`) for a ledger entry.
+/// Compute the domain-separated `BLAKE3` hash (`octopai.ledger.entry.v2`) for a ledger entry.
 ///
-/// # Hash Scope (v1)
-/// Commits to `(seq, id, debit_account, credit_account, amount_ukex, kind, memo, prev_hash, created_at)`.
-/// Optional reference metadata (`ref_id`, `mandate_id`) is intentionally outside the v1 hash
-/// preimage so existing 1.x ledgers remain verifiable without migration; committing those fields
-/// is deferred to a future schema v2.
+/// Every field that is stored and not derived from another is covered, including `ref_id` and
+/// `mandate_id`. An absent value and an empty one hash differently.
 #[allow(clippy::too_many_arguments)]
 pub fn compute_entry_hash(
+    seq: i64,
+    id: &str,
+    debit_account: &str,
+    credit_account: &str,
+    amount_ukex: i64,
+    kind: &str,
+    memo: &str,
+    ref_id: Option<&str>,
+    mandate_id: Option<&str>,
+    prev_hash: &str,
+    created_at: &str,
+) -> String {
+    let present = |v: Option<&str>| [u8::from(v.is_some())];
+    blake3_domain_hex(
+        "octopai.ledger.entry.v2",
+        &[
+            &seq.to_le_bytes(),
+            id.as_bytes(),
+            debit_account.as_bytes(),
+            credit_account.as_bytes(),
+            &amount_ukex.to_le_bytes(),
+            kind.as_bytes(),
+            memo.as_bytes(),
+            &present(ref_id),
+            ref_id.unwrap_or_default().as_bytes(),
+            &present(mandate_id),
+            mandate_id.unwrap_or_default().as_bytes(),
+            prev_hash.as_bytes(),
+            created_at.as_bytes(),
+        ],
+    )
+}
+
+/// Compute the hash that releases before 2.0.0 gave a ledger entry (`octopai.ledger.entry.v1`).
+///
+/// It leaves out `ref_id` and `mandate_id`. Use it only to check old entries: they keep their
+/// hash and signature, because receipts and exported anchors refer to them.
+#[allow(clippy::too_many_arguments)]
+pub fn compute_entry_hash_v1(
     seq: i64,
     id: &str,
     debit_account: &str,
@@ -149,6 +185,11 @@ pub struct LedgerInvariant {
     pub head_hash: String,
     pub chain_valid: bool,
     pub signatures_verified: usize,
+    /// Entries written by a release before 2.0.0, whose hash does not cover `ref_id` and
+    /// `mandate_id`. They are accepted anywhere in the chain: each needs the node's signature, and
+    /// refusing them would leave a node unready for good if 1.x ever ran on its database again.
+    #[serde(default)]
+    pub legacy_hash_entries: usize,
     pub issues: Vec<String>,
 }
 
@@ -163,6 +204,7 @@ pub fn verify_ledger(
     let mut total_credits: i128 = 0;
     let mut expected_prev = LEDGER_GENESIS_HASH.to_string();
     let mut sigs_verified = 0usize;
+    let mut legacy_hash_entries = 0usize;
     let mut replayed_balances: BTreeMap<&str, i128> = BTreeMap::new();
     let mut seen_entry_ids: BTreeSet<&str> = BTreeSet::new();
 
@@ -209,7 +251,7 @@ pub fn verify_ledger(
         if e.prev_hash != expected_prev {
             issues.push(format!("entry {} prev_hash mismatch", e.seq));
         }
-        let recomputed = compute_entry_hash(
+        let current = compute_entry_hash(
             e.seq,
             &e.id,
             &e.debit_account,
@@ -217,11 +259,30 @@ pub fn verify_ledger(
             e.amount_ukex,
             &e.kind,
             &e.memo,
+            e.ref_id.as_deref(),
+            e.mandate_id.as_deref(),
             &e.prev_hash,
             &e.created_at,
         );
-        if recomputed != e.entry_hash {
-            issues.push(format!("entry {} hash mismatch", e.seq));
+        // The two hashes use different domains, so an entry cannot pass as the other kind: a
+        // changed reference on a new entry matches neither.
+        if e.entry_hash != current {
+            let before_2_0 = compute_entry_hash_v1(
+                e.seq,
+                &e.id,
+                &e.debit_account,
+                &e.credit_account,
+                e.amount_ukex,
+                &e.kind,
+                &e.memo,
+                &e.prev_hash,
+                &e.created_at,
+            );
+            if e.entry_hash == before_2_0 {
+                legacy_hash_entries += 1;
+            } else {
+                issues.push(format!("entry {} hash mismatch", e.seq));
+            }
         }
         if verify_ed25519_hex(signer_pubkey_hex, e.entry_hash.as_bytes(), &e.signature_hex).is_ok()
         {
@@ -285,6 +346,7 @@ pub fn verify_ledger(
         head_hash: expected_prev,
         chain_valid: issues.is_empty(),
         signatures_verified: sigs_verified,
+        legacy_hash_entries,
         issues,
     }
 }
@@ -467,8 +529,7 @@ impl X402Challenge {
 /// Sign a compact x402 payment receipt token bound to `(product_id, buyer_account, entry_hash)`.
 ///
 /// Returns `Err(LedgerError::Crypto(_))` if any field is empty or contains the `|` delimiter.
-/// Prefer this function over [`sign_payment_token`] in new code.
-pub fn try_sign_payment_token(
+pub fn sign_payment_token(
     signer: &Ed25519Identity,
     product_id: &str,
     buyer_account: &str,
@@ -495,20 +556,6 @@ pub fn try_sign_payment_token(
     );
     let sig = signer.sign_hex(digest.as_bytes());
     Ok(B64.encode(format!("{product_id}|{buyer_account}|{entry_hash}|{sig}")))
-}
-
-/// Sign a compact x402 payment receipt token bound to `(product_id, buyer_account, entry_hash)`.
-///
-/// Returns an empty string if any field is empty or contains the `|` delimiter. Prefer
-/// [`try_sign_payment_token`] to receive a typed error instead; removing this infallible wrapper
-/// is deferred to the next major release.
-pub fn sign_payment_token(
-    signer: &Ed25519Identity,
-    product_id: &str,
-    buyer_account: &str,
-    entry_hash: &str,
-) -> String {
-    try_sign_payment_token(signer, product_id, buyer_account, entry_hash).unwrap_or_default()
 }
 
 pub fn verify_payment_token(
@@ -741,6 +788,8 @@ mod tests {
             10_000_000,
             "genesis",
             "init",
+            None,
+            None,
             LEDGER_GENESIS_HASH,
             &now,
         );
@@ -866,7 +915,7 @@ mod tests {
         );
 
         let id = Ed25519Identity::generate();
-        let tok = sign_payment_token(&id, "prod_1", "acct:op", "hash123");
+        let tok = sign_payment_token(&id, "prod_1", "acct:op", "hash123").unwrap();
         assert_eq!(
             verify_payment_token(&id.public_key_hex(), &tok, "prod_1"),
             Some(("acct:op".into(), "hash123".into()))
@@ -886,6 +935,8 @@ mod tests {
             10_000_000,
             "genesis",
             "init",
+            None,
+            None,
             LEDGER_GENESIS_HASH,
             &now,
         );
@@ -1092,6 +1143,8 @@ mod tests {
                 amt,
                 "transfer",
                 "m",
+                None,
+                None,
                 prev,
                 &now,
             );
@@ -1234,9 +1287,9 @@ mod tests {
         assert!(!verify_anchor(&bad_fp, &pk, &pq_pk));
 
         // H-2: x402 payment token rejects '|' inside fields and uses domain-prefixed digest
-        assert!(sign_payment_token(&id.ed25519, "prod|1", "acct:op", "hash1").is_empty());
-        assert!(sign_payment_token(&id.ed25519, "prod1", "acct|op", "hash1").is_empty());
-        assert!(sign_payment_token(&id.ed25519, "prod1", "acct:op", "hash|1").is_empty());
+        assert!(sign_payment_token(&id.ed25519, "prod|1", "acct:op", "hash1").is_err());
+        assert!(sign_payment_token(&id.ed25519, "prod1", "acct|op", "hash1").is_err());
+        assert!(sign_payment_token(&id.ed25519, "prod1", "acct:op", "hash|1").is_err());
         let legacy_payload = "prod1|acct:op|hash1";
         let legacy_sig = id.ed25519.sign_hex(legacy_payload.as_bytes());
         let legacy_tok = B64.encode(format!("{legacy_payload}|{legacy_sig}"));
@@ -1258,17 +1311,148 @@ mod tests {
     }
 
     #[test]
-    fn try_sign_payment_token_returns_error_on_empty_or_pipe_fields() {
+    fn sign_payment_token_returns_error_on_empty_or_pipe_fields() {
         let id = HybridIdentity::generate().unwrap();
         let pk = id.ed25519.public_key_hex();
-        let tok = try_sign_payment_token(&id.ed25519, "prd_1", "acct:op", "hash_abc").unwrap();
+        let tok = sign_payment_token(&id.ed25519, "prd_1", "acct:op", "hash_abc").unwrap();
         assert_eq!(
             verify_payment_token(&pk, &tok, "prd_1"),
             Some(("acct:op".to_string(), "hash_abc".to_string()))
         );
-        assert!(try_sign_payment_token(&id.ed25519, "", "acct:op", "hash_abc").is_err());
-        assert!(try_sign_payment_token(&id.ed25519, "prd_1", "", "hash_abc").is_err());
-        assert!(try_sign_payment_token(&id.ed25519, "prd_1", "acct:op", "").is_err());
-        assert!(try_sign_payment_token(&id.ed25519, "prd|1", "acct:op", "hash_abc").is_err());
+        assert!(sign_payment_token(&id.ed25519, "", "acct:op", "hash_abc").is_err());
+        assert!(sign_payment_token(&id.ed25519, "prd_1", "", "hash_abc").is_err());
+        assert!(sign_payment_token(&id.ed25519, "prd_1", "acct:op", "").is_err());
+        assert!(sign_payment_token(&id.ed25519, "prd|1", "acct:op", "hash_abc").is_err());
+    }
+
+    fn entry(seq: i64, prev: &str, refs: (Option<&str>, Option<&str>)) -> LedgerEntry {
+        LedgerEntry {
+            seq,
+            id: format!("tx_{seq}"),
+            debit_account: "acct:a".into(),
+            credit_account: "acct:b".into(),
+            amount_ukex: 5,
+            amount_kex: format_kex(5),
+            kind: "transfer".into(),
+            memo: "m".into(),
+            ref_id: refs.0.map(Into::into),
+            mandate_id: refs.1.map(Into::into),
+            prev_hash: prev.into(),
+            entry_hash: String::new(),
+            signature_hex: String::new(),
+            created_at: "2026-12-25T00:00:00+00:00".into(),
+        }
+    }
+
+    fn seal(mut e: LedgerEntry, signer: &Ed25519Identity, before_2_0: bool) -> LedgerEntry {
+        e.entry_hash = if before_2_0 {
+            compute_entry_hash_v1(
+                e.seq,
+                &e.id,
+                &e.debit_account,
+                &e.credit_account,
+                e.amount_ukex,
+                &e.kind,
+                &e.memo,
+                &e.prev_hash,
+                &e.created_at,
+            )
+        } else {
+            compute_entry_hash(
+                e.seq,
+                &e.id,
+                &e.debit_account,
+                &e.credit_account,
+                e.amount_ukex,
+                &e.kind,
+                &e.memo,
+                e.ref_id.as_deref(),
+                e.mandate_id.as_deref(),
+                &e.prev_hash,
+                &e.created_at,
+            )
+        };
+        e.signature_hex = signer.sign_hex(e.entry_hash.as_bytes());
+        e
+    }
+
+    fn accounts(moved: i64) -> Vec<Account> {
+        [("acct:a", -moved), ("acct:b", moved)]
+            .into_iter()
+            .map(|(id, balance)| Account {
+                id: id.into(),
+                label: id.into(),
+                kind: "reserve".into(),
+                workspace_id: "ws_default".into(),
+                balance_ukex: balance,
+                balance_kex: format_kex(balance),
+                allow_negative: true,
+                updated_at: String::new(),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn entries_from_before_2_0_stay_valid_and_new_ones_protect_their_references() {
+        let signer = Ed25519Identity::generate();
+        let key = signer.public_key_hex();
+        let e1 = seal(
+            entry(1, LEDGER_GENESIS_HASH, (Some("task_1"), None)),
+            &signer,
+            true,
+        );
+        let e2 = seal(
+            entry(2, &e1.entry_hash, (Some("task_2"), Some("man_1"))),
+            &signer,
+            false,
+        );
+        let e3 = seal(entry(3, &e2.entry_hash, (None, None)), &signer, false);
+        let chain = [e1, e2, e3];
+        let ok = verify_ledger(&accounts(15), &chain, &key);
+        assert!(ok.chain_valid, "{:?}", ok.issues);
+        assert_eq!((ok.legacy_hash_entries, ok.signatures_verified), (1, 3));
+
+        // Each change to a reference of a new entry shows, including absent against empty.
+        type Change = fn(&mut LedgerEntry);
+        let changes: [(usize, Change); 6] = [
+            (1, |e| e.ref_id = Some("task_9".into())),
+            (1, |e| e.ref_id = None),
+            (1, |e| e.mandate_id = Some("man_9".into())),
+            (1, |e| e.mandate_id = None),
+            (1, |e| std::mem::swap(&mut e.ref_id, &mut e.mandate_id)),
+            (2, |e| e.ref_id = Some(String::new())),
+        ];
+        for (n, (at, change)) in changes.into_iter().enumerate() {
+            let mut bad = chain.clone();
+            change(&mut bad[at]);
+            let r = verify_ledger(&accounts(15), &bad, &key);
+            assert_eq!(
+                r.issues,
+                [format!("entry {} hash mismatch", at + 1)],
+                "change {n}"
+            );
+        }
+        // Everything else about an old entry is protected as before.
+        let mut bad = chain.clone();
+        bad[0].memo = "changed".into();
+        assert!(!verify_ledger(&accounts(15), &bad, &key).chain_valid);
+        // Giving a new entry the old hash does not work without the node's key.
+        let mut bad = chain;
+        bad[2] = seal(bad[2].clone(), &Ed25519Identity::generate(), true);
+        assert!(!verify_ledger(&accounts(15), &bad, &key).chain_valid);
+    }
+
+    #[test]
+    fn stored_hashes_never_change() {
+        let e = entry(7, LEDGER_GENESIS_HASH, (Some("task_1"), Some("man_1")));
+        let signer = Ed25519Identity::generate();
+        assert_eq!(
+            seal(e.clone(), &signer, true).entry_hash,
+            "46246a2fefc3739faf0d3a1208dd08c28fadd67abc9a776e5a3febe11d200f84"
+        );
+        assert_eq!(
+            seal(e, &signer, false).entry_hash,
+            "bc50ed99ba03a11abb3eda58a58548c2a632e8cdf6327dcca6bc12e6cfba858c"
+        );
     }
 }

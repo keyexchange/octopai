@@ -22,7 +22,9 @@ use octopai_memory::{
     binary_quantize, decode_f32_blob, encode_f32_blob, item_tokens, search_memories,
     select_evictions, try_pack_archival, MemoryItem, MemorySearchResponse, MemoryStats, MemoryTier,
 };
-use octopai_sandbox::{execute_wasm, inspect_wasm, WasmModuleInfo, WasmRunRecord, MAX_WASM_BYTES};
+use octopai_sandbox::{
+    execute_wasm, inspect_wasm, validate_wasm_limits, WasmModuleInfo, WasmRunRecord, MAX_WASM_BYTES,
+};
 use rusqlite::{params, OptionalExtension};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -1299,6 +1301,8 @@ pub async fn exec_wasm_inner(
     let function = req.function;
     let fuel_limit = req.fuel_limit.unwrap_or(50_000);
     let max_pages = req.max_memory_pages.unwrap_or(4);
+    validate_wasm_limits(fuel_limit, max_pages)
+        .map_err(|e| ApiError::bad_request(e.to_string()))?;
     let ws = workspace_id.to_string();
     state
         .run_blocking(move |state| {
