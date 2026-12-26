@@ -113,7 +113,13 @@ sequenceDiagram
   N-->>B: 200 OK { product, content, receipt }
 ```
 
-Each `402` challenge uses `scheme: "kex-exact"`, `network` set to the node's configured `fabric_name` (for example `"keyexchange-local"`), a 16-byte CSPRNG `nonce`, and a 10-minute `expires_at` timestamp. Completed purchases return an Ed25519-signed `payment_token` bound to `(product_id, buyer_account_id, entry_hash)` (server-side single-use nonce tracking on `/purchase` is not yet enforced in `v1.1.1`).
+Each `402` challenge uses `scheme: "kex-exact"`, `network` set to the node's configured `fabric_name` (for example `"keyexchange-local"`), a 16-byte CSPRNG `nonce`, and a 10-minute `expires_at` timestamp. The server stores a BLAKE3 hash of each issued nonce bound to `(product_id, workspace_id, user_id, quoted_price_ukex, expires_at)` (bounded to 32 open challenges per user and 10,000 globally, with expired entries pruned automatically).
+
+`POST /api/v1/marketplace/products/{id}/purchase` requires `x402_nonce` and consumes it inside the same `IMMEDIATE` SQLite transaction as the ledger entries and receipt:
+- Missing, malformed, unknown, expired, or wrong-product nonces return `400`; nonces issued to another caller return `403`; replayed or concurrently raced nonces return `409`.
+- Failed purchases (for example, insufficient balance or an exceeded AP2 mandate) roll back the transaction without burning the nonce.
+- If the product's dynamic price rises before purchase, the server rejects the stale challenge with `409 Conflict` so a buyer is never charged more than quoted (they must request a fresh `402` challenge from `/access`). If the price falls, the buyer pays the lower current price.
+- Completed purchases return an Ed25519-signed `payment_token` bound to `(product_id, buyer_account_id, entry_hash)`.
 
 ---
 
@@ -173,7 +179,7 @@ Try your own inputs in the interactive calculator inside the [Docs SPA](site/ind
 | `i128` double-entry ledger & BLAKE3 chain | `IMPLEMENTED` | Built into `octopai-ledger` + SQLite WAL |
 | 2-phase escrow (hold / release / void) | `IMPLEMENTED` | Automatic on routed tasks |
 | AP2 spending mandates | `IMPLEMENTED` | Per-tx, total, category, TTL, revoke |
-| HTTP `402` (`x402`) marketplace & 5% royalties | `IMPLEMENTED` | `kex-exact` scheme, nonce & expiry |
+| HTTP `402` (`x402`) marketplace & 5% royalties | `IMPLEMENTED` | `kex-exact` scheme, server-enforced single-use nonce, 10-min expiry, stale-price `409` protection |
 | Dynamic pricing & BFT slashing (`2.00 KEX`) | `IMPLEMENTED` | Deterministic integer formulas above |
 | Hybrid-signed Merkle anchor export | `IMPLEMENTED` | `GET /api/v1/ledger/anchor` |
 | Automated Substrate / Polkadot-SDK parachain relayer | `PLANNED` | External chain settlement (`v1.4.x`) |

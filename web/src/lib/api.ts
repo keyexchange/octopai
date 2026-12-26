@@ -512,7 +512,7 @@ export const api = {
   },
   purchaseProduct: (
     id: string,
-    input: { buyer_account_id: string; mandate_id?: string; x402_nonce?: string },
+    input: { buyer_account_id: string; mandate_id?: string; x402_nonce: string },
   ) =>
     requestPost<ProductPurchaseResponse>(
       `/api/v1/marketplace/products/${encodeURIComponent(id)}/purchase`,

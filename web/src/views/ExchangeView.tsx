@@ -23,7 +23,7 @@ import {
   type TabDef,
 } from '../components/Primitives';
 import type { NotifyFn } from '../components/ToastHost';
-import { api, errorMessage } from '../lib/api';
+import { ApiError, api, errorMessage } from '../lib/api';
 import {
   clampPct,
   decodeBase64Json,
@@ -225,11 +225,13 @@ export function ExchangeView({ user, arms, onRefreshStatus, notify }: ExchangeVi
       if (res.kind === 'payment_required') {
         setChallengeModal({ product, challenge: res.challenge, headerRaw: res.headerRaw });
       } else {
+        setChallengeModal(null);
         setOpenedModal({
           title: product.title,
           content: res.data.content,
           receipt: res.data.receipt,
         });
+        void load();
       }
     } catch (err) {
       notify({ title: 'Access check failed', message: errorMessage(err), tone: 'bad' });
@@ -241,10 +243,39 @@ export function ExchangeView({ user, arms, onRefreshStatus, notify }: ExchangeVi
   const handlePurchase = async (product: Product, nonce?: string) => {
     setBusyId(product.id);
     try {
+      let challengeNonce = nonce;
+      if (!challengeNonce) {
+        const access = await api.accessProduct(product.id);
+        if (access.kind === 'granted') {
+          setOpenedModal({
+            title: product.title,
+            content: access.data.content,
+            receipt: access.data.receipt,
+          });
+          void load();
+          return;
+        }
+        const quoted = access.challenge.accepts?.[0]?.max_amount_required_ukex;
+        const displayed = productPriceUkex(product);
+        if (typeof quoted === 'number' && quoted > displayed) {
+          setChallengeModal({ product, challenge: access.challenge, headerRaw: access.headerRaw });
+          notify({
+            title: 'Price updated',
+            message: `Price increased to ${formatKexCompact(quoted)}. Confirm the new quote before paying.`,
+            tone: 'warn',
+          });
+          void load();
+          return;
+        }
+        challengeNonce = access.challenge.accepts?.[0]?.nonce;
+        if (!challengeNonce) {
+          throw new Error('Server did not return an x402 challenge nonce.');
+        }
+      }
       const res = await api.purchaseProduct(product.id, {
         buyer_account_id: buyerAccount,
         ...(buyerMandate ? { mandate_id: buyerMandate } : {}),
-        ...(nonce ? { x402_nonce: nonce } : {}),
+        x402_nonce: challengeNonce,
       });
       setChallengeModal(null);
       setOpenedModal({
@@ -262,6 +293,24 @@ export function ExchangeView({ user, arms, onRefreshStatus, notify }: ExchangeVi
       await Promise.all([load(), Promise.resolve(onRefreshStatus())]);
     } catch (err) {
       notify({ title: 'Purchase failed', message: errorMessage(err), tone: 'bad' });
+      if (nonce && err instanceof ApiError && (err.status === 409 || err.status === 400)) {
+        void load();
+        try {
+          const fresh = await api.accessProduct(product.id);
+          if (fresh.kind === 'payment_required') {
+            setChallengeModal({ product, challenge: fresh.challenge, headerRaw: fresh.headerRaw });
+          } else {
+            setChallengeModal(null);
+            setOpenedModal({
+              title: product.title,
+              content: fresh.data.content,
+              receipt: fresh.data.receipt,
+            });
+          }
+        } catch {
+          // Leave existing dialog open if refresh fails
+        }
+      }
     } finally {
       setBusyId(null);
     }
@@ -975,6 +1024,14 @@ export function ExchangeView({ user, arms, onRefreshStatus, notify }: ExchangeVi
             <div className="flex justify-end gap-2 pt-2">
               <button type="button" className="octo-btn" onClick={() => setChallengeModal(null)}>
                 Close
+              </button>
+              <button
+                type="button"
+                className="octo-btn"
+                disabled={busyId === challengeModal.product.id}
+                onClick={() => void handleTryAccess(challengeModal.product)}
+              >
+                Refresh Quote
               </button>
               <button
                 type="button"

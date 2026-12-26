@@ -433,8 +433,12 @@ async fn x402_ap2_royalties_mcp_a2a_ssrf_and_tenant_isolation() {
     .await;
     assert_eq!(st, StatusCode::PAYMENT_REQUIRED, "{body}");
     assert!(hdrs.get("payment-required").is_some());
+    let x402_nonce = serde_json::from_str::<Value>(&body).unwrap()["accepts"][0]["nonce"]
+        .as_str()
+        .unwrap()
+        .to_string();
 
-    // AP2 mandate too small -> 403 mandate_exceeded
+    // AP2 mandate too small -> 403 mandate_exceeded (must not burn the challenge nonce)
     let (st, _, body) = send(
         &app,
         Method::POST,
@@ -461,7 +465,7 @@ async fn x402_ap2_royalties_mcp_a2a_ssrf_and_tenant_isolation() {
         Method::POST,
         &format!("/api/v1/marketplace/products/{child_id}/purchase"),
         &ah,
-        Some(json!({"buyer_account_id": "acct:operator", "mandate_id": tiny_mid})),
+        Some(json!({"buyer_account_id": "acct:operator", "mandate_id": tiny_mid, "x402_nonce": x402_nonce})),
     )
     .await;
     assert_eq!(st, StatusCode::FORBIDDEN);
@@ -473,7 +477,7 @@ async fn x402_ap2_royalties_mcp_a2a_ssrf_and_tenant_isolation() {
         Method::POST,
         &format!("/api/v1/marketplace/products/{child_id}/purchase"),
         &ah,
-        Some(json!({"buyer_account_id": "acct:operator"})),
+        Some(json!({"buyer_account_id": "acct:operator", "x402_nonce": x402_nonce})),
     )
     .await;
     assert_eq!(st, StatusCode::OK, "{body}");

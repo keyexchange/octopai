@@ -200,6 +200,8 @@ describe('Memory, Sandbox, and Exchange views', () => {
         return jsonResponse({ product: prod, content: 'Full signed report', receipt: { id: 'rc-1' } });
       }
       if (url === '/api/v1/marketplace/products/prod-1/purchase') {
+        const body = JSON.parse(String(init?.body ?? '{}')) as { x402_nonce?: string };
+        expect(body.x402_nonce).toBe('n-1');
         purchased = true;
         return jsonResponse({
           receipt: { id: 'rc-1', royalty_ukex: 75_000 },
