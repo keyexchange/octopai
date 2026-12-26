@@ -1,10 +1,11 @@
 # Changelog
 
-**Authors:** [Ash Mozano](https://github.com/amozano) and [Lars Mæhlum](https://github.com/maehluml) · **Version:** `1.1.1` · **License:** [Apache-2.0](LICENSE)
+**Authors:** [Ash Mozano](https://github.com/amozano) and [Lars Mæhlum](https://github.com/maehluml) · **Version:** `2.0.0` · **License:** [Apache-2.0](LICENSE)
 
 All notable changes to **OctopAI** are recorded in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html).
 
 > **TL;DR**
+> - **`2.0.0` (2026-12-25)** has three breaking changes: buying a product now needs the single-use nonce from a `402` response, the node refuses to start if its config file has an unknown key, and API keys can no longer change a password. New are background tasks with cancel and safe retries, a daily limit on real spending, encrypted direct links between devices (**not yet tested on radio hardware**), trust scores that follow reviews, and Studio screens for them. Read the upgrade notes before updating a node or a client.
 > - **`1.1.1` (2026-12-23)** is a security and bug-fix release. Self-service registration is now off by default, task capability names and several per-workspace resources are limited, a password change revokes API keys, chain verification stays valid when validators are added, and the container build uses a Rust compiler new enough for the locked dependencies with all images pinned by digest. The Studio UI shows exact prices and gains keyboard and screen-reader fixes, and the docs site calculator and documentation are corrected to match the code. Read the upgrade notes before updating a node.
 > - **`1.1.0` (2026-12-22)** introduces detached task execution with crash recovery, atomic mandate reservations, fenced reference grounding, dated real-USD cost tracking, versioned append-only arm briefs, optional parallel multi-arm answer review, broad security and IV&V hardening, updated dependencies (`vite` `7.3.8`, `vitest`, `react` `19.1.10`, `lz4_flex` `0.11.7`), and Podman-first documentation and manifests.
 > - **`1.0.1` (2026-12-17)** is a security, correctness, UI accessibility, documentation, and deployment hardening patch release across the 8-crate Rust workspace (source edits in 6 crates; `octopai-memory` and `octopai-sandbox` version-bumped in lockstep), the React 19 Studio UI, the Docs SPA, and container/systemd/Kubernetes manifests.
@@ -15,15 +16,20 @@ All notable changes to **OctopAI** are recorded in this file. The format follows
 
 ## [Unreleased]
 
+---
+
+## [2.0.0] - 2026-12-25
+
 ### Upgrade Notes
 
-- **Strict configuration parsing (`deny_unknown_fields`):** Unknown or misspelled keys in TOML configuration files (`AppConfig` and every nested section) are now rejected fail-closed at startup instead of being silently ignored. Before upgrading, remove any stale or misspelled keys from your `production.toml` or custom config file.
-- **Password rotation requires a browser session:** `POST /api/v1/auth/password` now rejects `Authorization: Bearer oct_...` API keys with `403 Forbidden`, matching `POST /api/v1/auth/api-keys` and `/revoke`.
 - **Breaking API change (`POST /api/v1/marketplace/products/{id}/purchase`):** `x402_nonce` is now required and enforced server-side. Callers must first request a `402 Payment Required` challenge from `GET /api/v1/marketplace/products/{id}/access` and pass the returned `nonce` within 10 minutes. Missing, unknown, expired, or wrong-product nonces return `400`; nonces issued to another user or workspace return `403`; replayed nonces or dynamic price increases after the challenge return `409` (buyers are never charged more than the challenge stated). Nonces are stored BLAKE3-hashed in a new `x402_challenges` table (added automatically via the existing `migrate_v1_1` migration on startup; bounded to 32 open challenges/user and 10,000 total) and consumed in the same SQLite transaction as the ledger entries so failed purchases do not burn them.
+- **Breaking: strict configuration parsing (`deny_unknown_fields`):** Unknown or misspelled keys in TOML configuration files (`AppConfig` and every nested section) are now rejected fail-closed at startup instead of being silently ignored. Before upgrading, remove any stale or misspelled keys from your `production.toml` or custom config file.
+- **Breaking: password rotation requires a browser session:** `POST /api/v1/auth/password` now rejects `Authorization: Bearer oct_...` API keys with `403 Forbidden`, matching `POST /api/v1/auth/api-keys` and `/revoke`.
 - **Trusted proxies:** `::/0` and other wide IPv6 ranges in `trusted_proxies` no longer cover proxies that connect over IPv4. If you rely on that, list the IPv4 ranges separately (`0.0.0.0/0` covers all of them). Otherwise all clients behind such a proxy share one rate limit.
 - **Rate limits:** `OCTOPAI_RATE_LIMIT_PER_MINUTE=0` and `OCTOPAI_AUTH_RATE_LIMIT_PER_MINUTE=0` now stop the node at startup, as `0` in the config file already did. Values below 10 and 5, which used to be raised to those minimums, are now applied as written.
 - **Memory search:** queries over 8,192 bytes are refused (`400`; an error result over MCP). A search that finds no free slot within 5 seconds gets `429` (over MCP, an error result).
 - **Review verdicts:** an approval inside a code fence counts only if the fence is closed and labelled `json` or not labelled at all. Otherwise it counts as an abstention.
+- **Roadmap labels:** planned features move from `v1.2.x`, `v1.3.x`, and `v1.4.x` to `v2.1.x`, `v2.2.x`, and `v2.3.x`. Their content is unchanged.
 
 ### Added
 
@@ -282,9 +288,9 @@ Improvements adopted from a review comparing OctopAI with the *virtual-company* 
 ```mermaid
 flowchart LR
   B["Mar 2026 · Blueprint v1 (PDF)"] --> R["Dec 2026 · v1.0.0 Standalone Fabric"]
-  R --> N1["v1.2.x · STT/TTS, WebRTC, OIDC/MFA (PLANNED)"]
-  N1 --> N2["v1.3.x · Native Zenoh/Iggy & Multi-Node BFT (PLANNED)"]
-  N2 --> N3["v1.4.x · WASI 0.3, Firecracker & Parachain Relayer (PLANNED)"]
+  R --> N1["v2.1.x · STT/TTS, WebRTC, OIDC/MFA (PLANNED)"]
+  N1 --> N2["v2.2.x · Native Zenoh/Iggy & Multi-Node BFT (PLANNED)"]
+  N2 --> N3["v2.3.x · WASI 0.3, Firecracker & Parachain Relayer (PLANNED)"]
 ```
 
 See [docs/RESEARCH_2026.md](docs/RESEARCH_2026.md) for the rationale behind each technology selection between March and December 2026.

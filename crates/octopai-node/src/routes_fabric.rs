@@ -170,7 +170,7 @@ pub async fn create_arm(
                     "tier must be edge, core, enclave, or cloud.",
                 ));
             }
-            // Persisted-only metadata in v1.1.1; any future outbound dialer MUST use
+            // Persisted-only metadata in v2.0.0; any future outbound dialer MUST use
             // `octopai_fabric::resolve_and_pin_client` to prevent DNS rebinding SSRF.
             let endpoint = match req
                 .endpoint_url

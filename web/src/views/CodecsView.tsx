@@ -1,4 +1,4 @@
-// OctopAI v1.1.1 — TOON & Graphlink v2 Codecs Workbench
+// OctopAI v2.0.0 — TOON & Graphlink v2 Codecs Workbench
 // Authors: Ash Mozano (https://github.com/amozano), Lars Mæhlum (https://github.com/maehluml) — Apache-2.0
 
 import { useCallback, useEffect, useState } from 'react';

@@ -1,4 +1,4 @@
-# OctopAI v1.1.1 — Build, Test & Run Targets
+# OctopAI v2.0.0 — Build, Test & Run Targets
 # Authors: Ash Mozano (https://github.com/amozano), Lars Mæhlum (https://github.com/maehluml)
 
 VERSION := $(shell cat VERSION)

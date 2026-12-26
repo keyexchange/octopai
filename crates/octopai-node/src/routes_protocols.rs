@@ -290,7 +290,7 @@ pub async fn create_mcp_server(
             if name.is_empty() || name.len() > 80 {
                 return Err(ApiError::bad_request("Name must be 1 to 80 characters."));
             }
-            // Persisted-only registry entry in v1.1.1; any future outbound dialer MUST use
+            // Persisted-only registry entry in v2.0.0; any future outbound dialer MUST use
             // `octopai_fabric::resolve_and_pin_client` to prevent DNS rebinding SSRF.
             validate_upstream_url(&req.url, state.config.security.allow_private_upstreams)
                 .map_err(|e| ApiError::bad_request(e.to_string()))?;

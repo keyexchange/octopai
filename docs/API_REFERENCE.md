@@ -1,13 +1,13 @@
 # API Reference
 
-**Authors:** [Ash Mozano](https://github.com/amozano) and [Lars Mæhlum](https://github.com/maehluml) · **Version:** `1.1.1` · **License:** [Apache-2.0](../LICENSE)
+**Authors:** [Ash Mozano](https://github.com/amozano) and [Lars Mæhlum](https://github.com/maehluml) · **Version:** `2.0.0` · **License:** [Apache-2.0](../LICENSE)
 
 > **TL;DR**
 > - **Base URL:** `http://127.0.0.1:8080` (local HTTP) or `https://127.0.0.1:8443` (TLS 1.3 / 1.2).
 > - **Allowed HTTP methods:** `GET`, `HEAD`, `POST`, and `OPTIONS` only (`PUT`, `PATCH`, `DELETE`, and `TRACE` return `405`).
 > - **Auth:** Browser callers use `HttpOnly` session cookies + `X-CSRF-Token` on every `POST`. Machine-to-machine callers send `Authorization: Bearer oct_...` (if both Bearer and a session cookie are sent, Bearer takes precedence and skips CSRF validation).
 > - **No fake numbers:** When a node has zero finished task samples, latency percentiles are `null`. Example responses below illustrate schema shapes only.
-> - **Release note:** This reference tracks `1.1.1` plus `[Unreleased]` endpoints on `main` (`POST /api/v1/tasks`, `POST /api/v1/tasks/{id}/cancel`, `GET /api/v1/links`, and server-enforced `x402_nonce` on `/purchase`); see [CHANGELOG.md](../CHANGELOG.md).
+> - **Release note:** This reference tracks `2.0.0`. New in this release: `POST /api/v1/tasks`, `POST /api/v1/tasks/{id}/cancel`, `GET /api/v1/links`, and a required `x402_nonce` on `/purchase` (**breaking**); see [CHANGELOG.md](../CHANGELOG.md).
 
 ---
 
@@ -95,7 +95,7 @@ Illustrative idle-node response shape:
 ```json
 {
   "name": "OctopAI",
-  "version": "1.1.1",
+  "version": "2.0.0",
   "author": "Ash Mozano, Lars Mæhlum",
   "node_id": "node-alpha",
   "node_did": "did:key:z<base58btc>",
@@ -361,7 +361,7 @@ curl -sf -X POST http://127.0.0.1:8080/api/v1/marketplace/products/<product-id>/
 | `POST` | `/api/v1/voice/probe` | `operator+` | HTTP turn-latency probe (`{ transcript, stt_ms?, tts_ms? }`) compared against the 300 ms design budget |
 | `POST` | `/mcp` | `agent+` | MCP `2026-07-28` stateless JSON-RPC 2.0 (echoes `MCP-Protocol-Version` & `MCP-Thread-Id`) The `octopai_graphlink_delta` tool accepts at most 100 KB per text. An unsupported version returns `400` with error `-32022`. |
 | `GET` | `/api/v1/mcp/catalog` | `viewer+` | Built-in MCP tools/resources/prompts + registered `external_servers` `external_servers` is empty outside the default workspace. |
-| `POST` | `/api/v1/mcp/servers` | `admin` | Register external MCP HTTP server `{ name, url, description? }` (SSRF-validated; registration only in `v1.1.1`) |
+| `POST` | `/api/v1/mcp/servers` | `admin` | Register external MCP HTTP server `{ name, url, description? }` (SSRF-validated; registration only in `v2.0.0`) |
 | `POST` | `/a2a` | `agent+` | A2A `1.0` JSON-RPC 2.0 (`message/send`, `tasks/get`, `tasks/cancel`, `agent/authenticatedExtendedCard`) A failed `message/send` returns HTTP `200` with a JSON-RPC `error` object (`-32602` for bad input, `-32000` otherwise; the HTTP status and error code the REST API would have used are in `error.data`). Repeating a `message.messageId` returns the first task instead of running and charging again. |
 | `GET` | `/api/v1/peers` | `viewer+` | List registered federated peer nodes |
 | `POST` | `/api/v1/peers` | `admin` | Register remote `octopai-node` peer `{ name, url }` (SSRF-validated) |

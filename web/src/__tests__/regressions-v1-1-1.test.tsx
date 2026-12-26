@@ -1,4 +1,4 @@
-// OctopAI v1.1.1 — Regression tests for the 1.1.1 fixes (each fails without its fix)
+// OctopAI v2.0.0 — Regression tests for the 1.1.1 fixes (each fails without its fix)
 // Authors: Ash Mozano (https://github.com/amozano), Lars Mæhlum (https://github.com/maehluml) — Apache-2.0
 
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';

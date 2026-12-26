@@ -1,4 +1,4 @@
-// OctopAI v1.1.1 — Split-panel first-run setup & sign-in screen
+// OctopAI v2.0.0 — Split-panel first-run setup & sign-in screen
 // Authors: Ash Mozano (https://github.com/amozano), Lars Mæhlum (https://github.com/maehluml) — Apache-2.0
 
 import { useState, type FormEvent } from 'react';

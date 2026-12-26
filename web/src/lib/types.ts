@@ -1,4 +1,4 @@
-// OctopAI v1.1.1 — Canonical API & Domain Types
+// OctopAI v2.0.0 — Canonical API & Domain Types
 // Authors: Ash Mozano (https://github.com/amozano), Lars Mæhlum (https://github.com/maehluml) — Apache-2.0
 
 export type UserRole = 'admin' | 'operator' | 'agent' | 'viewer';

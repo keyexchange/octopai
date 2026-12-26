@@ -1,4 +1,4 @@
-// OctopAI v1.1.1 — Cmd/Ctrl+K Quick Command Palette
+// OctopAI v2.0.0 — Cmd/Ctrl+K Quick Command Palette
 // Authors: Ash Mozano (https://github.com/amozano), Lars Mæhlum (https://github.com/maehluml) — Apache-2.0
 
 import { useEffect, useMemo, useRef, useState } from 'react';

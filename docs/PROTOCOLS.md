@@ -1,6 +1,6 @@
 # Protocols & Wire Formats
 
-**Authors:** [Ash Mozano](https://github.com/amozano) and [Lars Mæhlum](https://github.com/maehluml) · **Version:** `1.1.1` · **License:** [Apache-2.0](../LICENSE)
+**Authors:** [Ash Mozano](https://github.com/amozano) and [Lars Mæhlum](https://github.com/maehluml) · **Version:** `2.0.0` · **License:** [Apache-2.0](../LICENSE)
 
 > **TL;DR**
 > - **Vertical tool/context wiring:** Stateless **MCP `2026-07-28`** over `POST /mcp` with `MCP-Protocol-Version` and `MCP-Thread-Id` correlation header echo and 8 built-in tools.
@@ -210,7 +210,7 @@ flowchart LR
   TTS --> TOT["Total Design Budget: 300 ms"]
 ```
 
-> **Note:** `octopai-node` `v1.1.1` does not bundle a neural STT or TTS model. Pair `/api/v1/voice/ws` with an external STT/TTS service (or browser Web Speech) for spoken audio; native Kyutai/Kokoro/Pulse/Lightning adapters and WebRTC are `PLANNED` for `v1.2.x`.
+> **Note:** `octopai-node` `v2.0.0` does not bundle a neural STT or TTS model. Pair `/api/v1/voice/ws` with an external STT/TTS service (or browser Web Speech) for spoken audio; native Kyutai/Kokoro/Pulse/Lightning adapters and WebRTC are `PLANNED` for `v2.1.x`.
 
 <details>
 <summary><strong>Deep Dive: Local 256-d Context-Delta Encoder</strong></summary>

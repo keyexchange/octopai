@@ -1,4 +1,4 @@
-// OctopAI v1.1.1 — Web Studio hardening & coverage tests (Quality & Costs, Direct Links, Background Tasks, WS gating, Validation, Loading)
+// OctopAI v2.0.0 — Web Studio hardening & coverage tests (Quality & Costs, Direct Links, Background Tasks, WS gating, Validation, Loading)
 // Authors: Ash Mozano (https://github.com/amozano), Lars Mæhlum (https://github.com/maehluml) — Apache-2.0
 
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';

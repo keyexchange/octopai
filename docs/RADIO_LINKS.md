@@ -1,6 +1,6 @@
 # Radio Links
 
-**Authors:** [Ash Mozano](https://github.com/amozano) and [Lars Mæhlum](https://github.com/maehluml) · **Version:** `1.1.1` (`[Unreleased]` on `main`) · **License:** [Apache-2.0](../LICENSE)
+**Authors:** [Ash Mozano](https://github.com/amozano) and [Lars Mæhlum](https://github.com/maehluml) · **Version:** `2.0.0` · **License:** [Apache-2.0](../LICENSE)
 
 > **TL;DR**
 > - `octopai-link` lets enrolled devices exchange encrypted messages directly, over several links at once. Losing one link moves traffic to another.

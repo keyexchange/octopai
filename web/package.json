@@ -1,9 +1,9 @@
 {
   "name": "octopai-studio",
-  "version": "1.1.1",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
-  "description": "OctopAI v1.1.1 Distributed Cognitive Fabric — Studio UI",
+  "description": "OctopAI v2.0.0 Distributed Cognitive Fabric — Studio UI",
   "author": "Ash Mozano (https://github.com/amozano)",
   "contributors": [
     "Lars Mæhlum (https://github.com/maehluml)"

@@ -1,14 +1,14 @@
-# OctopAI v1.1.1 — Multi-Stage Production Containerfile
+# OctopAI v2.0.0 — Multi-Stage Production Containerfile
 # Authors: Ash Mozano (https://github.com/amozano), Lars Mæhlum (https://github.com/maehluml)
 # License: Apache-2.0
 #
 # Primary build (Podman — https://podman.io/docs/installation):
-#   podman build --format docker -t octopai:1.1.1 -f Containerfile .
+#   podman build --format docker -t octopai:2.0.0 -f Containerfile .
 #   (`--format docker` preserves HEALTHCHECK metadata when building with Podman.)
 #   On macOS Podman where Alpine musl DNS stalls on `npm install`, pass `--dns 8.8.8.8`
 #   (or `make image CONTAINER_BUILD_FLAGS="--dns 8.8.8.8"`).
 # Backup build (Docker — https://docs.docker.com/get-started/get-docker/):
-#   docker build -t octopai:1.1.1 -f Containerfile .
+#   docker build -t octopai:2.0.0 -f Containerfile .
 #
 # Base images are pinned as tag@digest (the multi-arch index digest), so a rebuild pulls
 # the same image. To move to a newer one, change the tag, look up its digest, and replace
