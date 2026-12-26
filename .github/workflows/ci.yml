@@ -4,7 +4,6 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
 
 permissions:
   contents: read
@@ -32,7 +31,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: 1.100.1
-          components: ${{ matrix.os == 'ubuntu-latest' && 'rustfmt,clippy' || '' }}
+          components: ${{ matrix.os == 'ubuntu-latest' && 'rustfmt,clippy' || 'clippy' }}
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
@@ -41,7 +40,6 @@ jobs:
         run: cargo fmt --all -- --check
 
       - name: Run Clippy
-        if: matrix.os == 'ubuntu-latest'
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
       - name: Run workspace tests
@@ -50,6 +48,45 @@ jobs:
       - name: Build release binaries
         if: matrix.os == 'ubuntu-latest'
         run: cargo build --release --locked --bins
+
+  msrv:
+    name: Rust MSRV (1.89)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: "1.89"
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: msrv-1-89
+
+      - name: Check workspace against MSRV 1.89
+        run: cargo check --workspace --all-targets --locked
+
+  rust-coverage:
+    name: Rust coverage
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: 1.100.1
+          components: llvm-tools-preview
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: llvm-cov
+
+      - uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2.91.9
+        with:
+          tool: cargo-llvm-cov
+
+      - name: Measure Rust workspace coverage and enforce floor
+        run: cargo llvm-cov --workspace --locked --summary-only --fail-under-lines 85 --fail-under-regions 82 --fail-under-functions 72
 
   # The Bluetooth driver is off by default and needs a C library, so it gets a job of its own. There
   # is no adapter here: this shows that it compiles, not that it works.
@@ -69,10 +106,20 @@ jobs:
       - name: Install D-Bus headers
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libdbus-1-dev pkg-config
 
-      - name: Run Clippy and tests with the ble feature
+      - name: Run Clippy and tests with all features
         run: |
-          cargo clippy -p octopai-link --all-targets --all-features --locked -- -D warnings
+          cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
           cargo test -p octopai-link --all-features --locked
+
+  audit:
+    name: Dependency security audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          command: check advisories licenses bans sources
 
   web:
     name: Web and docs site
@@ -82,11 +129,15 @@ jobs:
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "22"
+          node-version: "22.24.0"
 
       - name: Install web dependencies
         working-directory: web
-        run: npm install --no-audit --no-fund
+        run: npm install --no-fund
+
+      - name: Audit npm dependencies
+        working-directory: web
+        run: npm audit --registry=https://registry.npmjs.org
 
       - name: Typecheck
         working-directory: web
@@ -96,7 +147,7 @@ jobs:
         working-directory: web
         run: npm run build
 
-      - name: Run tests with coverage
+      - name: Run tests with coverage thresholds
         working-directory: web
         run: npx vitest run --coverage
 
@@ -105,11 +156,48 @@ jobs:
           node --check docs/site/data.js
           node --check docs/site/app.js
 
-  hygiene:
-    name: Repository hygiene
+  container:
+    name: Container image and musl build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Build Containerfile (Node + Rust musl + Alpine runtime)
+        run: docker build -f Containerfile -t octopai:ci .
+
+      - name: Verify runtime image metadata, version, and fail-closed startup
+        run: |
+          set -euo pipefail
+          VER="$(tr -d '[:space:]' < VERSION)"
+          UID_OUT="$(docker run --rm --entrypoint id octopai:ci -u)"
+          test "$UID_OUT" = "10001"
+          HC="$(docker image inspect --format '{{json .Config.Healthcheck}}' octopai:ci)"
+          echo "Healthcheck: $HC"
+          test "$HC" != "null"
+          docker run --rm --entrypoint /usr/local/bin/octopai-node octopai:ci --version | grep -Fq "$VER"
+          docker run --rm --entrypoint /usr/local/bin/octopai-cli octopai:ci --version | grep -Fq "$VER"
+          set +e
+          ERR_OUT="$(docker run --rm octopai:ci 2>&1)"
+          RC=$?
+          set -e
+          if [ "$RC" -eq 0 ]; then
+            echo "ERROR: production container started without OCTOPAI_MASTER_KEY" >&2
+            exit 1
+          fi
+          echo "$ERR_OUT" | grep -Fq "OCTOPAI_MASTER_KEY" || {
+            echo "ERROR: container failed for an unexpected reason (missing OCTOPAI_MASTER_KEY error): $ERR_OUT" >&2
+            exit 1
+          }
+
+  hygiene:
+    name: Repository hygiene and manifests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: 1.100.1
 
       - name: Check container ignore parity
         run: diff -u .containerignore .dockerignore
@@ -119,3 +207,53 @@ jobs:
 
       - name: Check Cargo.lock matches manifests
         run: cargo metadata --locked --format-version 1 > /dev/null
+
+      - name: Check SemVer version lockstep
+        run: bash scripts/check-version-lockstep.sh
+
+      - name: Check unsafe_code forbid and zero build.rs invariants
+        run: |
+          set -euo pipefail
+          if [ -n "$(find crates -name 'build.rs')" ]; then
+            echo "ERROR: build.rs files are forbidden in workspace crates" >&2
+            find crates -name 'build.rs' >&2
+            exit 1
+          fi
+          python3 - <<'PY'
+          import glob, sys, tomllib
+
+          with open("Cargo.toml", "rb") as f:
+              root = tomllib.load(f)
+          ws_rust = root.get("workspace", {}).get("lints", {}).get("rust", {})
+          if ws_rust.get("unsafe_code") != "forbid":
+              sys.exit("ERROR: Cargo.toml [workspace.lints.rust] must set unsafe_code = \"forbid\"")
+
+          crates = sorted(glob.glob("crates/*/Cargo.toml"))
+          if not crates:
+              sys.exit("ERROR: no workspace crate Cargo.toml files found")
+          for path in crates:
+              with open(path, "rb") as f:
+                  data = tomllib.load(f)
+              if data.get("lints", {}).get("workspace") is not True:
+                  sys.exit(f"ERROR: {path} must set [lints] workspace = true")
+          print(f"Verified workspace unsafe_code=forbid lint inheritance across {len(crates)} crates.")
+          PY
+          for root in crates/*/src/lib.rs crates/octopai-node/src/main.rs crates/octopai-node/src/bin/octopai-cli.rs; do
+            grep -Fq '#![forbid(unsafe_code)]' "$root" || { echo "ERROR: $root missing #![forbid(unsafe_code)]" >&2; exit 1; }
+          done
+          if grep -rn 'allow(unsafe_code)' crates/; then
+            echo "ERROR: allow(unsafe_code) is forbidden" >&2
+            exit 1
+          fi
+
+      - name: Validate compose.yaml
+        run: docker compose -f compose.yaml config -q
+
+      - name: Validate deploy/kubernetes.yaml with kubeconform
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/kubeconform.tar.gz \
+            https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-linux-amd64.tar.gz
+          echo "9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883  /tmp/kubeconform.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/kubeconform.tar.gz -C /tmp kubeconform
+          /tmp/kubeconform -strict -summary deploy/kubernetes.yaml

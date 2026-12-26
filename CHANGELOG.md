@@ -51,6 +51,7 @@ All notable changes to **OctopAI** are recorded in this file. The format follows
 - **Memory search under load:** scoring no longer blocks other requests, and the number of searches that run at once is limited (one per CPU, from 2 to 8), so a burst of searches cannot use up the node's memory. Tasks wait for a free slot instead of failing.
 - **Leftover rollback journal:** a database with a rollback journal left by a crash is recovered at startup.
 - **Database file mode:** on Unix, the database file is set to `0600` before the identity keys are written to it, not after.
+- **Cryptography and web test dependencies:** upgraded `ed25519-dalek` to `3.0.0` (removing `curve25519-dalek 4.1.3` / `RUSTSEC-2026-0620` and standardizing on `curve25519-dalek 5.1.0`), moved `serde_json` to `[dev-dependencies]` in `octopai-bft`, upgraded web dev dependencies (`vitest` `5.1.2`, `@vitest/coverage-v8` `5.1.2`, `jsdom` `29.1.1`, `tailwindcss` `4.3.5`, `@tailwindcss/vite` `4.3.5`) to clear npm audit advisories, and added `cargo-deny`, `npm audit`, MSRV `1.89`, container build, manifest validation, version lockstep, and Rust/web coverage thresholds to CI.
 
 ---
 
