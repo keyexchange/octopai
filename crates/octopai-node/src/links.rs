@@ -11,12 +11,12 @@ use anyhow::{bail, Context, Result};
 use octopai_crypto::blake3_hex;
 use octopai_fabric::{key_expr_matches, validate_key_expr};
 use octopai_link::{
-    Certificate, DeviceId, DeviceKey, FleetPublic, Inbox, Link, LinkProfile, Mesh, MeshConfig,
-    Node, Priority, Received, RelayLimits, Role, SendError, StreamLink, UdpLink,
+    Certificate, DeviceId, DeviceKey, EnrolError, FleetPublic, Inbox, Link, LinkProfile, Mesh,
+    MeshConfig, Node, Priority, Received, RelayLimits, Role, SendError, StreamLink, UdpLink,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -164,7 +164,7 @@ pub async fn start(state: &SharedState) -> Result<()> {
     };
     let own = key.id();
     let (mesh, inbox) = Mesh::start_with(Node::new(key), links, mesh_config);
-    let mut list = DeviceList::new(folder, fleet);
+    let mut list = DeviceList::new(folder, fleet, own);
     // Deleting the node's own certificate stops its links. That has to survive a restart, so the
     // node starts removed, and its certificate in the folder enrols it again, now or later.
     mesh.revoke(&own);
@@ -275,21 +275,31 @@ pub fn read_device_key(path: &Path) -> Result<DeviceKey> {
 struct DeviceList {
     folder: PathBuf,
     fleet: FleetPublic,
+    /// This node. Its certificate goes first, so that no other file can take its name.
+    own: DeviceId,
     /// For each file: the hash of what was last read, and the device it enrolled.
     files: HashMap<PathBuf, (String, Option<DeviceId>)>,
+    /// Hashes of certificates that had expired by the clock when they were read.
+    expired: HashSet<String>,
 }
 
 impl DeviceList {
-    fn new(folder: PathBuf, fleet: FleetPublic) -> Self {
+    fn new(folder: PathBuf, fleet: FleetPublic, own: DeviceId) -> Self {
         Self {
             folder,
             fleet,
+            own,
             files: HashMap::new(),
+            expired: HashSet::new(),
         }
     }
 
     /// Bring the mesh into line with the folder. If the folder cannot be read, nothing changes.
     fn refresh(&mut self, mesh: &Mesh) -> Result<()> {
+        self.refresh_at(mesh, octopai_link::system_time())
+    }
+
+    fn refresh_at(&mut self, mesh: &Mesh, now: u64) -> Result<()> {
         let mut found = HashMap::new();
         let entries = std::fs::read_dir(&self.folder)
             .with_context(|| format!("cannot read {}", self.folder.display()))?;
@@ -314,28 +324,43 @@ impl DeviceList {
                 self.drop_device(mesh, id);
             }
         }
-        for (path, text) in found {
-            let Some(text) = text else { continue };
+        let mut found: Vec<_> = found
+            .into_iter()
+            .filter_map(|(path, text)| {
+                let text = text?;
+                let cert = serde_json::from_str::<Certificate>(&text);
+                let other = !cert.as_ref().is_ok_and(|c| c.id() == self.own);
+                Some((other, path, text, cert))
+            })
+            .collect();
+        found.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
+        for (_, path, text, cert) in found {
             let hash = blake3_hex(text.as_bytes());
             let known = self.files.get(&path);
-            if known.is_some_and(|(h, _)| *h == hash) {
+            // The clock may have been wrong when a certificate looked expired, so try it again.
+            let retry = self.expired.contains(&hash);
+            if known.is_some_and(|(h, _)| *h == hash) && !retry {
                 continue;
             }
             let before = known.and_then(|(_, id)| *id);
-            let cert = serde_json::from_str::<Certificate>(&text)
-                .map_err(anyhow::Error::from)
-                .and_then(|c| {
-                    c.verify(&self.fleet, octopai_link::system_time())?;
-                    Ok(c)
-                });
+            let cert = cert.map_err(anyhow::Error::from).and_then(|c| {
+                c.verify(&self.fleet, now)?;
+                Ok(c)
+            });
             let cert = match cert {
                 Ok(cert) => cert,
                 Err(e) => {
-                    tracing::warn!(path = %path.display(), "certificate not used: {e:#}");
+                    if e.downcast_ref() == Some(&EnrolError::Expired) {
+                        self.expired.insert(hash.clone());
+                    }
+                    if !retry {
+                        tracing::warn!(path = %path.display(), "certificate not used: {e:#}");
+                    }
                     self.files.insert(path, (hash, before));
                     continue;
                 }
             };
+            self.expired.remove(&hash);
             let id = cert.id();
             self.files.insert(path.clone(), (hash, Some(id)));
             if let Some(old) = before.filter(|old| *old != id) {
@@ -346,6 +371,11 @@ impl DeviceList {
                 Ok(id) => tracing::info!(path = %path.display(), device = %id, "device enrolled"),
                 Err(e) => {
                     tracing::warn!(path = %path.display(), "certificate not used: {e}");
+                    // It was allowed again above, which must not outlast the failure. Without
+                    // this, a node could use its links although it is not enrolled.
+                    if !mesh.certificates().iter().any(|c| c.id() == id) {
+                        mesh.revoke(&id);
+                    }
                     // Look at the file again next time, since the reason may be another file. A
                     // device that this file enrolled before stays tied to it, so that deleting
                     // the file still removes the device.
@@ -520,4 +550,36 @@ fn accept_event(state: &SharedState, message: Received) -> Result<(), &'static s
         )
         .map(|_| ())
         .ok_or("the event could not be stored")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use octopai_link::{system_time, FleetKey};
+
+    #[tokio::test]
+    async fn a_certificate_that_looked_expired_is_used_once_the_clock_is_right() {
+        let folder = std::env::temp_dir().join(format!("octopai_clock_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let (fleet, key) = (FleetKey::generate(), DeviceKey::generate());
+        let own = key.id();
+        let now = system_time();
+        let cert = fleet.issue("node-0", Role::Node, key.public(), now + 3_600);
+        std::fs::write(
+            folder.join("own.json"),
+            serde_json::to_string(&cert).unwrap(),
+        )
+        .unwrap();
+        let (mesh, _inbox) = Mesh::start(Node::new(key), Vec::new());
+        mesh.revoke(&own);
+        let mut list = DeviceList::new(folder.clone(), fleet.public(), own);
+        list.refresh_at(&mesh, now + 7_200).unwrap();
+        assert!(
+            mesh.certificates().is_empty(),
+            "the clock is two hours fast"
+        );
+        list.refresh_at(&mesh, now).unwrap();
+        assert_eq!(mesh.certificates().len(), 1);
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
 }

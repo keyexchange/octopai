@@ -603,3 +603,79 @@ async fn a_node_without_its_own_certificate_keeps_its_links_off_until_it_gets_on
     })
     .await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn another_device_with_the_same_name_does_not_replace_the_nodes_own_certificate() {
+    let pair = Pair::new();
+    let folder = |name: &str| {
+        let path = pair.folder.at(name);
+        std::fs::create_dir_all(&path).unwrap();
+        path
+    };
+    let (mine, theirs) = (folder("mine"), folder("theirs"));
+    for (from, to) in [("1", &mine), ("0", &theirs), ("1", &theirs)] {
+        let name = format!("{from}.json");
+        std::fs::copy(
+            pair.folder.at(&format!("certificates/{name}")),
+            to.join(&name),
+        )
+        .unwrap();
+    }
+    // The hardware that node 0 replaced had the same name, and its file was left behind.
+    let old = DeviceKey::generate();
+    let left = pair
+        .fleet
+        .issue("node-0", Role::Node, old.public(), system_time() + 3600);
+    let left_file = mine.join("0-old.json");
+    std::fs::write(&left_file, serde_json::to_string(&left).unwrap()).unwrap();
+    let start = async |i: usize, dir: &Path| {
+        let mut config = pair.config(i);
+        config.links.certificates_dir = Some(dir.to_path_buf());
+        let s = state(config);
+        links::start(&s).await.unwrap();
+        s
+    };
+    let a = start(0, &mine).await;
+    let b = start(1, &theirs).await;
+    let connected = |s: &SharedState| {
+        links_of(s)["peers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["connected"] == json!(true))
+    };
+
+    // Its own certificate arrives while the name is taken. It is not enrolled, so nothing may run.
+    let own = mine.join("0.json");
+    std::fs::copy(theirs.join("0.json"), &own).unwrap();
+    tokio::time::sleep(Duration::from_secs(9)).await;
+    assert_eq!(links_of(&a)["device"]["name"], json!(null));
+    assert!(!connected(&a) && !connected(&b), "links without enrolment");
+
+    std::fs::remove_file(&left_file).unwrap();
+    eventually("the links to come up", async || {
+        connected(&a) && connected(&b)
+    })
+    .await;
+    std::fs::remove_file(&own).unwrap();
+    eventually("the links to stop", async || !connected(&a)).await;
+}
+
+#[tokio::test]
+async fn at_startup_the_nodes_own_certificate_has_the_first_claim_to_its_name() {
+    for _ in 0..8 {
+        let pair = Pair::new();
+        let old = DeviceKey::generate();
+        let left = pair
+            .fleet
+            .issue("node-0", Role::Node, old.public(), system_time() + 3600);
+        std::fs::write(
+            pair.folder.at("certificates/0-old.json"),
+            serde_json::to_string(&left).unwrap(),
+        )
+        .unwrap();
+        let a = state(pair.config(0));
+        links::start(&a).await.unwrap();
+        assert_eq!(links_of(&a)["device"]["name"], "node-0");
+    }
+}

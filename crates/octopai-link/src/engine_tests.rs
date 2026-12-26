@@ -1377,7 +1377,7 @@ fn a_burst_of_forged_frames_does_not_hold_up_a_slow_relay_for_long() {
 
     // The first forged frame is being sent when the burst ends. It is finished, not cut off.
     let first = relay.engine.next_packet(0, t).unwrap();
-    let later = t + relay.engine.links[0].relay_wait;
+    let later = t + relay.engine.links[0].relay_wait();
     for p in forged(1_000, 4, 0, 10) {
         relay.engine.receive(0, b"", &p, later); // Stands for a real frame.
     }
@@ -1401,4 +1401,76 @@ fn only_relayed_frames_go_stale() {
     me.send(to, b"own", Priority::Normal, t).unwrap();
     me.links[0].drop_stale(t + ms(3_600_000));
     assert_eq!(me.links[0].lanes[NORMAL].len(), 1);
+}
+
+/// Seconds from queueing three relayed frames until the last is sent, on a link that is paced as
+/// `write_link` does it. `None` if it was dropped.
+fn relayed_after(rate: u32, packet_bytes: usize, sizes: [usize; 3], own: bool) -> Option<f64> {
+    let fleet = TestFleet::new(4);
+    let mut relay = fleet.start(3, &[(LinkProfile::slow("lora", rate), packet_bytes)]);
+    let ids: Vec<_> = fleet.keys.iter().map(DeviceKey::id).collect();
+    let t = Instant::now();
+    for (i, size) in sizes.into_iter().enumerate() {
+        let mut frame = vec![0u8; size];
+        frame[..3].copy_from_slice(&[1, 3, 4]);
+        frame[3..11].copy_from_slice(&ids[i % 2].0);
+        frame[11..19].copy_from_slice(&ids[2].0);
+        frame[30] = i as u8;
+        for p in Fragments::new([9, 9], i as u16, frame, packet_bytes).unwrap() {
+            relay.engine.receive(0, b"", &p, t);
+        }
+    }
+    assert_eq!(relay.engine.links[0].lanes[RELAY].len(), 3);
+    let largest = max_frame(packet_bytes).min(MAX_FRAME_BYTES);
+    let mut reassembly = Reassembly::new(MAX_FRAME_BYTES, Duration::from_secs(36_000));
+    let mut now = t;
+    let mut relayed = 0;
+    loop {
+        // This device's own large frames take turns with the relayed ones.
+        if own && relay.engine.links[0].lanes[NORMAL].is_empty() {
+            relay.engine.links[0].push(
+                NORMAL,
+                256,
+                Job {
+                    content: Content::Frame(vec![0xEE; largest]),
+                    tag: Tag::None,
+                    ends: (ids[3], ids[0]),
+                    relayed_at: None,
+                    under_way: None,
+                },
+            );
+        }
+        if relay.engine.links[0].lanes[RELAY].is_empty() {
+            return None;
+        }
+        let packet = relay.engine.next_packet(0, now)?;
+        now += Duration::from_secs_f64((packet.len() + STREAM_BYTES) as f64 / f64::from(rate));
+        if let Some(frame) = reassembly.add(b"", &packet, now) {
+            relayed += usize::from(frame[0] != 0xEE);
+            if relayed == 3 {
+                return Some((now - t).as_secs_f64());
+            }
+        }
+    }
+}
+
+#[test]
+fn a_real_frame_behind_large_ones_is_not_taken_for_stale() {
+    for (rate, packet_bytes) in [
+        (5, 200),
+        (20, 200),
+        (100, 200),
+        (130, 200),
+        (1_000, 200),
+        (100, 64),
+        (100, 32),
+    ] {
+        let full = max_frame(packet_bytes).min(MAX_FRAME_BYTES);
+        for sizes in [[full, 60, 60], [full, full, full]] {
+            let after = relayed_after(rate, packet_bytes, sizes, false);
+            assert!(after.is_some(), "{rate} B/s, {packet_bytes}: {sizes:?}");
+        }
+        let after = relayed_after(rate, packet_bytes, [full, 60, 60], true);
+        assert!(after.is_some(), "{rate} B/s, {packet_bytes}, with own");
+    }
 }

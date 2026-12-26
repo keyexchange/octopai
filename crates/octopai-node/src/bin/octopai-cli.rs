@@ -129,8 +129,7 @@ fn write_secret(path: &Path, text: &str) -> Result<()> {
     let mut file = options
         .open(path)
         .with_context(|| format!("cannot create {}", path.display()))?;
-    std::io::Write::write_all(&mut file, text.as_bytes())
-        .with_context(|| format!("cannot write {}", path.display()))
+    fill(&mut file, path, text)
 }
 
 /// Write a file that is not secret. Never replaces one.
@@ -140,8 +139,17 @@ fn write_new(path: &Path, text: &str) -> Result<()> {
         .create_new(true)
         .open(path)
         .with_context(|| format!("cannot create {}", path.display()))?;
-    std::io::Write::write_all(&mut file, text.as_bytes())
-        .with_context(|| format!("cannot write {}", path.display()))
+    fill(&mut file, path, text)
+}
+
+/// Write to a file that was just created. If that fails, for example on a full disk, remove it:
+/// half a key is of no use and would block the next try.
+fn fill(file: &mut std::fs::File, path: &Path, text: &str) -> Result<()> {
+    let written = std::io::Write::write_all(file, text.as_bytes()).and_then(|()| file.sync_all());
+    if written.is_err() {
+        let _ = std::fs::remove_file(path);
+    }
+    written.with_context(|| format!("cannot write {}", path.display()))
 }
 
 /// Run a `links` command on a thread with room for ML-DSA. Without optimization, its keys and
