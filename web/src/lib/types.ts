@@ -783,6 +783,7 @@ export interface LedgerVerifyResponse {
   entries_checked?: number;
   entries_count?: number;
   signatures_verified?: number;
+  legacy_hash_entries?: number;
   total_debits_ukex?: string | number;
   total_credits_ukex?: string | number;
   head_hash?: string;

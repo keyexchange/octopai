@@ -26,9 +26,9 @@ use wasmi::{
 pub const WASM_MAGIC: &[u8; 8] = b"\0asm\x01\0\0\0";
 /// Maximum uploaded `.wasm` binary size (`256 KiB`).
 pub const MAX_WASM_BYTES: usize = 256 * 1024;
-/// Minimum fuel budget accepted (or clamped to) by [`execute_wasm`].
+/// Minimum fuel budget accepted by [`execute_wasm`].
 pub const MIN_FUEL_LIMIT: u64 = 100;
-/// Maximum fuel budget accepted (or clamped to) by [`execute_wasm`].
+/// Maximum fuel budget accepted by [`execute_wasm`].
 pub const MAX_FUEL_LIMIT: u64 = 5_000_000;
 /// Minimum linear memory limit in 64 KiB WebAssembly pages (`1` = `64 KiB`).
 pub const MIN_MEMORY_PAGES: u32 = 1;
@@ -36,9 +36,7 @@ pub const MIN_MEMORY_PAGES: u32 = 1;
 pub const MAX_MEMORY_PAGES: u32 = 64; // 4 MiB
 const PAGE_BYTES: usize = 65_536;
 
-/// Validate execution limits explicitly without silently clamping out-of-range values.
-///
-/// Callers that prefer fail-closed rejection can invoke this before [`execute_wasm`].
+/// Check execution limits. [`execute_wasm`] does this itself and rejects a run outside them.
 pub fn validate_wasm_limits(fuel_limit: u64, max_memory_pages: u32) -> Result<(), SandboxError> {
     if !(MIN_FUEL_LIMIT..=MAX_FUEL_LIMIT).contains(&fuel_limit) {
         return Err(SandboxError::InvalidRequest(format!(
@@ -198,10 +196,9 @@ pub fn inspect_wasm(bytes: &[u8]) -> Result<Vec<WasmExportSig>, SandboxError> {
 
 /// Execute an exported integer/numeric function inside a fresh, isolated, fuel-metered store.
 ///
-/// Out-of-range limits are clamped to `MIN_FUEL_LIMIT..=MAX_FUEL_LIMIT` (`100..=5_000_000`) and
-/// `MIN_MEMORY_PAGES..=MAX_MEMORY_PAGES` (`1..=64`), and the effective clamped limits are recorded
-/// on the returned [`WasmRunRecord`]. Call [`validate_wasm_limits`] first if out-of-range inputs
-/// should be rejected instead of clamped.
+/// A run with limits outside `MIN_FUEL_LIMIT..=MAX_FUEL_LIMIT` (`100..=5_000_000`) or
+/// `MIN_MEMORY_PAGES..=MAX_MEMORY_PAGES` (`1..=64`) does not start. Its record has the status
+/// `rejected` and the limits that were asked for.
 pub fn execute_wasm(
     module_id: &str,
     wasm_bytes: &[u8],
@@ -213,8 +210,8 @@ pub fn execute_wasm(
     let start = Instant::now();
     let id = format!("wasm_{}", Uuid::new_v4().simple());
     let created_at = Utc::now().to_rfc3339();
-    let fuel = fuel_limit.clamp(MIN_FUEL_LIMIT, MAX_FUEL_LIMIT);
-    let pages = max_memory_pages.clamp(MIN_MEMORY_PAGES, MAX_MEMORY_PAGES);
+    let fuel = fuel_limit;
+    let pages = max_memory_pages;
 
     let reject = |msg: String| WasmRunRecord {
         id: id.clone(),
@@ -231,6 +228,9 @@ pub fn execute_wasm(
         created_at: created_at.clone(),
     };
 
+    if let Err(e) = validate_wasm_limits(fuel_limit, max_memory_pages) {
+        return reject(e.to_string());
+    }
     let (engine, module, _inspection) = match compile_and_inspect(wasm_bytes) {
         Ok(compiled) => compiled,
         Err(e) => return reject(e.to_string()),
@@ -696,7 +696,7 @@ mod tests {
     }
 
     #[test]
-    fn validate_wasm_limits_and_clamping_behavior() {
+    fn a_run_outside_the_limits_is_rejected_and_not_adjusted() {
         assert!(validate_wasm_limits(MIN_FUEL_LIMIT, MIN_MEMORY_PAGES).is_ok());
         assert!(validate_wasm_limits(MAX_FUEL_LIMIT, MAX_MEMORY_PAGES).is_ok());
         assert!(validate_wasm_limits(MIN_FUEL_LIMIT - 1, 1).is_err());
@@ -704,14 +704,16 @@ mod tests {
         assert!(validate_wasm_limits(1_000, 0).is_err());
         assert!(validate_wasm_limits(1_000, MAX_MEMORY_PAGES + 1).is_err());
 
-        // execute_wasm records the clamped limits when given out-of-range values.
         let mods = builtin_modules();
         let math = &mods[0].1;
-        let low = execute_wasm("octo-math", math, "gcd", &[12, 8], 1, 0);
-        assert_eq!(low.fuel_limit, MIN_FUEL_LIMIT);
-        assert_eq!(low.memory_pages_limit, MIN_MEMORY_PAGES);
-        let high = execute_wasm("octo-math", math, "gcd", &[12, 8], u64::MAX, 999);
-        assert_eq!(high.fuel_limit, MAX_FUEL_LIMIT);
-        assert_eq!(high.memory_pages_limit, MAX_MEMORY_PAGES);
+        for (fuel, pages) in [(1, 1), (1_000, 0), (u64::MAX, 1), (1_000, 999)] {
+            let run = execute_wasm("octo-math", math, "gcd", &[12, 8], fuel, pages);
+            assert_eq!((run.status.as_str(), run.result), ("rejected", None));
+            assert_eq!((run.fuel_limit, run.memory_pages_limit), (fuel, pages));
+            assert_eq!(run.fuel_consumed, 0);
+            assert!(run.error_message.unwrap().contains("must be between"));
+        }
+        let run = execute_wasm("octo-math", math, "gcd", &[12, 8], MAX_FUEL_LIMIT, 64);
+        assert_eq!(run.result, Some(vec![4]));
     }
 }

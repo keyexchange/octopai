@@ -27,8 +27,9 @@ pub const ACCT_OPERATOR: &str = "acct:operator";
 pub const ACCT_ESCROW: &str = "acct:escrow";
 pub const ACCT_SLASH_POOL: &str = "acct:slash-pool";
 
-/// Value of the `data_format` row in `node_meta`. Databases written by 1.0.x have no such row.
-pub const DATA_FORMAT: &str = "2";
+/// Value of the `data_format` row in `node_meta`. Databases written by 1.0.x have no such row,
+/// and 1.1.x wrote 2. From 3 on, ledger hashes also cover `ref_id` and `mandate_id`.
+pub const DATA_FORMAT: u32 = 3;
 
 /// Most memory items one workspace may store.
 pub const MAX_MEMORIES_PER_WORKSPACE: i64 = 2_000;
@@ -147,7 +148,8 @@ fn init_conn(conn: Connection, secret_box: &SecretBox) -> Result<(Connection, Hy
         "PRAGMA busy_timeout = 5000;
          PRAGMA trusted_schema = OFF;",
     )?;
-    // Check before enabling WAL so a refused 1.0 database file is not modified on disk.
+    // Check before enabling WAL so a refused database file is not modified on disk.
+    refuse_newer_database(&conn)?;
     refuse_unmigrated_1_0_database(&conn)?;
     conn.execute_batch(
         "PRAGMA journal_mode = WAL;
@@ -488,6 +490,32 @@ fn column_exists(conn: &Connection, table: &str, column: &str) -> Result<bool> {
         .any(|c| c == column))
 }
 
+/// Stop before touching a database that a newer release wrote. This one might not understand its
+/// ledger and would add entries that do not belong.
+fn refuse_newer_database(conn: &Connection) -> Result<()> {
+    if !table_exists(conn, "node_meta")? {
+        return Ok(());
+    }
+    let stamped: Option<String> = conn
+        .query_row(
+            "SELECT value FROM node_meta WHERE key = 'data_format'",
+            [],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let Some(stamped) = stamped else {
+        return Ok(());
+    };
+    match stamped.parse::<u32>() {
+        Ok(format) if format <= DATA_FORMAT => Ok(()),
+        _ => anyhow::bail!(
+            "this database has data format '{stamped}', and this release knows formats up to {DATA_FORMAT}. \
+             It was written by a newer OctopAI. Nothing was changed. Use that release, or restore a backup \
+             made before the upgrade."
+        ),
+    }
+}
+
 /// Stop before touching a database that OctopAI 1.0.x wrote and 1.1 has never opened.
 ///
 /// 1.1.0 changed how BFT blocks and spending mandates are signed, so 1.0.x blocks and mandates
@@ -531,8 +559,9 @@ fn refuse_unmigrated_1_0_database(conn: &Connection) -> Result<()> {
 /// Record the data format in `node_meta` so later releases can tell which release wrote the data.
 fn stamp_data_format(conn: &Connection) -> Result<()> {
     conn.execute(
-        "INSERT OR IGNORE INTO node_meta (key, value) VALUES ('data_format', ?1)",
-        params![DATA_FORMAT],
+        "INSERT INTO node_meta (key, value) VALUES ('data_format', ?1)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        params![DATA_FORMAT.to_string()],
     )?;
     Ok(())
 }
@@ -957,6 +986,8 @@ pub fn post_ledger_entry_in_tx(
         amount_ukex,
         kind,
         memo,
+        ref_id,
+        mandate_id,
         &prev_hash,
         &now,
     );

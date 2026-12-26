@@ -137,7 +137,7 @@ Run deterministic, zero-I/O WebAssembly actors inside `wasmi`:
 | `octo-hash` | `fnv1a_step(state, byte) -> i32`, `mix32(x) -> i32` | Fast non-cryptographic mixing |
 | `octo-spin-guard` | `infinite_loop(n) -> i32` | Proving runaway code stops cleanly with `out_of_fuel` |
 
-- Set `fuel_limit` (for example `50000`) and `max_memory_pages` (each Wasm page is 64 KiB; `4` pages = 256 KiB).
+- Set `fuel_limit` (for example `50000`) and `max_memory_pages` (each Wasm page is 64 KiB; `4` pages = 256 KiB). The allowed ranges are 100 to 5,000,000 fuel and 1 to 64 pages.
 - **Upload custom `.wasm`:** Up to `256 KiB`, base64-encoded. The server checks the `\0asm\x01\0\0\0` header, rejects any module declaring host imports, validates with `wasmi`, and displays exported signatures and the BLAKE3 digest.
 
 ### 2.7 Exchange (Ledger, AP2 Mandates & `x402` Marketplace)

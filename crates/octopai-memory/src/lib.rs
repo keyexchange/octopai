@@ -358,15 +358,6 @@ pub fn try_pack_archival(
     Ok((compressed, raw_json_len))
 }
 
-/// Pack a memory entry into TOON + LZ4 archival bytes, returning `(compressed_bytes, raw_json_bytes)`.
-///
-/// An entry whose TOON encoding exceeds `MAX_ARCHIVE_BYTES` cannot be archived. For such an
-/// entry this function returns an empty blob and `0`, which `unpack_archival_toon` rejects.
-/// Use `try_pack_archival` to get the error instead.
-pub fn pack_archival(title: &str, content: &str, tags: &[String]) -> (Vec<u8>, usize) {
-    try_pack_archival(title, content, tags).unwrap_or_default()
-}
-
 /// Unpack a TOON + LZ4 archival blob back into UTF-8 TOON string.
 pub fn unpack_archival_toon(blob: &[u8]) -> Result<String, CodecError> {
     let raw = lz4_decompress(blob, MAX_ARCHIVE_BYTES)?;
@@ -607,7 +598,7 @@ mod tests {
         assert_eq!(evicted, vec!["low".to_string()]);
 
         let (packed, raw_len) =
-            pack_archival("Title", &"repeated context ".repeat(30), &["tag".into()]);
+            try_pack_archival("Title", &"repeated context ".repeat(30), &["tag".into()]).unwrap();
         assert!(packed.len() < raw_len);
         let toon = unpack_archival_toon(&packed).unwrap();
         assert!(toon.contains("Title"));
@@ -663,11 +654,7 @@ mod tests {
         // try_pack_archival rejects oversized TOON payloads and uses compact JSON for raw_json_len.
         let huge = "a".repeat(MAX_ARCHIVE_BYTES + 128);
         assert!(try_pack_archival("t", &huge, &[]).is_err());
-        // The infallible wrapper reports the same condition as an empty blob that cannot be read back.
-        let (blob, raw_len) = pack_archival("t", &huge, &[]);
-        assert!(blob.is_empty());
-        assert_eq!(raw_len, 0);
-        assert!(unpack_archival_toon(&blob).is_err());
+        assert!(unpack_archival_toon(&[]).is_err());
         let (_, raw_len) = try_pack_archival("t", "body", &[]).unwrap();
         let compact_len =
             serde_json::to_string(&serde_json::json!({"title":"t","content":"body","tags":[]}))
