@@ -7,6 +7,7 @@
 > - **Horizontal peer delegation:** **A2A `1.0`** via `GET /.well-known/agent-card.json` and `POST /a2a` (opaque-peer task lifecycle).
 > - **Compact payloads:** Lossless **TOON `1.0`** for structured JSON and **Graphlink v2 (`GLK2`)** 26-byte-header binary frames for sparse quantized vector deltas (`f32`, `i8`, `bit1` + optional LZ4 + 8-byte BLAKE3 tag).
 > - **Messaging & voice:** Zenoh-style `*` / `**` key expressions and **16 kHz 16-bit mono PCM** WebSocket framing aligned to the **300 ms** design budget.
+> - **Direct links (optional):** 31-byte frame header, Noise `KK` handshake, and packets from 20 bytes for radios.
 
 ---
 
@@ -217,3 +218,65 @@ flowchart LR
 `POST /api/v1/codec/graphlink/context-delta` embeds `previous_text` and `current_text` using `octopai-codec`'s deterministic `EMBED_DIMS = 256` local encoder (`embed_text_local`), runs `graphlink_compress` on the pair, and computes a segment-level diff (`added_segments`, `removed_count`, `unchanged_count`, `text_raw_bytes`, `text_delta_bytes`, `text_saved_pct`, and `semantic_drift`). Because it is deterministic and local, it runs offline with zero external API charges; live external embedding and Qdrant collection sync are planned for a later release.
 
 </details>
+
+---
+
+## 7. Radio Link Frames
+
+Used by `octopai-link` between enrolled devices. Numbers are big-endian. See [RADIO_LINKS.md](RADIO_LINKS.md) for use and limits.
+
+### Frame (at most 4,096 bytes)
+
+| Offset | Size | Field | Notes |
+|---|---|---|---|
+| 0 | 1 | version | `1` |
+| 1 | 1 | kind | `1` hello, `2` reply, `3` message, `4` urgent message |
+| 2 | 1 | hops | How often it may still be forwarded, at most 4. Not authenticated |
+| 3 | 8 | source | Device ID: first 8 bytes of the BLAKE3 hash of its X25519 public key |
+| 11 | 8 | destination | Device ID |
+| 19 | 4 | session | Picked at random by the device that starts the handshake |
+| 23 | 8 | counter | Messages sent on this session. `0` in handshakes |
+| 31 | | body | Encrypted, with a 16-byte tag at the end |
+
+All header bytes except `hops` are authenticated: as associated data (with `hops` set to 0) for messages, and as part of the Noise prologue for the hello. A reply has to match the hello.
+
+### Handshake: `Noise_KK_25519_ChaChaPoly_BLAKE2s`
+
+The prologue is `octopai-link/1`, a zero byte, and the hello's header with `hops` set to 0.
+
+| Step | Bytes | Payload |
+|---|---|---|
+| Hello | 91 | Run ID (8, random at each start), hello number (4) |
+| Reply | 87 | Run ID of the responder (8) |
+| Proof | 47 | An empty message on the new session. The responder does not use the session before something has arrived on it |
+
+While a session works, the hello and reply that renew it travel inside it, as messages of type `6`. They go in the open only for a first contact, after a silence, or when renewal inside the session has had no answer for half the time a handshake may take (15 seconds on fast links).
+
+### Messages (after decryption)
+
+| First byte | Content |
+|---|---|
+| none | Proof of the sender |
+| `1` / `2` | Probe / its answer: number (4) |
+| `3` | Best effort: message number (8), payload |
+| `4` | Reliable: message number (8), payload |
+| `5` | Acknowledgement: message number (8) |
+| `6` | A hello or reply frame for the session that will replace this one |
+
+`0x80` is added to the first byte when the message may have come through relays, so that the answer may go back the same way.
+
+### Packets
+
+| Size | Field |
+|---|---|
+| 2 | Sender tag, random for each link and start |
+| 2 | Frame number |
+| 1 | Index of this part |
+| 1 | Number of parts, 1 to 255 |
+| | Part of the frame |
+
+On a byte stream, each packet is sent as `0x00`, then the COBS coding of length (2), packet and CRC-32 (4), then `0x00`.
+
+### Certificate
+
+JSON with `name`, `role`, `device` (public key in hex), `expires` (Unix seconds) and a hybrid `signature`. The signature covers `octopai-link certificate v1`, a zero byte, the name and the role (each after its length in 8 bytes), the public key (32) and the expiry (8).

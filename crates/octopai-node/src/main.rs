@@ -175,6 +175,9 @@ async fn main() -> Result<()> {
     let listener = TcpListener::bind(addr)
         .await
         .with_context(|| format!("failed to bind {addr}"))?;
+    octopai_node::links::start(&state)
+        .await
+        .context("failed to start links")?;
 
     if let Some((cert_path, key_path)) = tls_paths {
         let tls_cfg = load_tls_config(&cert_path, &key_path)?;

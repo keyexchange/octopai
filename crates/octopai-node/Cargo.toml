@@ -33,6 +33,7 @@ octopai-codec.workspace = true
 octopai-crypto.workspace = true
 octopai-fabric.workspace = true
 octopai-ledger.workspace = true
+octopai-link = { workspace = true, features = ["serial-port"] }
 octopai-memory.workspace = true
 octopai-sandbox.workspace = true
 reqwest.workspace = true

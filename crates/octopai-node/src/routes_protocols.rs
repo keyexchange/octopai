@@ -147,6 +147,24 @@ pub async fn mesh_publish(
     Ok((StatusCode::CREATED, Json(json!({ "event": ev }))))
 }
 
+/// Direct links to other nodes. They belong to the node as a whole, so only the default workspace
+/// may see them.
+pub async fn links_status(
+    State(state): State<SharedState>,
+    headers: HeaderMap,
+) -> ApiResult<Json<Value>> {
+    let user = authenticate(&state, &headers, Role::Viewer, false)?;
+    if user.workspace_id != db::DEFAULT_WORKSPACE {
+        return Err(ApiError::forbidden(
+            "Only members of the node's default workspace can see its links.",
+        ));
+    }
+    Ok(Json(match state.links.get() {
+        Some(links) => links.status(&state.config.links),
+        None => json!({ "enabled": false }),
+    }))
+}
+
 pub async fn sse_events(
     State(state): State<SharedState>,
     headers: HeaderMap,

@@ -5,6 +5,7 @@
 pub mod config;
 pub mod db;
 pub mod error;
+pub mod links;
 pub mod pipeline;
 pub mod routes_auth;
 pub mod routes_exchange;
@@ -174,6 +175,7 @@ pub fn build_router(state: SharedState) -> Router {
         // Mesh, SSE, MCP, A2A, Peers, Providers, Voice
         .route("/api/v1/mesh/events", get(routes_protocols::mesh_events))
         .route("/api/v1/mesh/publish", post(routes_protocols::mesh_publish))
+        .route("/api/v1/links", get(routes_protocols::links_status))
         .route("/api/v1/events", get(routes_protocols::sse_events))
         .route("/mcp", post(routes_protocols::mcp_endpoint))
         .route("/api/v1/mcp/catalog", get(routes_protocols::mcp_catalog))

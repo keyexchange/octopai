@@ -68,7 +68,7 @@ node --check docs/site/data.js
 node --check docs/site/app.js
 ```
 
-When running on a host that restricts executing newly compiled Rust binaries, run workspace tests inside Podman with `make test-rust-podman` (see [docs/DEVELOPER_GUIDE.md](docs/DEVELOPER_GUIDE.md) for details and the full 8-crate map).
+When running on a host that restricts executing newly compiled Rust binaries, run workspace tests inside Podman with `make test-rust-podman` (see [docs/DEVELOPER_GUIDE.md](docs/DEVELOPER_GUIDE.md) for details and the full 9-crate map).
 
 ### Maintainer Workflow (Jujutsu / `jj`)
 
