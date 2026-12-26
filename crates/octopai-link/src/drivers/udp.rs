@@ -4,6 +4,7 @@ use crate::link::{BoxFuture, Link, LinkProfile, Packet};
 use socket2::{Domain, Protocol, Socket, Type};
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::time::Duration;
 use tokio::net::UdpSocket;
 use tokio::sync::Mutex;
 
@@ -12,6 +13,9 @@ const PACKET_BYTES: usize = 1200;
 /// Larger than any datagram. With less, Windows reports an error for a longer one, and anyone
 /// could keep the link busy with errors.
 const BUFFER_BYTES: usize = 65_536;
+/// Maximum time spent trying to transmit to a single UDP target so one stalled peer cannot
+/// consume the caller's entire send budget and starve subsequent targets.
+const PER_TARGET_SEND_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// Sends every packet to a fixed set of addresses, and receives from anyone.
 ///
@@ -109,11 +113,23 @@ impl Link for UdpLink {
 
     fn send<'a>(&'a self, packet: &'a [u8]) -> BoxFuture<'a, io::Result<()>> {
         Box::pin(async move {
-            // One unreachable device must not keep the packet from the others.
+            // One unreachable or stalled target must not keep the packet from reaching the others.
             let mut result = Ok(());
             for target in &self.targets {
-                if let Err(e) = self.socket.send_to(packet, target).await {
-                    result = Err(e);
+                match tokio::time::timeout(
+                    PER_TARGET_SEND_TIMEOUT,
+                    self.socket.send_to(packet, target),
+                )
+                .await
+                {
+                    Ok(Ok(_)) => {}
+                    Ok(Err(e)) => result = Err(e),
+                    Err(_) => {
+                        result = Err(io::Error::new(
+                            io::ErrorKind::TimedOut,
+                            format!("UDP send to {target} timed out"),
+                        ));
+                    }
                 }
             }
             result
@@ -142,5 +158,39 @@ impl Link for UdpLink {
                 }
             }
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn send_delivers_to_every_configured_target() {
+        let rx1 = UdpLink::bind("rx1", "127.0.0.1:0".parse().unwrap(), vec![])
+            .await
+            .unwrap();
+        let rx2 = UdpLink::bind("rx2", "127.0.0.1:0".parse().unwrap(), vec![])
+            .await
+            .unwrap();
+        let tx = UdpLink::bind(
+            "tx",
+            "127.0.0.1:0".parse().unwrap(),
+            vec![rx1.local_addr().unwrap(), rx2.local_addr().unwrap()],
+        )
+        .await
+        .unwrap();
+
+        tx.send(b"multi-target-ping").await.unwrap();
+        let p1 = tokio::time::timeout(Duration::from_secs(1), rx1.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        let p2 = tokio::time::timeout(Duration::from_secs(1), rx2.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(p1.data, b"multi-target-ping");
+        assert_eq!(p2.data, b"multi-target-ping");
     }
 }

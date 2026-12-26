@@ -9,7 +9,7 @@
 #![forbid(unsafe_code)]
 
 use octopai_bft::FaultMode;
-use octopai_codec::{encode_toon, estimate_tokens};
+use octopai_codec::estimate_tokens;
 use octopai_crypto::blake3_hex;
 use octopai_memory::MemorySearchHit;
 use serde::{Deserialize, Serialize};
@@ -526,8 +526,8 @@ pub fn execute_local_kernel(
 
     let ctx_summary = match context_json {
         Some(v) => {
-            let toon = encode_toon(v);
             let raw = serde_json::to_string(v).unwrap_or_default();
+            let toon = octopai_codec::try_encode_toon(v).unwrap_or_else(|_| raw.clone());
             format!(
                 "Attached context: {} JSON bytes -> {} TOON bytes.",
                 raw.len(),
@@ -594,7 +594,8 @@ pub fn execute_local_kernel(
         "key_terms": top_terms,
         "memories_matched": mem_lines.len(),
     });
-    let toon = encode_toon(&structured);
+    let toon =
+        octopai_codec::try_encode_toon(&structured).unwrap_or_else(|_| structured.to_string());
     (format!("local-kernel:{}", arm.id), text, toon)
 }
 

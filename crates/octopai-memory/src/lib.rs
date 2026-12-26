@@ -11,8 +11,8 @@
 #![forbid(unsafe_code)]
 
 use octopai_codec::{
-    cosine_similarity, embed_text_local, encode_toon, estimate_tokens, lz4_compress,
-    lz4_decompress, CodecError, EMBED_DIMS,
+    cosine_similarity, embed_text_local, estimate_tokens, lz4_compress, lz4_decompress, CodecError,
+    EMBED_DIMS,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -346,7 +346,8 @@ pub fn try_pack_archival(
     let raw_json_len = serde_json::to_string(&val)
         .map(|s| s.len())
         .unwrap_or(content.len());
-    let toon = encode_toon(&val);
+    let toon = octopai_codec::try_encode_toon(&val)
+        .map_err(|e| CodecError::InvalidPacket(format!("toon: {e}")))?;
     if toon.len() > MAX_ARCHIVE_BYTES {
         return Err(CodecError::InvalidPacket(format!(
             "archival payload exceeds maximum size of {MAX_ARCHIVE_BYTES} bytes ({} bytes)",
@@ -1004,5 +1005,18 @@ mod tests {
         let expected_tokens = tokenize(greek);
         let got_tokens: BTreeSet<String> = query_term_bits(greek).into_keys().collect();
         assert_eq!(got_tokens, expected_tokens);
+    }
+
+    #[test]
+    fn hamming_similarity_covers_identical_opposite_partial_and_invalid_slices() {
+        assert_eq!(hamming_similarity(&[], &[]), 0.0);
+        assert_eq!(hamming_similarity(&[0xFF], &[0xFF, 0x00]), 0.0);
+        assert_eq!(hamming_similarity(&[0xAA, 0x55], &[0xAA, 0x55]), 1.0);
+        assert_eq!(hamming_similarity(&[0xFF, 0x00], &[0x00, 0xFF]), 0.0);
+        assert_eq!(hamming_similarity(&[0xF0], &[0x00]), 0.5);
+        assert_eq!(
+            hamming_similarity(&[0b1111_1110], &[0b1111_1111]),
+            7.0 / 8.0
+        );
     }
 }

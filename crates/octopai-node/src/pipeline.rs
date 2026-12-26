@@ -17,7 +17,7 @@ use crate::error::{ApiError, ApiResult};
 use crate::routes_fabric::search_workspace_memories;
 use crate::state::{AuthUser, Role, SharedState, StopReason};
 use chrono::Utc;
-use octopai_codec::{encode_toon, encode_toon_report};
+use octopai_codec::encode_toon_report;
 use octopai_crypto::{blake3_domain_hex, blake3_hex};
 use octopai_fabric::{
     call_llm, execute_local_kernel, infer_capability, is_inference_provider_kind, is_local_model,
@@ -460,7 +460,7 @@ impl<'de> Deserialize<'de> for VerdictObject {
 /// Parse a reviewer reply into `(verdict, reason)`. The parser fails closed:
 ///
 /// * `approve` comes only from a clean reply. After at most one plain `<think>` block at the start
-///   of the trimmed reply (see [`strip_think_blocks`]), surrounding whitespace, and one optional
+///   of the trimmed reply (see `strip_think_blocks`), surrounding whitespace, and one optional
 ///   closed code fence whose opening line is empty or `json` are removed, the whole reply must be
 ///   exactly one JSON object with exactly one `verdict` key (lowercase, not repeated, no look-alike
 ///   key such as `Verdict` or `"verdict "`) whose value is an approval.
@@ -1337,12 +1337,14 @@ async fn run_task(
                 };
                 match stop.unless_stopped(call_llm(&request)).await? {
                     Ok(resp) => {
-                        let toon = encode_toon(&json!({
+                        let toon_val = json!({
                             "arm": chosen_arm.id,
                             "engine": format!("provider:{}", t.provider_name),
                             "model": t.model,
                             "response": resp.text,
-                        }));
+                        });
+                        let toon = octopai_codec::try_encode_toon(&toon_val)
+                            .unwrap_or_else(|_| toon_val.to_string());
                         Ok((
                             format!("provider:{} ({})", t.provider_name, t.model),
                             resp.text.clone(),

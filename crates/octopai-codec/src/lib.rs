@@ -1396,7 +1396,7 @@ pub fn context_delta(
         "add": &added_segments,
         "rm": removed_count,
     });
-    let delta_toon = encode_toon(&delta_json);
+    let delta_toon = try_encode_toon(&delta_json).unwrap_or_else(|_| delta_json.to_string());
     let delta_lz4 = lz4_flex::compress_prepend_size(delta_toon.as_bytes());
     let text_raw_bytes = current_text.len();
     let text_delta_bytes = delta_toon.len().min(delta_lz4.len());
@@ -1427,8 +1427,14 @@ pub fn lz4_decompress(data: &[u8], max_bytes: usize) -> Result<Vec<u8>, CodecErr
     if declared > max_bytes {
         return Err(CodecError::InvalidPacket("lz4 size exceeds limit".into()));
     }
-    lz4_flex::decompress_size_prepended(data)
-        .map_err(|e| CodecError::InvalidPacket(format!("lz4: {e}")))
+    let out = lz4_flex::decompress_size_prepended(data)
+        .map_err(|e| CodecError::InvalidPacket(format!("lz4: {e}")))?;
+    if out.len() > max_bytes {
+        return Err(CodecError::InvalidPacket(
+            "lz4 decompressed size exceeds limit".into(),
+        ));
+    }
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -1440,6 +1446,20 @@ mod tests {
     fn vectors_of_different_length_are_not_similar() {
         assert_eq!(cosine_similarity(&[1.0, 0.0], &[1.0, 0.0, 0.5]), 0.0);
         assert!(cosine_similarity(&[1.0, 0.0], &[1.0, 0.0]) > 0.99);
+    }
+
+    #[test]
+    fn lz4_decompress_enforces_max_bytes_bounds() {
+        let payload = b"octopai-lz4-bounded-decompression-payload";
+        let compressed = lz4_compress(payload);
+        assert_eq!(lz4_decompress(&compressed, payload.len()).unwrap(), payload);
+        assert!(lz4_decompress(&compressed, payload.len() - 1).is_err());
+
+        // Forge a smaller declared 4-byte length prefix than the actual compressed payload so
+        // pre-check passes and decompression either errors or triggers the post-decompression cap.
+        let mut forged = compressed.clone();
+        forged[..4].copy_from_slice(&4u32.to_le_bytes());
+        assert!(lz4_decompress(&forged, 8).is_err());
     }
 
     #[test]

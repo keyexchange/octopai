@@ -22,12 +22,17 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use thiserror::Error;
 
+/// Number of micro-KEX (`ukex`) in `1.000000 KEX`.
 pub const UKEX_PER_KEX: i64 = 1_000_000;
+/// Genesis `prev_hash` for sequence 1 in a new ledger journal.
 pub const LEDGER_GENESIS_HASH: &str =
     "0000000000000000000000000000000000000000000000000000000000000000";
+/// Combined parent-provenance royalty pool in basis points (`500` = `5.00%`).
 pub const PARENT_ROYALTY_BPS: i64 = 500; // 5.00%
+/// Maximum single-entry amount (`1,000,000,000 KEX`), safely within IEEE 754 `MAX_SAFE_INTEGER`.
 pub const MAX_SAFE_AMOUNT_UKEX: i64 = 1_000_000_000_000_000; // 1B KEX, well within JS MAX_SAFE_INTEGER
 
+/// Errors returned by double-entry ledger, mandate, and x402 payment-token operations.
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum LedgerError {
     #[error("amount must be between 1 and {MAX_SAFE_AMOUNT_UKEX} ukex")]
@@ -87,6 +92,13 @@ pub struct LedgerEntry {
     pub created_at: String,
 }
 
+/// Compute the domain-separated `BLAKE3` v1 hash (`octopai.ledger.entry.v1`) for a ledger entry.
+///
+/// # Hash Scope (v1)
+/// Commits to `(seq, id, debit_account, credit_account, amount_ukex, kind, memo, prev_hash, created_at)`.
+/// Optional reference metadata (`ref_id`, `mandate_id`) is intentionally outside the v1 hash
+/// preimage so existing 1.x ledgers remain verifiable without migration; committing those fields
+/// is deferred to a future schema v2.
 #[allow(clippy::too_many_arguments)]
 pub fn compute_entry_hash(
     seq: i64,
@@ -453,13 +465,15 @@ impl X402Challenge {
 }
 
 /// Sign a compact x402 payment receipt token bound to `(product_id, buyer_account, entry_hash)`.
-/// Returns an empty string if any field is empty or contains the `|` delimiter.
-pub fn sign_payment_token(
+///
+/// Returns `Err(LedgerError::Crypto(_))` if any field is empty or contains the `|` delimiter.
+/// Prefer this function over [`sign_payment_token`] in new code.
+pub fn try_sign_payment_token(
     signer: &Ed25519Identity,
     product_id: &str,
     buyer_account: &str,
     entry_hash: &str,
-) -> String {
+) -> Result<String, LedgerError> {
     if product_id.is_empty()
         || buyer_account.is_empty()
         || entry_hash.is_empty()
@@ -467,7 +481,9 @@ pub fn sign_payment_token(
         || buyer_account.contains('|')
         || entry_hash.contains('|')
     {
-        return String::new();
+        return Err(LedgerError::Crypto(
+            "payment token fields must be non-empty and must not contain '|'".into(),
+        ));
     }
     let digest = blake3_domain_hex(
         "octopai.x402.receipt.v1",
@@ -478,7 +494,21 @@ pub fn sign_payment_token(
         ],
     );
     let sig = signer.sign_hex(digest.as_bytes());
-    B64.encode(format!("{product_id}|{buyer_account}|{entry_hash}|{sig}"))
+    Ok(B64.encode(format!("{product_id}|{buyer_account}|{entry_hash}|{sig}")))
+}
+
+/// Sign a compact x402 payment receipt token bound to `(product_id, buyer_account, entry_hash)`.
+///
+/// Returns an empty string if any field is empty or contains the `|` delimiter. Prefer
+/// [`try_sign_payment_token`] to receive a typed error instead; removing this infallible wrapper
+/// is deferred to the next major release.
+pub fn sign_payment_token(
+    signer: &Ed25519Identity,
+    product_id: &str,
+    buyer_account: &str,
+    entry_hash: &str,
+) -> String {
+    try_sign_payment_token(signer, product_id, buyer_account, entry_hash).unwrap_or_default()
 }
 
 pub fn verify_payment_token(
@@ -1225,5 +1255,20 @@ mod tests {
             validate_transfer("acct:a", "   ", 10),
             Err(LedgerError::InvalidAccount)
         );
+    }
+
+    #[test]
+    fn try_sign_payment_token_returns_error_on_empty_or_pipe_fields() {
+        let id = HybridIdentity::generate().unwrap();
+        let pk = id.ed25519.public_key_hex();
+        let tok = try_sign_payment_token(&id.ed25519, "prd_1", "acct:op", "hash_abc").unwrap();
+        assert_eq!(
+            verify_payment_token(&pk, &tok, "prd_1"),
+            Some(("acct:op".to_string(), "hash_abc".to_string()))
+        );
+        assert!(try_sign_payment_token(&id.ed25519, "", "acct:op", "hash_abc").is_err());
+        assert!(try_sign_payment_token(&id.ed25519, "prd_1", "", "hash_abc").is_err());
+        assert!(try_sign_payment_token(&id.ed25519, "prd_1", "acct:op", "").is_err());
+        assert!(try_sign_payment_token(&id.ed25519, "prd|1", "acct:op", "hash_abc").is_err());
     }
 }
