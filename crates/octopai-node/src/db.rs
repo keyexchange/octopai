@@ -738,7 +738,15 @@ fn load_or_create_node_identity(conn: &Connection, sb: &SecretBox) -> Result<Hyb
             .map_err(|e| anyhow::anyhow!("{e}"));
     }
 
-    let id = HybridIdentity::generate().map_err(|e| anyhow::anyhow!("{e}"))?;
+    // Generate ML-DSA-65 on an 8 MiB stack thread so unoptimized Windows debug builds do not
+    // overflow the default 1 MiB main thread stack on first startup.
+    let id = std::thread::Builder::new()
+        .stack_size(8 * 1024 * 1024)
+        .spawn(HybridIdentity::generate)
+        .context("cannot start node identity keygen thread")?
+        .join()
+        .map_err(|_| anyhow::anyhow!("node identity keygen thread panicked"))?
+        .map_err(|e| anyhow::anyhow!("{e}"))?;
     let ed_sealed = sb.seal(id.ed25519.seed_bytes().as_ref(), b"node:ed25519")?;
     let pq_pk_hex = hex::encode(id.pq_public_key_bytes());
     let pq_sk_sealed = sb.seal(id.pq_secret_key_bytes().as_ref(), b"node:mldsa65")?;

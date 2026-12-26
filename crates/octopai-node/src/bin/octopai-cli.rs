@@ -320,7 +320,14 @@ async fn main() -> Result<()> {
             println!("{}", random_hex(32));
         }
         Command::KeygenIdentity => {
-            let id = HybridIdentity::generate()?;
+            // Run on an 8 MiB stack thread so unoptimized ML-DSA-65 key generation never
+            // overflows the 1 MiB main thread stack in Windows debug builds.
+            let id = std::thread::Builder::new()
+                .stack_size(8 * 1024 * 1024)
+                .spawn(HybridIdentity::generate)
+                .context("cannot start identity keygen thread")?
+                .join()
+                .map_err(|_| anyhow::anyhow!("identity keygen thread panicked"))??;
             println!(
                 "{}",
                 serde_json::to_string_pretty(&json!({
