@@ -129,8 +129,7 @@ fn write_secret(path: &Path, text: &str) -> Result<()> {
     let mut file = options
         .open(path)
         .with_context(|| format!("cannot create {}", path.display()))?;
-    std::io::Write::write_all(&mut file, text.as_bytes())
-        .with_context(|| format!("cannot write {}", path.display()))
+    fill(&mut file, path, text)
 }
 
 /// Write a file that is not secret. Never replaces one.
@@ -140,8 +139,32 @@ fn write_new(path: &Path, text: &str) -> Result<()> {
         .create_new(true)
         .open(path)
         .with_context(|| format!("cannot create {}", path.display()))?;
-    std::io::Write::write_all(&mut file, text.as_bytes())
-        .with_context(|| format!("cannot write {}", path.display()))
+    fill(&mut file, path, text)
+}
+
+/// Write to a file that was just created. If that fails, for example on a full disk, remove it:
+/// half a key is of no use and would block the next try.
+fn fill(file: &mut std::fs::File, path: &Path, text: &str) -> Result<()> {
+    let written = std::io::Write::write_all(file, text.as_bytes()).and_then(|()| file.sync_all());
+    if written.is_err() {
+        let _ = std::fs::remove_file(path);
+    }
+    written.with_context(|| format!("cannot write {}", path.display()))
+}
+
+/// Put new text into a file in one step, so that a failed write leaves the old file as it was.
+fn write_over(path: &Path, text: &str) -> Result<()> {
+    // Through a link, replace the file it points to and not the link.
+    let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let mut name = path.file_name().context("not a file name")?.to_os_string();
+    name.push(format!(".{}.tmp", random_hex(4)));
+    let temporary = path.with_file_name(name);
+    write_new(&temporary, text)?;
+    let moved = std::fs::rename(&temporary, &path);
+    if moved.is_err() {
+        let _ = std::fs::remove_file(&temporary);
+    }
+    moved.with_context(|| format!("cannot write {}", path.display()))
 }
 
 /// Run a `links` command on a thread with room for ML-DSA. Without optimization, its keys and
@@ -209,8 +232,7 @@ fn run_links(command: LinksCommand) -> Result<()> {
                 }
             }
             let certificate = key.issue(&name, role, device, expires);
-            std::fs::write(&out, serde_json::to_string_pretty(&certificate)?)
-                .with_context(|| format!("cannot write {}", out.display()))?;
+            write_over(&out, &serde_json::to_string_pretty(&certificate)?)?;
             println!(
                 "Certificate for {name} ({}) written to {}.",
                 device.id(),

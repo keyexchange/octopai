@@ -11,7 +11,7 @@ use crate::cert::{DeviceId, Role, UnixSeconds};
 use crate::frame::{Header, HEADER_BYTES, HOP_LIMIT, MAX_FRAME_BYTES, TAG_BYTES};
 use crate::link::LinkProfile;
 use crate::node::{Boot, Delivery, Event, Node, Opened, MAX_BODY_BYTES};
-use crate::packet::{max_frame, Fragments, Reassembly, PARTIAL_TTL};
+use crate::packet::{max_frame, Fragments, Reassembly, PACKET_HEADER_BYTES, PARTIAL_TTL};
 use octopai_crypto::random_bytes;
 use std::collections::{HashMap, VecDeque};
 use std::time::{Duration, Instant};
@@ -38,8 +38,11 @@ pub const MAX_PAYLOAD_BYTES: usize = MAX_BODY_BYTES - DATA_HEADER_BYTES;
 const PROBES_KEPT: usize = 10;
 /// Shortest silence that makes a device greet a peer again.
 const GREET_AFTER: Duration = Duration::from_secs(5);
-/// Shortest time that a relayed frame may wait to be sent. Longer on very slow links.
+/// Shortest time that a relayed frame may wait to be sent. Longer on slow links.
 const RELAY_WAIT: Duration = Duration::from_secs(30);
+/// How many frames of the largest size a slow link can send while a relayed frame waits. One may
+/// be ahead of it, and its lane takes turns with two others.
+const RELAY_WAIT_FRAMES: usize = 4;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Priority {
@@ -167,9 +170,6 @@ struct LinkState {
     profile: LinkProfile,
     packet_bytes: usize,
     lanes: [VecDeque<Job>; 5],
-    /// How long a relayed frame may wait. A relay cannot tell a forged frame from a real one, so
-    /// without a limit a burst of forgeries would occupy a slow link long after it ended.
-    relay_wait: Duration,
     turn: usize,
     sender: [u8; 2],
     next_frame: u16,
@@ -200,9 +200,23 @@ impl LinkState {
         true
     }
 
+    /// How long a relayed frame may wait. A relay cannot tell a forged frame from a real one, so
+    /// without a limit a burst of forgeries would occupy a slow link long after it ended.
+    fn relay_wait(&self) -> Duration {
+        let Some(rate) = self.profile.bytes_per_second else {
+            return RELAY_WAIT;
+        };
+        let part = self.packet_bytes.saturating_sub(PACKET_HEADER_BYTES).max(1);
+        let packets = MAX_FRAME_BYTES.div_ceil(part);
+        // What the link really spends on a frame, counted as `write_link` in `mesh` does.
+        let frame = MAX_FRAME_BYTES + packets * (PACKET_HEADER_BYTES + STREAM_BYTES);
+        let seconds = (RELAY_WAIT_FRAMES * frame).div_ceil(rate.max(1) as usize);
+        Duration::from_secs(seconds as u64).max(RELAY_WAIT)
+    }
+
     /// Drop relayed frames that have waited too long. One that is under way is finished.
     fn drop_stale(&mut self, now: Instant) {
-        let limit = self.relay_wait;
+        let limit = self.relay_wait();
         for lane in [RELAY_URGENT, RELAY] {
             self.lanes[lane].retain(|j| {
                 j.under_way.is_some()
@@ -352,13 +366,10 @@ impl Engine {
                 let r = random_bytes(4);
                 // Others may put a few packets of their own between two of one frame.
                 let patience = at_rate(&profile, 5 * (packet_bytes + STREAM_BYTES));
-                // Long enough to wait for one frame of the largest size.
-                let relay_wait = at_rate(&profile, MAX_FRAME_BYTES).max(RELAY_WAIT);
                 LinkState {
                     profile,
                     packet_bytes,
                     lanes: Default::default(),
-                    relay_wait,
                     turn: 0,
                     sender: [r[0], r[1]],
                     next_frame: u16::from_be_bytes([r[2], r[3]]),
